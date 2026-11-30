@@ -1,6 +1,6 @@
 {
   "counts": {
-    "pass": 935
+    "pass": 954
   },
   "scenarios": {
     "admin.auth.providers": "pass",
@@ -668,6 +668,16 @@
     "search.items.matching": "pass",
     "search.items.names": "pass",
     "search.items.original-title": "pass",
+    "session.control.additional-users": "pass",
+    "session.control.errors": "pass",
+    "session.control.general": "pass",
+    "session.control.logout": "pass",
+    "session.control.message": "pass",
+    "session.control.no-socket": "pass",
+    "session.control.permissions": "pass",
+    "session.control.play": "pass",
+    "session.control.playstate": "pass",
+    "session.control.viewing": "pass",
     "subtitles.default.modes": "pass",
     "subtitles.delivery.embedded": "pass",
     "subtitles.delivery.external": "pass",
@@ -719,6 +729,15 @@
     "trickplay.playlist.short": "pass",
     "trickplay.sheet.errors": "pass",
     "trickplay.sheet.serve": "pass",
+    "user.image.cache-headers": "pass",
+    "user.image.delete": "pass",
+    "user.image.format": "pass",
+    "user.image.get.errors": "pass",
+    "user.image.legacy": "pass",
+    "user.image.permissions": "pass",
+    "user.image.upload-and-serve": "pass",
+    "user.image.upload.base64": "pass",
+    "user.image.upload.content-type": "pass",
     "users.auth.access-schedule": "pass",
     "users.auth.activity-failed-login-entry": "pass",
     "users.auth.activity-lockout-entry": "pass",

@@ -153,13 +153,13 @@ in [`CHANGELOG.md`](CHANGELOG.md).
 <!-- coverage:start -->
 ![API routes](docs/coverage/badge-routes.svg) ![contract-verified](docs/coverage/badge-verified.svg)
 
-Measured against the Jellyfin 12.2.0 OpenAPI document (364 operations): **208 registered (57%)**, **176 with a passing contract scenario (48%)**.
+Measured against the Jellyfin 12.2.0 OpenAPI document (364 operations): **221 registered (61%)**, **189 with a passing contract scenario (52%)**.
 
 | Route status | Count | Non-route features | Count |
 |---|---|---|---|
-| ✅ supported | 180 | ✅ supported | 65 |
-| 🟡 partial | 12 | 🟡 partial | 19 |
-| 🗓️ planned | 65 | 🗓️ planned | 12 |
+| ✅ supported | 193 | ✅ supported | 68 |
+| 🟡 partial | 12 | 🟡 partial | 18 |
+| 🗓️ planned | 52 | 🗓️ planned | 10 |
 | ⛔ not-planned | 91 | ⛔ not-planned | 16 |
 | ↔️ divergent-by-design | 16 | ↔️ divergent-by-design | 0 |
 

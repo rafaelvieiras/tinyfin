@@ -31,6 +31,7 @@ type Store interface {
 	LibraryStore
 	LibraryImageStore
 	PersonImageStore
+	UserImageStore
 	KeyFrameStore
 	ActivityLogStore
 	APIKeyStore
@@ -513,6 +514,22 @@ type PersonImageStore interface {
 	// source leaves the cached picture alone; a changed one drops it, so a
 	// picture from the old URL is never served under the new tag.
 	UpsertPersonImageSource(ctx context.Context, personID ItemID, source string) error
+}
+
+// UserImageStore keeps the profile picture of an account (storage.UserImage):
+// one row per user, written when an administrator or the user uploads one.
+// Reading it is on the user-object path, so a login answer and a login flow
+// never take a second query per account.
+type UserImageStore interface {
+	// GetUserImage reports the account's picture row and whether it has one at
+	// all, so a caller can tell "no picture" from "an account that does not
+	// exist".
+	GetUserImage(ctx context.Context, userID UserID) (UserImage, bool, error)
+	// UpsertUserImage writes the row, replacing the previous picture.
+	UpsertUserImage(ctx context.Context, img UserImage) error
+	// DeleteUserImage drops the row; deleting an account's absent picture is
+	// not an error.
+	DeleteUserImage(ctx context.Context, userID UserID) error
 }
 
 // SettingStartupWizardCompleted is the SettingStore key that records the

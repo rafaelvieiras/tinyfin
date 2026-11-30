@@ -104,13 +104,23 @@ type nowPlayingQueueItemDto struct {
 	PlaylistItemID string `json:"PlaylistItemId,omitempty"`
 }
 
+// sessionUserDto is one entry of SessionInfo.AdditionalUsers: an account
+// attached to somebody else's session (co-viewing), mirroring the reference
+// server's SessionUserInfo. Playback reported by that session is written into
+// every attached account's own play state, which is why only an administrator
+// may attach somebody else (session.control.R13).
+type sessionUserDto struct {
+	UserID   string `json:"UserId"`
+	UserName string `json:"UserName"`
+}
+
 // sessionInfoDto mirrors the OpenAPI schema's SessionInfo, trimmed to the
 // fields confirmed live against a real Jellyfin server (called by
 // jellyfin-web's admin Dashboard "Devices" widget) via GET
 // /Sessions?activeWithinSeconds=960.
 type sessionInfoDto struct {
 	PlayState       sessionPlayStateDto    `json:"PlayState"`
-	AdditionalUsers []struct{}             `json:"AdditionalUsers"`
+	AdditionalUsers []sessionUserDto       `json:"AdditionalUsers"`
 	Capabilities    sessionCapabilitiesDto `json:"Capabilities"`
 	RemoteEndPoint  string                 `json:"RemoteEndPoint"`
 	// PlayableMediaTypes duplicates Capabilities.PlayableMediaTypes at the
@@ -188,6 +198,12 @@ type trackedSession struct {
 	// report replaces it (playstate.session.R7).
 	playing *playingState
 	queue   []nowPlayingQueueItemDto
+
+	// additionalUsers are the accounts attached to this session besides its
+	// primary user (session.control.R12). In-memory only, like the reference
+	// server's own list: nothing about a co-viewing attachment outlives the
+	// process.
+	additionalUsers []sessionUserDto
 }
 
 // playingState is what a session reports while an item plays: the item as a
@@ -522,6 +538,10 @@ func (ts *trackedSession) dto(serverID string) sessionInfoDto {
 	if queue == nil {
 		queue = []nowPlayingQueueItemDto{}
 	}
+	additional := ts.additionalUsers
+	if additional == nil {
+		additional = []sessionUserDto{}
+	}
 	// Wire lists are never null (clients declare them non-nullable).
 	caps := ts.capabilities
 	if caps.PlayableMediaTypes == nil {
@@ -534,7 +554,7 @@ func (ts *trackedSession) dto(serverID string) sessionInfoDto {
 		PlayState:             playState,
 		NowPlayingItem:        nowPlaying,
 		LastPlaybackCheckIn:   wireTime{checkIn},
-		AdditionalUsers:       []struct{}{},
+		AdditionalUsers:       additional,
 		Capabilities:          caps,
 		RemoteEndPoint:        ts.remoteEndPoint,
 		PlayableMediaTypes:    caps.PlayableMediaTypes,
@@ -602,6 +622,89 @@ func remoteEndPoint(r *http.Request) string {
 		return ip.String()
 	}
 	return r.RemoteAddr
+}
+
+// sessionSummary is what a remote-control route needs to know about its
+// target: who owns it, which accounts are attached, and which device's socket
+// carries its commands. It is a copy, taken under the registry lock, so a
+// handler never holds that lock while it writes to a socket.
+type sessionSummary struct {
+	id              string
+	userID          string
+	userName        string
+	deviceID        string
+	additionalUsers []sessionUserDto
+}
+
+// find answers the session with this id (the DTO's own "Id", not a DeviceId —
+// session.control.R2).
+func (r *sessionRegistry) find(sessionID string) (sessionSummary, bool) {
+	if sessionID == "" {
+		return sessionSummary{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ts := range r.byDevice {
+		if ts.id != sessionID {
+			continue
+		}
+		return sessionSummary{
+			id:              ts.id,
+			userID:          ts.userID,
+			userName:        ts.userName,
+			deviceID:        ts.deviceID,
+			additionalUsers: append([]sessionUserDto(nil), ts.additionalUsers...),
+		}, true
+	}
+	return sessionSummary{}, false
+}
+
+// addAdditionalUser attaches an account to a session (session.control.R12).
+// primary reports that the account is already the session's own user (a 400),
+// already that it is attached (a 204 no-op).
+func (r *sessionRegistry) addAdditionalUser(sessionID string, user sessionUserDto) (found, primary, already bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ts := range r.byDevice {
+		if ts.id != sessionID {
+			continue
+		}
+		if ts.userID == user.UserID {
+			return true, true, false
+		}
+		for _, u := range ts.additionalUsers {
+			if u.UserID == user.UserID {
+				return true, false, true
+			}
+		}
+		ts.additionalUsers = append(ts.additionalUsers, user)
+		return true, false, false
+	}
+	return false, false, false
+}
+
+// removeAdditionalUser detaches an account from a session. primary reports that
+// the account is the session's own user, which is never removable (a 400).
+func (r *sessionRegistry) removeAdditionalUser(sessionID, userID string) (found, primary bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ts := range r.byDevice {
+		if ts.id != sessionID {
+			continue
+		}
+		if ts.userID == userID {
+			return true, true
+		}
+		kept := ts.additionalUsers[:0]
+		for _, u := range ts.additionalUsers {
+			if u.UserID != userID {
+				kept = append(kept, u)
+			}
+		}
+		ts.additionalUsers = kept
+		return true, false
+	}
+	return false, false
 }
 
 // dropDevice forgets the session and the transcode bookkeeping of a device

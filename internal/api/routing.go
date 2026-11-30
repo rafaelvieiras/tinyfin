@@ -73,6 +73,12 @@ var routePaths = []string{
 	"/Users/AuthenticateWithQuickConnect",
 	"/Users/ForgotPassword/Pin",
 	"/Users/{userId}/Password",
+	// The account's picture (user-image.md). Literal, and two segments like
+	// /Users/{userId} — no wildcard on either side at the first segment
+	// ("UserImage" vs "Users"), so neither can swallow the other.
+	"/UserImage",
+	"/Users/{userId}/Images/{imageType}",
+	"/Users/{userId}/Images/{imageType}/{imageIndex}",
 	"/QuickConnect/Initiate",
 	"/QuickConnect/Connect",
 	"/QuickConnect/Authorize",
@@ -236,6 +242,18 @@ var routePaths = []string{
 	// Two literal segments, and its first segment ("Sessions") differs from
 	// every other 2-segment pattern here — nothing to swallow it, and it
 	// cannot swallow /Sessions/{...} because there is no such pattern.
+	// Remote control (session-control.md): 4- and 5-segment patterns whose
+	// distinguishing segments are literals ("Message", "Playing", "Command",
+	// "System", "Viewing", "User"), so none swallows another and none is
+	// swallowed by the playback-report patterns.
+	"/Sessions/{sessionId}/Message",
+	"/Sessions/{sessionId}/Playing",
+	"/Sessions/{sessionId}/Playing/{command}",
+	"/Sessions/{sessionId}/Command",
+	"/Sessions/{sessionId}/Command/{command}",
+	"/Sessions/{sessionId}/System/{command}",
+	"/Sessions/{sessionId}/Viewing",
+	"/Sessions/{sessionId}/User/{userId}",
 	"/Sessions/Capabilities",
 	"/Sessions/Capabilities/Full",
 	// Same segment count as /Sessions/Playing and no wildcard segment:

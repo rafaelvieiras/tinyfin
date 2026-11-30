@@ -17,13 +17,13 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 | ✅ supported | `GET /Auth/Keys` | RequiresElevation | yes | 5/5 |  |
 | ✅ supported | `POST /Auth/Keys` | RequiresElevation | yes | 5/5 |  |
 | ✅ supported | `DELETE /Auth/Keys/{key}` | RequiresElevation | yes | 3/3 |  |
-| ✅ supported | `GET /Auth/PasswordResetProviders` | RequiresElevation | yes | 2/2 |  |
-| ✅ supported | `GET /Auth/Providers` | RequiresElevation | yes | 2/2 |  |
+| ✅ supported | `GET /Auth/PasswordResetProviders` | RequiresElevation | yes | 3/3 |  |
+| ✅ supported | `GET /Auth/Providers` | RequiresElevation | yes | 3/3 |  |
 | ✅ supported | `POST /QuickConnect/Authorize` | DefaultAuthorization |  | 18/18 |  |
 | ✅ supported | `GET /QuickConnect/Connect` | Anonymous |  | 8/8 |  |
 | ✅ supported | `GET /QuickConnect/Enabled` | Anonymous | yes | 3/3 |  |
 | ✅ supported | `POST /QuickConnect/Initiate` | Anonymous | yes | 21/21 |  |
-| ✅ supported | `POST /Users/AuthenticateByName` | Anonymous | yes | 143/146 |  |
+| ✅ supported | `POST /Users/AuthenticateByName` | Anonymous | yes | 154/157 |  |
 | ↔️ divergent-by-design | `POST /Users/AuthenticateWithQuickConnect` | Anonymous |  | 13/13 | A secret is single use and a disabled account is refused (the reference replays secrets and logs disabled accounts in). Recorded as a divergence in the contract scenarios. |
 | ↔️ divergent-by-design | `POST /Users/ForgotPassword` | Anonymous |  | 7/7 | PinFile carries the bare file name, not the absolute server path. Recorded as a divergence in the contract scenarios. |
 | ↔️ divergent-by-design | `POST /Users/ForgotPassword/Pin` | Anonymous |  | 4/4 | Redeem attempts are rate limited (the reference does not throttle). Recorded as a divergence in the contract scenarios. |
@@ -57,13 +57,13 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 | ✅ supported | `GET /Users` | DefaultAuthorization | yes | 17/18 |  |
 | ↔️ divergent-by-design | `POST /Users` | DefaultAuthorization | yes | 16/16 | An explicit null Configuration resets preferences (the reference answers 500). Recorded as a divergence in the contract scenarios. |
 | ✅ supported | `POST /Users/Configuration` | DefaultAuthorization |  | 16/16 |  |
-| ✅ supported | `GET /Users/Me` | DefaultAuthorization | yes | 39/40 |  |
-| ✅ supported | `POST /Users/New` | RequiresElevation | yes | 190/192 |  |
+| ✅ supported | `GET /Users/Me` | DefaultAuthorization | yes | 40/41 |  |
+| ✅ supported | `POST /Users/New` | RequiresElevation | yes | 191/193 |  |
 | ✅ supported | `POST /Users/Password` | DefaultAuthorization |  | 20/20 |  |
 | ✅ supported | `GET /Users/Public` | Anonymous | yes | 8/10 |  |
 | ↔️ divergent-by-design | `DELETE /Users/{userId}` | RequiresElevation | yes | 12/12 | A refused deletion of the last administrator revokes nothing (the reference logs them out first). Recorded as a divergence in the contract scenarios. |
-| ↔️ divergent-by-design | `GET /Users/{userId}` | IgnoreParentalControl | yes | 109/109 | HasPassword reflects whether a password is set (the reference reports true for everyone). Recorded as a divergence in the contract scenarios. |
-| ✅ supported | `POST /Users/{userId}/Policy` | RequiresElevation |  | 79/79 |  |
+| ↔️ divergent-by-design | `GET /Users/{userId}` | IgnoreParentalControl | yes | 112/112 | HasPassword reflects whether a password is set (the reference reports true for everyone). Recorded as a divergence in the contract scenarios. |
+| ✅ supported | `POST /Users/{userId}/Policy` | RequiresElevation | yes | 80/80 |  |
 
 ## Related features
 

@@ -10,6 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- An account carries a profile picture: `GET`/`HEAD /UserImage` serves it (anonymously, since a client
+  draws it from an `<img src>`, with the `?tag=` cache rules — `public` alone, or
+  `public, max-age=31536000, immutable` plus an `ETag` and `304` when the request names the tag),
+  `POST`/`DELETE /UserImage` set and clear it (base64 body, its own `Content-Type`), and the legacy
+  `/Users/{userId}/Images/{imageType}` family the web client's own profile page still calls does the
+  same thing with the image type ignored. The user object advertises it as `PrimaryImageTag`, a value
+  that changes on every upload so a re-uploaded picture is never served from a client's cache. An
+  administrator may write any account's picture; a user only their own, and only with
+  `EnableUserPreferenceAccess`. [Spec and rules](docs/contract/specs/user-image.md).
+- The dashboard can drive another session: `POST /Sessions/{sessionId}/Message`, `/Viewing`,
+  `/Playing`, `/Playing/{command}`, `/Command`, `/Command/{command}`, `/System/{command}`, and
+  `POST`/`DELETE /Sessions/{sessionId}/User/{userId}` each answer `204` and push the command over the
+  target session's `/socket` connection (`GeneralCommand`, `Play` and `Playstate` frames, asserted
+  against the reference byte for byte). Permission is `EnableRemoteControlOfOtherUsers` plus being in
+  the target session — never the administrator flag alone — and attaching a second account to a
+  session is an administrator's act, because that session's playback is written into every attached
+  account. [Spec and rules](docs/contract/specs/session-control.md).
 - A Jellyfin client finds this server on the local network instead of asking for its address: the server
   answers the client discovery broadcast on UDP port 7359 (`who is JellyfinServer?`) with its address, id and
   name, the way a client expects. The reply names an address on the asking client's own subnet, honors the

@@ -1,0 +1,1499 @@
+[
+ {
+  "id": "session.control.message",
+  "endpoint": "POST /Sessions/{sessionId}/Message",
+  "spec": "session-control.md#message",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R4"
+  ],
+  "requires": [
+   "user:alice"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "a message with a header is pushed",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Message",
+     "body": {
+      "Text": "hello",
+      "Header": "Heads up"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "as a DisplayMessage command",
+    "ws": {
+     "wait": "t",
+     "type": "GeneralCommand",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "DisplayMessage"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "DisplayMessage"
+      },
+      {
+       "path": "$.Data.Arguments.Header",
+       "op": "eq",
+       "value": "Heads up"
+      },
+      {
+       "path": "$.Data.Arguments.Text",
+       "op": "eq",
+       "value": "hello"
+      },
+      {
+       "path": "$.Data.ControllingUserId",
+       "op": "eq",
+       "value": "00000000000000000000000000000000"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a message with no header gets the default one",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Message",
+     "body": {
+      "Text": "no header"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "and is pushed the same way",
+    "ws": {
+     "wait": "t",
+     "type": "GeneralCommand",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Arguments.Text",
+       "op": "eq",
+       "value": "no header"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Arguments.Header",
+       "op": "eq",
+       "value": "Message from Server"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.general",
+  "endpoint": "POST /Sessions/{sessionId}/Command/{command}",
+  "spec": "session-control.md#general",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R5",
+   "session.control.R6"
+  ],
+  "requires": [
+   "user:alice"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "a bare command is pushed",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Command/VolumeUp"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "with an empty argument table",
+    "ws": {
+     "wait": "t",
+     "type": "GeneralCommand",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "VolumeUp"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "VolumeUp"
+      },
+      {
+       "path": "$.Data.Arguments",
+       "op": "len",
+       "value": 0
+      },
+      {
+       "path": "$.Data.ControllingUserId",
+       "op": "hex32"
+      }
+     ]
+    }
+   },
+   {
+    "name": "the System spelling is the same operation",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/System/Mute"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "which the client cannot tell apart",
+    "ws": {
+     "wait": "t",
+     "type": "GeneralCommand",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "Mute"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "Mute"
+      },
+      {
+       "path": "$.Data.Arguments",
+       "op": "len",
+       "value": 0
+      }
+     ]
+    }
+   },
+   {
+    "name": "a full command keeps its arguments",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Command",
+     "body": {
+      "Name": "SetVolume",
+      "Arguments": {
+       "Volume": "7"
+      }
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "and the caller overrides the controlling user it sent",
+    "ws": {
+     "wait": "t",
+     "type": "GeneralCommand",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "SetVolume"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Arguments.Volume",
+       "op": "eq",
+       "value": "7"
+      },
+      {
+       "path": "$.Data.Arguments",
+       "op": "len",
+       "value": 1
+      },
+      {
+       "path": "$.Data.ControllingUserId",
+       "op": "hex32"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.viewing",
+  "endpoint": "POST /Sessions/{sessionId}/Viewing",
+  "spec": "session-control.md#viewing",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R7"
+  ],
+  "requires": [
+   "user:alice",
+   "item:alpha"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "a display request is pushed",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Viewing?itemType=Movie&itemId={{item.alpha.id}}&itemName=Some%20Movie"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "as a DisplayContent command with the all-zero controller",
+    "ws": {
+     "wait": "t",
+     "type": "GeneralCommand",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "DisplayContent"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Name",
+       "op": "eq",
+       "value": "DisplayContent"
+      },
+      {
+       "path": "$.Data.Arguments.ItemName",
+       "op": "eq",
+       "value": "Some Movie"
+      },
+      {
+       "path": "$.Data.Arguments.ItemType",
+       "op": "eq",
+       "value": "Movie"
+      },
+      {
+       "path": "$.Data.Arguments.ItemId",
+       "op": "eq",
+       "value": "{{item.alpha.id}}"
+      },
+      {
+       "path": "$.Data.ControllingUserId",
+       "op": "eq",
+       "value": "00000000000000000000000000000000"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.play",
+  "endpoint": "POST /Sessions/{sessionId}/Playing",
+  "spec": "session-control.md#play",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R8",
+   "session.control.R9"
+  ],
+  "requires": [
+   "user:alice",
+   "item:alpha",
+   "item:bravo"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "one item is played now",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing?playCommand=PlayNow&itemIds={{item.alpha.id}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "as a Play frame",
+    "ws": {
+     "wait": "t",
+     "type": "Play",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.PlayCommand",
+       "op": "eq",
+       "value": "PlayNow"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.PlayCommand",
+       "op": "eq",
+       "value": "PlayNow"
+      },
+      {
+       "path": "$.Data.ItemIds",
+       "op": "len",
+       "value": 1
+      },
+      {
+       "path": "$.Data.ItemIds[0]",
+       "op": "eq",
+       "value": "{{item.alpha.id}}"
+      },
+      {
+       "path": "$.Data.ControllingUserId",
+       "op": "hex32"
+      }
+     ]
+    }
+   },
+   {
+    "name": "every optional member is carried back",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing?playCommand=PlayNow&itemIds={{item.alpha.id}}&startPositionTicks=5000000&mediaSourceId=ms1&audioStreamIndex=1&subtitleStreamIndex=2&startIndex=3"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "which the client sees as it was told",
+    "ws": {
+     "wait": "t",
+     "type": "Play",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.StartPositionTicks",
+       "op": "eq",
+       "value": 5000000
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.StartPositionTicks",
+       "op": "eq",
+       "value": 5000000
+      },
+      {
+       "path": "$.Data.MediaSourceId",
+       "op": "eq",
+       "value": "ms1"
+      },
+      {
+       "path": "$.Data.AudioStreamIndex",
+       "op": "eq",
+       "value": 1
+      },
+      {
+       "path": "$.Data.SubtitleStreamIndex",
+       "op": "eq",
+       "value": 2
+      },
+      {
+       "path": "$.Data.StartIndex",
+       "op": "eq",
+       "value": 3
+      }
+     ]
+    }
+   },
+   {
+    "name": "shuffle plays the same two items as a PlayNow",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing?playCommand=PlayShuffle&itemIds={{item.alpha.id}},{{item.bravo.id}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "with a shuffled order the client cannot predict",
+    "ws": {
+     "wait": "t",
+     "type": "Play",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.PlayCommand",
+       "op": "eq",
+       "value": "PlayNow"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.PlayCommand",
+       "op": "eq",
+       "value": "PlayNow"
+      },
+      {
+       "path": "$.Data.ItemIds",
+       "op": "len",
+       "value": 2
+      },
+      {
+       "path": "$.Data.ItemIds",
+       "op": "contains",
+       "value": "{{item.alpha.id}}"
+      },
+      {
+       "path": "$.Data.ItemIds",
+       "op": "contains",
+       "value": "{{item.bravo.id}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a list of no ids is still a list",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing?playCommand=PlayNow&itemIds="
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "pushed as an empty array, never a null",
+    "ws": {
+     "wait": "t",
+     "type": "Play",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.ItemIds",
+       "op": "len",
+       "value": 0
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.ItemIds",
+       "op": "len",
+       "value": 0
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.playstate",
+  "endpoint": "POST /Sessions/{sessionId}/Playing/{command}",
+  "spec": "session-control.md#playstate",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R11"
+  ],
+  "requires": [
+   "user:alice"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "pause",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing/Pause"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "is pushed as a Playstate command",
+    "ws": {
+     "wait": "t",
+     "type": "Playstate",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Command",
+       "op": "eq",
+       "value": "Pause"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Command",
+       "op": "eq",
+       "value": "Pause"
+      },
+      {
+       "path": "$.Data.ControllingUserId",
+       "op": "hex32"
+      },
+      {
+       "path": "$.Data.SeekPositionTicks",
+       "op": "absent"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a seek carries its position",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing/Seek?seekPositionTicks=12345678"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "which the frame reports",
+    "ws": {
+     "wait": "t",
+     "type": "Playstate",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Command",
+       "op": "eq",
+       "value": "Seek"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Command",
+       "op": "eq",
+       "value": "Seek"
+      },
+      {
+       "path": "$.Data.SeekPositionTicks",
+       "op": "eq",
+       "value": 12345678
+      }
+     ]
+    }
+   },
+   {
+    "name": "stop",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing/Stop"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "arrives last",
+    "ws": {
+     "wait": "t",
+     "type": "Playstate",
+     "timeoutMs": 5000,
+     "where": [
+      {
+       "path": "$.Data.Command",
+       "op": "eq",
+       "value": "Stop"
+      }
+     ]
+    },
+    "expect": {
+     "json": [
+      {
+       "path": "$.Data.Command",
+       "op": "eq",
+       "value": "Stop"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.additional-users",
+  "endpoint": "POST /Sessions/{sessionId}/User/{userId}",
+  "spec": "session-control.md#additional",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R12",
+   "session.control.R13"
+  ],
+  "requires": [
+   "user:alice",
+   "user:nodownload"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "a second user is attached",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/User/{{user.nodownload.id}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "and listed on the session",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions?activeWithinSeconds=960"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers",
+       "op": "len",
+       "value": 1
+      },
+      {
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers[*].UserId",
+       "op": "contains",
+       "value": "{{user.nodownload.id}}"
+      },
+      {
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers[*].UserName",
+       "op": "contains",
+       "value": "nodownload"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a plain user cannot attach somebody else's account",
+    "as": "token:{{capture.tok}}",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/User/{{user.nodownload.id}}"
+    },
+    "expect": {
+     "status": 403
+    }
+   },
+   {
+    "name": "attaching it again changes nothing",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/User/{{user.nodownload.id}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "the primary user cannot be attached to its own session",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/User/{{user.alice.id}}"
+    },
+    "expect": {
+     "status": 400
+    }
+   },
+   {
+    "name": "the attachment is removed",
+    "as": "admin",
+    "request": {
+     "method": "DELETE",
+     "path": "/Sessions/{{capture.tid}}/User/{{user.nodownload.id}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "leaving the session with nobody else on it",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions?activeWithinSeconds=960"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers",
+       "op": "len",
+       "value": 0
+      }
+     ]
+    }
+   },
+   {
+    "name": "removing an attachment that is not there is a no-op",
+    "as": "admin",
+    "request": {
+     "method": "DELETE",
+     "path": "/Sessions/{{capture.tid}}/User/{{user.nodownload.id}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "but the primary user is never removable",
+    "as": "admin",
+    "request": {
+     "method": "DELETE",
+     "path": "/Sessions/{{capture.tid}}/User/{{user.alice.id}}"
+    },
+    "expect": {
+     "status": 400
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.permissions",
+  "endpoint": "POST /Sessions/{sessionId}/Message",
+  "spec": "session-control.md#who",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R1"
+  ],
+  "requires": [
+   "user:alice",
+   "user:nodownload"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on her own device",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "atok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "nodownload signs in on another",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-nodl{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.nodownload.name}}",
+      "Pw": "{{user.nodownload.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "ntok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "alice's session listens",
+    "ws": {
+     "open": "a",
+     "as": "token:{{capture.atok}}"
+    }
+   },
+   {
+    "name": "so does nodownload's",
+    "ws": {
+     "open": "n",
+     "as": "token:{{capture.ntok}}"
+    }
+   },
+   {
+    "name": "both sessions are located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "atid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id",
+     "ntid": "$[?DeviceId=sc-ctl-nodl{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "a plain user may control their own session",
+    "as": "token:{{capture.atok}}",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.atid}}/Message",
+     "body": {
+      "Text": "mine"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "and is refused on somebody else's",
+    "as": "token:{{capture.atok}}",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.ntid}}/Message",
+     "body": {
+      "Text": "not mine"
+     }
+    },
+    "expect": {
+     "status": 403
+    }
+   },
+   {
+    "name": "an administrator is not refused",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.ntid}}/Message",
+     "body": {
+      "Text": "from the admin"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "an anonymous caller cannot control anything",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.atid}}/Message",
+     "body": {
+      "Text": "nobody"
+     },
+     "noAuth": true
+    },
+    "expect": {
+     "status": 401
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.errors",
+  "endpoint": "POST /Sessions/{sessionId}/Command",
+  "spec": "session-control.md#who",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R2"
+  ],
+  "requires": [
+   "user:alice"
+  ],
+  "steps": [
+   {
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "an id that names no session is a 404",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/deadbeefdeadbeefdeadbeefdeadbeef/Message",
+     "body": {
+      "Text": "x"
+     }
+    },
+    "expect": {
+     "status": 404,
+     "text": [
+      {
+       "op": "eq",
+       "value": "Error processing request."
+      }
+     ]
+    }
+   },
+   {
+    "name": "an unknown play state command is a 400",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Playing/Bogus"
+    },
+    "expect": {
+     "status": 400
+    }
+   },
+   {
+    "name": "an unknown general command is a 400",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Command/NotACommand"
+    },
+    "expect": {
+     "status": 400
+    }
+   },
+   {
+    "name": "a message with no text is a 400",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.tid}}/Message",
+     "body": {
+      "Header": "x"
+     }
+    },
+    "expect": {
+     "status": 400
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.logout",
+  "endpoint": "POST /Sessions/Logout",
+  "spec": "session-control.md#logout",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R14"
+  ],
+  "steps": [
+   {
+    "name": "a device signs in on its own device id",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessLogout\", Device=\"Conf Session Logout\", DeviceId=\"sc-sess-logout{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "the session is listed while the token lives",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$[?DeviceId=sc-sess-logout{{run.suffix}}].Id",
+       "op": "exists"
+      }
+     ]
+    }
+   },
+   {
+    "name": "logging out ends it",
+    "as": "token:{{capture.tok}}",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Logout"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "the token is dead",
+    "as": "token:{{capture.tok}}",
+    "request": {
+     "method": "GET",
+     "path": "/Users/Me"
+    },
+    "expect": {
+     "status": 401
+    }
+   },
+   {
+    "name": "and the session is gone from the list",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$[?DeviceId=sc-sess-logout{{run.suffix}}].Id",
+       "op": "absent"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "session.control.no-socket",
+  "endpoint": "POST /Sessions/{sessionId}/Message",
+  "spec": "session-control.md#who",
+  "scope": "modern",
+  "tags": [
+   "users",
+   "sessions"
+  ],
+  "covers": [
+   "session.control.R3"
+  ],
+  "steps": [
+   {
+    "name": "the administrator signs in on a second device",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-admin{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.admin.name}}",
+      "Pw": "{{user.admin.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "its session is located",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Sessions"
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "sid": "$[?DeviceId=sc-ctl-admin{{run.suffix}}].Id"
+    }
+   },
+   {
+    "name": "a message to a session with no socket still answers 204",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/{{capture.sid}}/Message",
+     "body": {
+      "Text": "nobody is listening"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   }
+  ]
+ }
+]

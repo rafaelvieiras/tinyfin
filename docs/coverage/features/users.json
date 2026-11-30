@@ -215,14 +215,43 @@
   {
    "id": "users.avatar",
    "title": "User images",
-   "status": "planned",
-   "description": "No user image storage.",
-   "reference": "Upload, serve and delete a user avatar.",
-   "notes": "Not on ROADMAP.md.",
+   "status": "supported",
+   "description": "The account's profile picture: `GET`/`HEAD /UserImage` (anonymous, with the tag cache rules), `POST`/`DELETE /UserImage`, the legacy `/Users/{userId}/Images/{imageType}` family, and `PrimaryImageTag` on every user object.",
+   "reference": "Same, including a tag that changes on every upload.",
+   "notes": "",
    "routes": [
-    "GET /UserImage"
+    "GET /UserImage",
+    "POST /UserImage",
+    "DELETE /UserImage",
+    "GET /Users/{userId}/Images/{imageType}",
+    "POST /Users/{userId}/Images/{imageType}",
+    "DELETE /Users/{userId}/Images/{imageType}"
    ],
-   "priority": "low"
+   "priority": "low",
+   "code": [
+    "internal/api/user_image.go",
+    "internal/storage/sqlite/user_image.go"
+   ],
+   "spec_rules": [
+    "user.image.R1",
+    "user.image.R2",
+    "user.image.R3",
+    "user.image.R6",
+    "user.image.R7",
+    "user.image.R8",
+    "user.image.R9"
+   ],
+   "scenarios": [
+    "user.image.upload-and-serve",
+    "user.image.cache-headers",
+    "user.image.format",
+    "user.image.get.errors",
+    "user.image.upload.content-type",
+    "user.image.upload.base64",
+    "user.image.delete",
+    "user.image.legacy",
+    "user.image.permissions"
+   ]
   },
   {
    "id": "users.content-policy",

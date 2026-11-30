@@ -87,9 +87,14 @@ type wsChannelState struct {
 // project deliberately does not give each data channel its own
 // independent "is this connection still alive" bookkeeping.
 type wsConn struct {
-	conn    *websocket.Conn
-	userID  string
-	isAdmin bool
+	conn *websocket.Conn
+	// userID and deviceID identify the session this connection belongs to:
+	// they are what remote-control delivery addresses (session-control.md).
+	// deviceID is the registry's own key, so a command for a session reaches
+	// every connection of that device.
+	userID   string
+	deviceID string
+	isAdmin  bool
 
 	mu           sync.Mutex
 	lastActivity time.Time
@@ -157,6 +162,25 @@ func (h *wsHub) remove(c *wsConn) {
 	h.mu.Unlock()
 }
 
+// sendToDevice writes one message to every connection of a device and reports
+// how many received it. Nothing is buffered: a device with no open connection
+// simply gets nothing, and the HTTP call that asked for the command still
+// answers 204 (session.control.R3).
+func (h *wsHub) sendToDevice(ctx context.Context, deviceID, messageType string, data any) int {
+	if deviceID == "" {
+		return 0
+	}
+	sent := 0
+	for _, c := range h.snapshot() {
+		if c.deviceID != deviceID {
+			continue
+		}
+		c.send(ctx, messageType, data)
+		sent++
+	}
+	return sent
+}
+
 func (h *wsHub) snapshot() []*wsConn {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -192,6 +216,7 @@ func (s *Server) handleSocket(w http.ResponseWriter, r *http.Request) {
 	c := &wsConn{
 		conn:         conn,
 		userID:       string(ac.User.ID),
+		deviceID:     ac.DeviceID,
 		isAdmin:      ac.User.IsAdministrator,
 		lastActivity: time.Now().UTC(),
 	}

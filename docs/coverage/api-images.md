@@ -4,9 +4,9 @@
 
 Item, person, genre and user images; remote image providers.
 
-[Overview](../COVERAGE.md) · 40 operations · 11 registered (28%) · 7 verified · ✅ 11 · 🗓️ 29
+[Overview](../COVERAGE.md) · 40 operations · 15 registered (38%) · 11 verified · ✅ 15 · 🗓️ 25
 
-✅✅✅✅✅✅🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️
+✅✅✅✅✅✅✅✅🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️
 
 Columns: **Auth** is the reference's authorization policy; **Web** = mentioned in docs/11 (called by the official web client); **Tests** = scenarios that exercise the route (passing / total).
 
@@ -47,10 +47,10 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 | 🗓️ planned | `HEAD /Studios/{name}/Images/{imageType}` | Anonymous | yes |  | Not implemented. (priority: low) |
 | 🗓️ planned | `GET /Studios/{name}/Images/{imageType}/{imageIndex}` | Anonymous |  |  | Not implemented. (priority: low) |
 | 🗓️ planned | `HEAD /Studios/{name}/Images/{imageType}/{imageIndex}` | Anonymous |  |  | Not implemented. (priority: low) |
-| 🗓️ planned | `DELETE /UserImage` | DefaultAuthorization |  |  | Not implemented. (priority: low) |
-| 🗓️ planned | `GET /UserImage` | Anonymous |  |  | User avatars are not stored. (priority: low) |
-| 🗓️ planned | `HEAD /UserImage` | Anonymous |  |  | Not implemented. (priority: low) |
-| 🗓️ planned | `POST /UserImage` | DefaultAuthorization |  |  | Not implemented. (priority: low) |
+| ✅ supported | `DELETE /UserImage` | DefaultAuthorization | yes | 1/1 |  |
+| ✅ supported | `GET /UserImage` | Anonymous | yes | 6/6 |  |
+| ✅ supported | `HEAD /UserImage` | Anonymous | yes | 6/6 |  |
+| ✅ supported | `POST /UserImage` | DefaultAuthorization | yes | 7/7 |  |
 
 ## RemoteImage
 

@@ -91,3 +91,23 @@ type APIKey struct {
 	AppName     string
 	DateCreated time.Time
 }
+
+// UserImage is the profile picture of an account — the avatar a client draws on
+// the users list, beside a device, and on the user's own profile page. It is its
+// own table rather than an ImageRef: image_refs.item_id is a foreign key into
+// items, and a user is not a catalog item. One picture per account, so UserID is
+// the whole identity (no Kind, no Index).
+//
+// Path is a file on disk, never the bytes (the same pointer-not-payload rule the
+// item and person pictures follow). Tag is the cache-busting value clients put in
+// the image URL (?tag=): it changes on every upload, even when the same bytes are
+// uploaded again (measured on the reference server), so a client that re-uploads
+// a picture always sees the new one.
+type UserImage struct {
+	UserID UserID
+	Path   string
+	Tag    string
+	Width  int
+	Height int
+	Size   int64
+}

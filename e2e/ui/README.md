@@ -61,6 +61,11 @@ fail while everything else still passes. Burn-in specs also need the jellyfin-ff
 - `specs/trace.spec.ts` – API trace diff home -> Movies -> Alpha Movie against `golden/`.
 - `golden/*.json` – reference traces; generated only with `TARGET=ref ./run.sh --update-golden`
   (the spec refuses to write them for any other target). Review the diff before committing.
+- `specs/admin-users.spec.ts` – the Users section of the dashboard: list, create, policy toggles,
+  password and reset, delete; `specs/admin-users-access.spec.ts` and
+  `specs/admin-users-parental-control.spec.ts` cover the two tabs whose save posts the whole policy
+  back (library access, and the parental rating plus unrated items), each asserted through the API and
+  again after a reload.
 - `specs/playback.spec.ts` - player specs (below); `lib/pb.ts` (mutating admin client, temporary libraries,
   playback-report recorder), `lib/extra-media.sh` (extra fixtures), `golden/playback-*.json`.
 - `baseline.json`, `ratchet.mjs` – the ratchet below.

@@ -19,34 +19,34 @@ How to read and edit this: [`docs/coverage/README.md`](coverage/README.md). Mach
 | Measure | Value |
 |---|---|
 | Reference operations (OpenAPI 12.2.0) | 364 |
-| Registered by Tinyfin | **208** (57%) |
-| Registered **and** a passing contract scenario | **176** (48%) |
-| Called by the official web client (docs/11) and registered | 138 of 167 (83%) |
-| Routes Tinyfin serves that the OpenAPI document lacks | 38 (legacy aliases the web client needs, `/socket`, HLS) |
-| Non-route features tracked | 112 (✅ 65 · 🟡 19 · 🗓️ 12 · ⛔ 16) |
+| Registered by Tinyfin | **221** (61%) |
+| Registered **and** a passing contract scenario | **189** (52%) |
+| Called by the official web client (docs/11) and registered | 148 of 176 (84%) |
+| Routes Tinyfin serves that the OpenAPI document lacks | 47 (legacy aliases the web client needs, `/socket`, HLS) |
+| Non-route features tracked | 112 (✅ 68 · 🟡 18 · 🗓️ 10 · ⛔ 16) |
 
 ### Routes by status
 
-✅✅✅✅✅✅✅✅✅✅🟡🗓️🗓️🗓️⛔⛔⛔⛔⛔↔️ ✅ 180 · 🟡 12 · 🗓️ 65 · ⛔ 91 · ↔️ 16
+✅✅✅✅✅✅✅✅✅✅🟡🗓️🗓️🗓️⛔⛔⛔⛔⛔↔️ ✅ 193 · 🟡 12 · 🗓️ 52 · ⛔ 91 · ↔️ 16
 
 ```mermaid
 pie showData title Reference operations by status
-    "supported" : 180
+    "supported" : 193
     "partial" : 12
-    "planned" : 65
+    "planned" : 52
     "not-planned" : 91
     "divergent-by-design" : 16
 ```
 
 ### Non-route features by status
 
-✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️🗓️⛔⛔⛔ ✅ 65 · 🟡 19 · 🗓️ 12 · ⛔ 16
+✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️🗓️⛔⛔⛔ ✅ 68 · 🟡 18 · 🗓️ 10 · ⛔ 16
 
 ```mermaid
 pie showData title Features by status
-    "supported" : 65
-    "partial" : 19
-    "planned" : 12
+    "supported" : 68
+    "partial" : 18
+    "planned" : 10
     "not-planned" : 16
 ```
 
@@ -57,12 +57,12 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | Group | Ops | Registered | Verified | Progress | Status |
 |---|---|---|---|---|---|
 | [Collections, playlists and mixes](coverage/api-collections-playlists.md) | 21 | 21 (100%) | 21 (100%) | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅↔️ | ✅ 20 · ↔️ 1 |
-| [Images](coverage/api-images.md) | 40 | 11 (28%) | 7 (18%) | ✅✅✅✅✅✅🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️ | ✅ 11 · 🗓️ 29 |
+| [Images](coverage/api-images.md) | 40 | 15 (38%) | 11 (28%) | ✅✅✅✅✅✅✅✅🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️ | ✅ 15 · 🗓️ 25 |
 | [Library administration](coverage/api-library-admin.md) | 32 | 15 (47%) | 10 (31%) | ✅✅✅✅✅✅✅✅🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️🗓️⛔⛔↔️ | ✅ 13 · 🗓️ 14 · ⛔ 3 · ↔️ 2 |
 | [Library browsing and metadata queries](coverage/api-library-browse.md) | 58 | 48 (83%) | 44 (76%) | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🗓️🗓️🗓️ | ✅ 46 · 🟡 1 · 🗓️ 9 · ⛔ 1 · ↔️ 1 |
 | [Live TV and channels](coverage/api-live-tv.md) | 43 | 4 (9%) | 3 (7%) | ✅🟡⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 3 · 🟡 1 · ⛔ 39 |
 | [Playback, streaming and subtitles](coverage/api-playback.md) | 38 | 24 (63%) | 19 (50%) | ✅✅✅✅✅✅✅✅✅✅🟡🟡⛔⛔⛔⛔⛔⛔⛔↔️ | ✅ 19 · 🟡 3 · ⛔ 14 · ↔️ 2 |
-| [Sessions, play state and realtime](coverage/api-sessions-realtime.md) | 50 | 19 (38%) | 17 (34%) | ✅✅✅✅✅✅✅🗓️🗓️🗓️🗓️⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 18 · 🟡 1 · 🗓️ 10 · ⛔ 21 |
+| [Sessions, play state and realtime](coverage/api-sessions-realtime.md) | 50 | 28 (56%) | 26 (52%) | ✅✅✅✅✅✅✅✅✅✅✅⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 27 · 🟡 1 · 🗓️ 1 · ⛔ 21 |
 | [System, branding, localization and plugins](coverage/api-system.md) | 47 | 31 (66%) | 27 (57%) | ✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️⛔⛔⛔⛔⛔⛔↔️ | ✅ 22 · 🟡 6 · 🗓️ 3 · ⛔ 13 · ↔️ 3 |
 | [Users, authentication and first-run setup](coverage/api-users-auth.md) | 35 | 35 (100%) | 28 (80%) | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅↔️↔️↔️↔️ | ✅ 28 · ↔️ 7 |
 
@@ -82,7 +82,7 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | Environment | 5 | 5 | 0 | ✅ 5 |
 | Filter | 2 | 2 | 2 | ✅ 1 · 🟡 1 |
 | Genre | 2 | 2 | 2 | ✅ 2 |
-| Image | 37 | 11 | 7 | ✅ 11 · 🗓️ 26 |
+| Image | 37 | 15 | 11 | ✅ 15 · 🗓️ 22 |
 | InstantMix | 7 | 7 | 7 | ✅ 7 |
 | ItemLookup | 11 | 0 | 0 | 🗓️ 11 |
 | ItemUpdate | 3 | 0 | 0 | ⛔ 3 |
@@ -101,7 +101,7 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | RemoteImage | 3 | 0 | 0 | 🗓️ 3 |
 | ScheduledTask | 5 | 5 | 5 | ✅ 3 · ↔️ 2 |
 | Search | 1 | 1 | 1 | ✅ 1 |
-| Session | 18 | 8 | 8 | ✅ 7 · 🟡 1 · 🗓️ 10 |
+| Session | 18 | 17 | 17 | ✅ 16 · 🟡 1 · 🗓️ 1 |
 | Show | 4 | 3 | 2 | ✅ 3 · 🗓️ 1 |
 | Startup | 7 | 7 | 0 | ✅ 6 · ↔️ 1 |
 | Studio | 2 | 2 | 2 | ✅ 2 |
@@ -128,10 +128,10 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | [Platform features and out-of-scope subsystems](coverage/platform.md) | 9 | ✅✅✅✅✅🟡🟡🗓️🗓️⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 2 · 🟡 1 · 🗓️ 1 · ⛔ 5 |
 | [Playback, streaming and transcoding](coverage/playback.md) | 16 | ✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔ | ✅ 8 · 🟡 4 · 🗓️ 2 · ⛔ 2 |
 | [Playlists](coverage/playlists.md) | 3 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅ | ✅ 3 |
-| [Sessions, WebSocket and play reporting](coverage/realtime.md) | 6 | ✅✅✅🟡🟡🟡🟡🟡🟡🟡🗓️🗓️🗓️🗓️🗓️🗓️🗓️⛔⛔⛔ | ✅ 1 · 🟡 2 · 🗓️ 2 · ⛔ 1 |
+| [Sessions, WebSocket and play reporting](coverage/realtime.md) | 6 | ✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔⛔ | ✅ 3 · 🟡 1 · 🗓️ 1 · ⛔ 1 |
 | [Library scanning](coverage/scan.md) | 24 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🗓️⛔⛔ | ✅ 18 · 🟡 2 · 🗓️ 1 · ⛔ 3 |
 | [System, configuration and operations](coverage/system.md) | 12 | ✅✅✅✅✅✅✅🟡🟡🟡🟡🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔ | ✅ 4 · 🟡 5 · 🗓️ 2 · ⛔ 1 |
-| [Users, authentication and parental controls](coverage/users.md) | 12 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🗓️🗓️⛔ | ✅ 9 · 🟡 1 · 🗓️ 1 · ⛔ 1 |
+| [Users, authentication and parental controls](coverage/users.md) | 12 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡⛔ | ✅ 10 · 🟡 1 · ⛔ 1 |
 
 ## Behavior contract (derived)
 
@@ -159,12 +159,14 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [quickconnect](contract/specs/quickconnect.md) | 26 | 26 | 23 | 23 |
 | [scan](contract/specs/scan.md) | 36 | 36 | 23 | 23 |
 | [search](contract/specs/search.md) | 16 | 16 | 15 | 15 |
+| [session-control](contract/specs/session-control.md) | 14 | 13 | 10 | 10 |
 | [startup](contract/specs/startup.md) | 25 | 23 | 3 | 0 |
 | [subtitles](contract/specs/subtitles.md) | 49 | 49 | 23 | 23 |
 | [trickplay](contract/specs/trickplay.md) | 11 | 11 | 10 | 10 |
+| [user-image](contract/specs/user-image.md) | 9 | 9 | 9 | 9 |
 | [users](contract/specs/users.md) | 191 | 191 | 195 | 195 |
 | [wire](contract/specs/wire.md) | 15 | 14 | 14 | 14 |
-| **total** | 1147 | 1107 | 750 | 747 |
+| **total** | 1170 | 1129 | 769 | 766 |
 
 ## Biggest gaps (planned or not planned, web-client facing)
 
@@ -193,7 +195,6 @@ Operations the official web client mentions (docs/11) that Tinyfin does not regi
 | `DELETE /Plugins/{pluginId}` | ⛔ not-planned | System, branding, localization and plugins | No plugin system (decisions D8, D11). |
 | `GET /web/ConfigurationPage` | ⛔ not-planned | System, branding, localization and plugins | No plugin system (decisions D8, D11). |
 | `GET /Items/{itemId}/RemoteImages` | 🗓️ planned | Images | Not implemented; the dashboard's image editor 404s on /RemoteImages/Providers (docs/11). |
-| `POST /Sessions/{sessionId}/Command` | 🗓️ planned | Sessions, play state and realtime | Remote control of other sessions is not implemented (the /socket transport exists). |
 | `GET /Shows/Upcoming` | 🗓️ planned | Library browsing and metadata queries | Not implemented. |
 | `POST /System/Restart` | 🗓️ planned | System, branding, localization and plugins | Not implemented; a supervisor restarts the process. |
 | `POST /System/Shutdown` | 🗓️ planned | System, branding, localization and plugins | Not implemented. |

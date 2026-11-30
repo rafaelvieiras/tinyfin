@@ -3,20 +3,20 @@
  "totals": {
   "features_by_status": {
    "not-planned": 16,
-   "partial": 19,
-   "planned": 12,
-   "supported": 65
+   "partial": 18,
+   "planned": 10,
+   "supported": 68
   },
   "operations": 364,
-  "registered": 208,
+  "registered": 221,
   "routes_by_status": {
    "divergent-by-design": 16,
    "not-planned": 91,
    "partial": 12,
-   "planned": 65,
-   "supported": 180
+   "planned": 52,
+   "supported": 193
   },
-  "verified": 176
+  "verified": 189
  },
  "routes": [
   {
@@ -213,6 +213,7 @@
    "web": true,
    "scenarios": [
     "admin.auth.providers",
+    "user.image.permissions",
     "users.update.provider-ids-from-lists"
    ]
   },
@@ -227,6 +228,7 @@
    "web": true,
    "scenarios": [
     "admin.auth.providers",
+    "user.image.permissions",
     "users.update.provider-ids-from-lists"
    ]
   },
@@ -372,9 +374,20 @@
     "quickconnect.connect.date-added-advances",
     "quickconnect.connect.poll",
     "quickconnect.expiry.pending-and-authorized",
+    "session.control.additional-users",
+    "session.control.errors",
+    "session.control.general",
+    "session.control.logout",
+    "session.control.message",
+    "session.control.no-socket",
+    "session.control.permissions",
+    "session.control.play",
+    "session.control.playstate",
+    "session.control.viewing",
     "startup.wizard.no-default-login",
     "startup.wizard.pre-setup",
     "startup.wizard.user-and-complete",
+    "user.image.permissions",
     "users.auth.access-schedule",
     "users.auth.activity-failed-login-entry",
     "users.auth.activity-lockout-entry",
@@ -648,7 +661,7 @@
    "status": "supported",
    "registered": true,
    "verified": true,
-   "web": false,
+   "web": true,
    "scenarios": [
     "admin.channels.list"
    ]
@@ -1472,48 +1485,68 @@
    "tag": "Image",
    "group": "images",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": false,
-   "notes": "Not implemented.",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": true,
+   "scenarios": [
+    "user.image.delete"
+   ]
   },
   {
    "id": "GET /UserImage",
    "tag": "Image",
    "group": "images",
    "policy": "Anonymous",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": false,
-   "notes": "User avatars are not stored.",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": true,
+   "scenarios": [
+    "user.image.cache-headers",
+    "user.image.delete",
+    "user.image.format",
+    "user.image.get.errors",
+    "user.image.legacy",
+    "user.image.upload-and-serve"
+   ]
   },
   {
    "id": "HEAD /UserImage",
    "tag": "Image",
    "group": "images",
    "policy": "Anonymous",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": false,
-   "notes": "Not implemented.",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": true,
+   "scenarios": [
+    "user.image.cache-headers",
+    "user.image.delete",
+    "user.image.format",
+    "user.image.get.errors",
+    "user.image.legacy",
+    "user.image.upload-and-serve"
+   ]
   },
   {
    "id": "POST /UserImage",
    "tag": "Image",
    "group": "images",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": false,
-   "notes": "Not implemented.",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": true,
+   "scenarios": [
+    "user.image.cache-headers",
+    "user.image.delete",
+    "user.image.format",
+    "user.image.permissions",
+    "user.image.upload-and-serve",
+    "user.image.upload.base64",
+    "user.image.upload.content-type"
+   ]
   },
   {
    "id": "GET /Albums/{itemId}/InstantMix",
@@ -2565,7 +2598,7 @@
    "status": "supported",
    "registered": true,
    "verified": true,
-   "web": false,
+   "web": true,
    "scenarios": [
     "admin.libraries.order",
     "admin.mediafolders.list",
@@ -4180,6 +4213,16 @@
     "playstate.session.transcoding-info-segment-restart",
     "playstate.session.transcoding-info-stopped",
     "playstate.start.ignored-fields-accepted",
+    "session.control.additional-users",
+    "session.control.errors",
+    "session.control.general",
+    "session.control.logout",
+    "session.control.message",
+    "session.control.no-socket",
+    "session.control.permissions",
+    "session.control.play",
+    "session.control.playstate",
+    "session.control.viewing",
     "users.token.logout-ends-session",
     "wire.date.other-members",
     "wire.path.trailing-slash-reads"
@@ -4228,6 +4271,7 @@
    "verified": true,
    "web": true,
    "scenarios": [
+    "session.control.logout",
     "users.token.logout-ends-session"
    ]
   },
@@ -4398,108 +4442,123 @@
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": true,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": false,
+   "scenarios": [
+    "session.control.errors",
+    "session.control.general"
+   ]
   },
   {
    "id": "POST /Sessions/{sessionId}/Command/{command}",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
+   "status": "supported",
+   "registered": true,
+   "verified": true,
    "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "scenarios": [
+    "session.control.errors",
+    "session.control.general"
+   ]
   },
   {
    "id": "POST /Sessions/{sessionId}/Message",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": true,
+   "scenarios": [
+    "session.control.errors",
+    "session.control.message",
+    "session.control.no-socket",
+    "session.control.permissions"
+   ]
   },
   {
    "id": "POST /Sessions/{sessionId}/Playing",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
+   "status": "supported",
+   "registered": true,
+   "verified": true,
    "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "scenarios": [
+    "session.control.play"
+   ]
   },
   {
    "id": "POST /Sessions/{sessionId}/Playing/{command}",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
+   "status": "supported",
+   "registered": true,
+   "verified": true,
    "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "scenarios": [
+    "session.control.errors",
+    "session.control.playstate"
+   ]
   },
   {
    "id": "POST /Sessions/{sessionId}/System/{command}",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
+   "status": "supported",
+   "registered": true,
+   "verified": true,
    "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "scenarios": [
+    "session.control.general"
+   ]
   },
   {
    "id": "DELETE /Sessions/{sessionId}/User/{userId}",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": true,
+   "scenarios": [
+    "session.control.additional-users"
+   ]
   },
   {
    "id": "POST /Sessions/{sessionId}/User/{userId}",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
-   "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "status": "supported",
+   "registered": true,
+   "verified": true,
+   "web": true,
+   "scenarios": [
+    "session.control.additional-users"
+   ]
   },
   {
    "id": "POST /Sessions/{sessionId}/Viewing",
    "tag": "Session",
    "group": "sessions-realtime",
    "policy": "DefaultAuthorization",
-   "status": "planned",
-   "registered": false,
-   "verified": false,
+   "status": "supported",
+   "registered": true,
+   "verified": true,
    "web": false,
-   "notes": "Remote control of other sessions is not implemented (the /socket transport exists).",
-   "priority": "low"
+   "scenarios": [
+    "session.control.viewing"
+   ]
   },
   {
    "id": "GET /Shows/NextUp",
@@ -5531,6 +5590,7 @@
     "devices.id-suffix.collapses",
     "devices.per-user.two-accounts",
     "devices.refresh.request-headers",
+    "session.control.logout",
     "startup.wizard.user-and-complete",
     "users.auth.device-restriction-revokes-existing",
     "users.auth.different-devices-coexist",
@@ -5613,6 +5673,7 @@
     "quickconnect.expiry.pending-and-authorized",
     "startup.wizard.pre-setup",
     "startup.wizard.user-and-complete",
+    "user.image.permissions",
     "users.auth.access-schedule",
     "users.auth.activity-failed-login-entry",
     "users.auth.activity-lockout-entry",
@@ -5863,6 +5924,9 @@
    "web": true,
    "scenarios": [
     "quickconnect.exchange.disabled-account",
+    "user.image.cache-headers",
+    "user.image.delete",
+    "user.image.upload-and-serve",
     "users.auth.access-schedule",
     "users.auth.activity-lockout-entry",
     "users.auth.activity-no-entry-for-refusals",
@@ -5982,7 +6046,7 @@
    "status": "supported",
    "registered": true,
    "verified": true,
-   "web": false,
+   "web": true,
    "scenarios": [
     "collections.visibility.partial-members",
     "collections.visibility.restricted-user",
@@ -6004,6 +6068,7 @@
     "policy.stream.folders-off",
     "policy.stream.rating-tags",
     "quickconnect.exchange.disabled-account",
+    "user.image.permissions",
     "users.auth.access-schedule",
     "users.auth.activity-lockout-entry",
     "users.auth.activity-no-entry-for-refusals",
@@ -7873,18 +7938,23 @@
   {
    "id": "realtime.sessions",
    "title": "Session registry",
-   "status": "partial",
-   "description": "In-process registry fed by authentication and playback; `GET /Sessions` is admin-only.",
+   "status": "supported",
+   "description": "In-process registry fed by authentication, capability reports, sockets and playback; `GET /Sessions` lists it, with the additional users a remote-control request attached.",
    "reference": "Registry also carries remote-control state, capabilities and additional users.",
-   "notes": "Remote control routes missing.",
+   "scenarios": [
+    "session.control.additional-users",
+    "session.control.logout",
+    "session.control.no-socket"
+   ],
    "code": [
     "internal/api/sessions.go"
    ],
    "routes": [
-    "GET /Sessions"
-   ],
-   "unverified": true,
-   "unverified_reason": "No scenario on GET /Sessions."
+    "GET /Sessions",
+    "POST /Sessions/Capabilities",
+    "POST /Sessions/Capabilities/Full",
+    "POST /Sessions/Logout"
+   ]
   },
   {
    "id": "realtime.websocket",
@@ -7926,14 +7996,44 @@
   {
    "id": "realtime.remote-control",
    "title": "Remote control (commands, messages)",
-   "status": "planned",
-   "description": "Not implemented although the transport exists.",
-   "reference": "Send play/pause/seek/message commands to a session.",
-   "notes": "Transport (/socket) exists; command routes do not.",
-   "routes": [
-    "POST /Sessions/{sessionId}/Command"
+   "status": "supported",
+   "description": "The dashboard's remote control: message, display, play, play state, general commands and account attachment, each pushed over the target session's `/socket` connection.",
+   "reference": "Same frames, same permission rule (EnableRemoteControlOfOtherUsers plus being in the target session).",
+   "spec_rules": [
+    "session.control.R1",
+    "session.control.R4",
+    "session.control.R5",
+    "session.control.R7",
+    "session.control.R8",
+    "session.control.R11",
+    "session.control.R12",
+    "session.control.R13"
    ],
-   "priority": "low"
+   "scenarios": [
+    "session.control.message",
+    "session.control.general",
+    "session.control.viewing",
+    "session.control.play",
+    "session.control.playstate",
+    "session.control.additional-users",
+    "session.control.permissions",
+    "session.control.errors",
+    "session.control.no-socket"
+   ],
+   "code": [
+    "internal/api/session_control.go"
+   ],
+   "routes": [
+    "POST /Sessions/{sessionId}/Message",
+    "POST /Sessions/{sessionId}/Viewing",
+    "POST /Sessions/{sessionId}/Playing",
+    "POST /Sessions/{sessionId}/Playing/{command}",
+    "POST /Sessions/{sessionId}/Command",
+    "POST /Sessions/{sessionId}/Command/{command}",
+    "POST /Sessions/{sessionId}/System/{command}",
+    "POST /Sessions/{sessionId}/User/{userId}",
+    "DELETE /Sessions/{sessionId}/User/{userId}"
+   ]
   },
   {
    "id": "realtime.state-driver",
@@ -8834,12 +8934,40 @@
   {
    "id": "users.avatar",
    "title": "User images",
-   "status": "planned",
-   "description": "No user image storage.",
-   "reference": "Upload, serve and delete a user avatar.",
-   "notes": "Not on ROADMAP.md.",
+   "status": "supported",
+   "description": "The account's profile picture: `GET`/`HEAD /UserImage` (anonymous, with the tag cache rules), `POST`/`DELETE /UserImage`, the legacy `/Users/{userId}/Images/{imageType}` family, and `PrimaryImageTag` on every user object.",
+   "reference": "Same, including a tag that changes on every upload.",
+   "spec_rules": [
+    "user.image.R1",
+    "user.image.R2",
+    "user.image.R3",
+    "user.image.R6",
+    "user.image.R7",
+    "user.image.R8",
+    "user.image.R9"
+   ],
+   "scenarios": [
+    "user.image.upload-and-serve",
+    "user.image.cache-headers",
+    "user.image.format",
+    "user.image.get.errors",
+    "user.image.upload.content-type",
+    "user.image.upload.base64",
+    "user.image.delete",
+    "user.image.legacy",
+    "user.image.permissions"
+   ],
+   "code": [
+    "internal/api/user_image.go",
+    "internal/storage/sqlite/user_image.go"
+   ],
    "routes": [
-    "GET /UserImage"
+    "GET /UserImage",
+    "POST /UserImage",
+    "DELETE /UserImage",
+    "GET /Users/{userId}/Images/{imageType}",
+    "POST /Users/{userId}/Images/{imageType}",
+    "DELETE /Users/{userId}/Images/{imageType}"
    ],
    "priority": "low"
   },
@@ -8882,6 +9010,8 @@
  ],
  "registered_not_in_openapi": [
   "DELETE /Users/{userId}/FavoriteItems/{itemId}",
+  "DELETE /Users/{userId}/Images/{imageType}",
+  "DELETE /Users/{userId}/Images/{imageType}/{imageIndex}",
   "DELETE /Users/{userId}/Items/{itemId}/Rating",
   "DELETE /Users/{userId}/PlayedItems/{itemId}",
   "DELETE /Videos/ActiveEncodings",
@@ -8896,6 +9026,8 @@
   "GET /System/Configuration/network",
   "GET /System/Configuration/xbmcmetadata",
   "GET /Users/{userId}/GroupingOptions",
+  "GET /Users/{userId}/Images/{imageType}",
+  "GET /Users/{userId}/Images/{imageType}/{imageIndex}",
   "GET /Users/{userId}/Items",
   "GET /Users/{userId}/Items/Latest",
   "GET /Users/{userId}/Items/{itemId}",
@@ -8908,6 +9040,9 @@
   "GET /Videos/{itemId}/main.m3u8",
   "GET /Videos/{itemId}/master.m3u8",
   "GET /socket",
+  "HEAD /UserImage",
+  "HEAD /Users/{userId}/Images/{imageType}",
+  "HEAD /Users/{userId}/Images/{imageType}/{imageIndex}",
   "POST /System/Configuration/encoding",
   "POST /System/Configuration/metadata",
   "POST /System/Configuration/network",
@@ -8915,6 +9050,8 @@
   "POST /Users/{userId}",
   "POST /Users/{userId}/Configuration",
   "POST /Users/{userId}/FavoriteItems/{itemId}",
+  "POST /Users/{userId}/Images/{imageType}",
+  "POST /Users/{userId}/Images/{imageType}/{imageIndex}",
   "POST /Users/{userId}/Items/{itemId}/Rating",
   "POST /Users/{userId}/Items/{itemId}/UserData",
   "POST /Users/{userId}/Password",

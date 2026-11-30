@@ -63,12 +63,12 @@ Status legend:
 
 | | Count |
 |---|---|
-| Route entries catalogued below (excluding Live TV/Channels, out of scope per `docs/01` — `GET /LiveTv/Programs` is the one exception, counted here, see "Explicitly out of scope" below) — some entries group several closely-related paths on one row, so this counts table rows, not raw path-template strings | 109 |
-| ✅ Implemented | 59 |
-| ⚠️ Parcial (stub/honest-empty) | 5 |
-| ❌ Not implemented | 45 |
+| Route entries catalogued below (excluding Live TV/Channels, out of scope per `docs/01` — `GET /LiveTv/Programs` is the one exception, counted here, see "Explicitly out of scope" below) — some entries group several closely-related paths on one row, so this counts table rows, not raw path-template strings | 122 |
+| ✅ Implemented | 92 |
+| ⚠️ Parcial (stub/honest-empty) | 3 |
+| ❌ Not implemented | 25 |
 
-64 of 109 (59%) return real or honestly-empty data today. The gaps cluster heavily in a few places
+94 of 122 (77%) return real or honestly-empty data today. The gaps cluster heavily in a few places
 that matter for ordinary browsing, not just admin/edge-case features — see "Biggest real gaps" at the
 bottom. The `/dashboard/libraries` admin flow added 9 rows and initially downgraded one
 (`Library/VirtualFolders`, ✅→⚠️) in a dedicated mapping/diff pass; a follow-up implementation pass
@@ -189,7 +189,11 @@ crossed.
 |---|---|---|
 | `POST /Users/AuthenticateByName` | ✅ | Confirmed live, the login flow itself. |
 | `GET /Users/Public`, `GET /Users/Me`, `GET /Users`, `GET /Users/{userId}` | ✅ | Confirmed live where exercised (`Me`, `{userId}`); `Public`/list registered and match the reference shape. |
-| `POST /Users/New`, `DELETE /Users/{userId}` | ✅ | Registered; admin-only in the reference server but only token-gated here (documented known simplification in `server.go`, not a silent gap). |
+| `POST /Users/New`, `DELETE /Users/{userId}` | ✅ | Registered and administrator-only, like the reference (`requireAdmin` in `server.go`). |
+| `POST /Users/{userId}/Policy` | ✅ | The save path of all three admin user tabs (Profile, Access, Parental control): 79 scenarios, including the fields each tab writes (`docs/contract/specs/users.md`'s `users.policy.*`). |
+| `GET /Library/MediaFolders` | ✅ | The library list the Access tab and the add-user page render as checkboxes (`admin.pages.R4`). |
+| `GET /Channels` | ✅ | Always an empty list — there are no channel plugins — which is what hides the channel section of the Access tab (`admin.pages.R2`). |
+| `GET/POST /UserImage`, `POST/DELETE /Users/{userId}/Images/{imageType}` | ✅ | The account picture: served anonymously, uploaded and deleted by its owner (with `EnableUserPreferenceAccess`) or an administrator, advertised as `PrimaryImageTag` on the user object (spec `docs/contract/specs/user-image.md`). |
 | `GET/POST /DisplayPreferences/{displayPreferencesId}` | ✅ | Confirmed live, fetched immediately post-login; left unhandled it blocks the post-login redirect entirely (per `server.go`'s own comment, found via real client testing). |
 | `POST /Sessions/Capabilities/Full` | ✅ | Confirmed live, fired right after sign-in by every official client. |
 | `POST /Sessions/Capabilities` | ✅ | The short form: state in the query, body ignored (`misc.capabilities.R1`-`R2`). The Android TV client posts this one after sign-in, and a measured production log had it answering `404` — the only route that session asked for and did not get. |
@@ -200,7 +204,8 @@ crossed.
 | `POST/GET /UserItems/{itemId}/UserData` | ❌ | Catalog only — direct playstate/favorite edit, alternate to the two routes above. |
 | WebSocket `/socket` | ✅ | Implemented (`internal/api/websocket.go`), per the clean-room spec in `docs/12-clean-room-behavior-specs.md`'s "Dashboard overview — the `GET /socket` realtime channel" section (behavior extraction plus a dedicated "known chronic issues, deliberately not reproduced" subsection covering real, multi-year `jellyfin/jellyfin` architecture bugs this implementation was designed around from the start). Auth/keep-alive handshake, and the three push-on-event channels (`Sessions`, `ScheduledTasksInfo`, `ActivityLogEntry`) all confirmed live against a test deployment with a real jellyfin-web build: `ForceKeepAlive`/`KeepAlive` handshake matches byte-for-byte, and triggering a real `POST /Library/Refresh` produced the expected `ScheduledTasksInfo` pushes (Running → Completed) with no server error. `RefreshProgress` (per-item scan progress) is a documented, deliberate gap — `internal/scan` has no per-item progress callback to hook yet. Remote-control command delivery over this channel (`GeneralCommand` et al) is a separate, still out-of-scope feature — see the row below. |
 | `GET /Sessions` | ✅ | Implemented (`internal/api/sessions.go`, admin-only — see its row's own reasoning below), found via the `/dashboard` overview pass. A small in-process session registry (docs/06's default mode), populated from exactly two existing signals: `POST /Sessions/Capabilities/Full` (previously entirely discarded) and the three playback-report routes touching an already-registered device's `LastActivityDate`. Deliberately narrow — no now-playing tracking, no expiry beyond the `activeWithinSeconds` filter itself (see "Dashboard — Overview" below). Confirmed live against a test deployment, including a real jellyfin-web session showing up correctly in the admin Dashboard "Devices" widget. Note: the WebSocket `Sessions` push channel above uses a *different*, per-connection filtering rule than this REST route's admin-only gate — see `docs/12`'s WebSocket section for why that asymmetry is deliberate, not an inconsistency. |
-| `POST /Sessions/{id}/Command`, `/Message`, `/Playing`, `/Viewing`, `POST /Sessions/Logout` | ❌ | Catalog only — remote session *control*. The transport it would ride on (`GET /socket`, above) now exists, but the command-delivery routes themselves are still entirely absent — a separate, larger feature. |
+| `POST /Sessions/{sessionId}/Message`, `/Viewing`, `/Playing`, `/Playing/{command}`, `/Command`, `/Command/{command}`, `/System/{command}`, `POST/DELETE /Sessions/{sessionId}/User/{userId}` | ✅ | Remote control (`internal/api/session_control.go`): every route answers 204 and pushes the command over the target session's `/socket` connection — `GeneralCommand`, `Play` and `Playstate` frames asserted byte-for-byte against the reference (`docs/contract/specs/session-control.md`). Permission is `EnableRemoteControlOfOtherUsers` plus being in the target session, never the administrator flag alone. |
+| `POST /Sessions/Logout` | ✅ | Revokes the request's token and drops that device's session from `GET /Sessions` (`session.control.R14`). |
 | `POST /QuickConnect/Initiate`, `/Connect`, `/Authorize` | ❌ | Catalog only — only the capability-check route (`Enabled`) exists; the actual pairing flow can't complete even though the client believes QuickConnect is available. |
 | `GET /Devices`, `/Devices/Info`, `DELETE /Devices` | ✅ | Implemented (`internal/api/admin_pages.go`), admin-only; measured live (`/Devices`, `/Devices/Info`) including the live session this doc's own probe created showing up with its `AppName`/`LastUserName`. |
 | `GET`/`POST /Devices/Options` | ✅ | Implemented, admin-only. Measured live: 404 for a device with **no saved options record** (that is the reference's answer too, not a missing route), 200 with `{Id,DeviceId,CustomName}` once one was posted. |
