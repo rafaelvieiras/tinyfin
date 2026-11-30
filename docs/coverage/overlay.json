@@ -321,11 +321,6 @@
    "notes": "Not implemented.",
    "priority": "low"
   },
-  "GET /UserImage": {
-   "status": "planned",
-   "notes": "User avatars are not stored.",
-   "priority": "low"
-  },
   "POST /Users/AuthenticateWithQuickConnect": {
    "status": "divergent-by-design",
    "notes": "A secret is single use and a disabled account is refused (the reference replays secrets and logs disabled accounts in). Recorded as a divergence in the contract scenarios."

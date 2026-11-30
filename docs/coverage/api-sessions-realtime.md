@@ -4,9 +4,9 @@
 
 Sessions, remote control, per-user item data, display preferences and SyncPlay.
 
-[Overview](../COVERAGE.md) · 50 operations · 19 registered (38%) · 17 verified · ✅ 18 · 🟡 1 · 🗓️ 10 · ⛔ 21
+[Overview](../COVERAGE.md) · 50 operations · 28 registered (56%) · 26 verified · ✅ 27 · 🟡 1 · 🗓️ 1 · ⛔ 21
 
-✅✅✅✅✅✅✅🗓️🗓️🗓️🗓️⛔⛔⛔⛔⛔⛔⛔⛔⛔
+✅✅✅✅✅✅✅✅✅✅✅⛔⛔⛔⛔⛔⛔⛔⛔⛔
 
 Columns: **Auth** is the reference's authorization policy; **Web** = mentioned in docs/11 (called by the official web client); **Tests** = scenarios that exercise the route (passing / total).
 
@@ -21,24 +21,24 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 
 | Status | Route | Auth | Web | Tests | What Tinyfin does / notes |
 |---|---|---|---|---|---|
-| 🟡 partial | `GET /Sessions` | DefaultAuthorization | yes | 20/20 | In-process registry fed by authentication and playback reports; admin only. |
+| 🟡 partial | `GET /Sessions` | DefaultAuthorization | yes | 30/30 | In-process registry fed by authentication and playback reports; admin only. |
 | ✅ supported | `POST /Sessions/Capabilities` | DefaultAuthorization | yes | 1/1 |  |
 | ✅ supported | `POST /Sessions/Capabilities/Full` | DefaultAuthorization | yes | 7/7 |  |
-| ✅ supported | `POST /Sessions/Logout` | DefaultAuthorization | yes | 1/1 |  |
+| ✅ supported | `POST /Sessions/Logout` | DefaultAuthorization | yes | 2/2 |  |
 | ✅ supported | `POST /Sessions/Playing` | DefaultAuthorization | yes | 46/46 |  |
 | ✅ supported | `POST /Sessions/Playing/Ping` | DefaultAuthorization |  | 5/5 |  |
 | ✅ supported | `POST /Sessions/Playing/Progress` | DefaultAuthorization | yes | 21/21 |  |
 | ✅ supported | `POST /Sessions/Playing/Stopped` | DefaultAuthorization | yes | 30/30 |  |
 | 🗓️ planned | `POST /Sessions/Viewing` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/Command` | DefaultAuthorization | yes |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/Command/{command}` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/Message` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/Playing` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/Playing/{command}` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/System/{command}` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `DELETE /Sessions/{sessionId}/User/{userId}` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/User/{userId}` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
-| 🗓️ planned | `POST /Sessions/{sessionId}/Viewing` | DefaultAuthorization |  |  | Remote control of other sessions is not implemented (the /socket transport exists). (priority: low) |
+| ✅ supported | `POST /Sessions/{sessionId}/Command` | DefaultAuthorization |  | 2/2 |  |
+| ✅ supported | `POST /Sessions/{sessionId}/Command/{command}` | DefaultAuthorization |  | 2/2 |  |
+| ✅ supported | `POST /Sessions/{sessionId}/Message` | DefaultAuthorization | yes | 4/4 |  |
+| ✅ supported | `POST /Sessions/{sessionId}/Playing` | DefaultAuthorization |  | 1/1 |  |
+| ✅ supported | `POST /Sessions/{sessionId}/Playing/{command}` | DefaultAuthorization |  | 2/2 |  |
+| ✅ supported | `POST /Sessions/{sessionId}/System/{command}` | DefaultAuthorization |  | 1/1 |  |
+| ✅ supported | `DELETE /Sessions/{sessionId}/User/{userId}` | DefaultAuthorization | yes | 1/1 |  |
+| ✅ supported | `POST /Sessions/{sessionId}/User/{userId}` | DefaultAuthorization | yes | 1/1 |  |
+| ✅ supported | `POST /Sessions/{sessionId}/Viewing` | DefaultAuthorization |  | 1/1 |  |
 
 ## SyncPlay
 

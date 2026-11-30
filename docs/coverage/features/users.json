@@ -218,7 +218,7 @@
    "status": "supported",
    "description": "The account's profile picture: `GET`/`HEAD /UserImage` (anonymous, with the tag cache rules), `POST`/`DELETE /UserImage`, the legacy `/Users/{userId}/Images/{imageType}` family, and `PrimaryImageTag` on every user object.",
    "reference": "Same, including a tag that changes on every upload.",
-   "notes": "Not on ROADMAP.md.",
+   "notes": "",
    "routes": [
     "GET /UserImage",
     "POST /UserImage",

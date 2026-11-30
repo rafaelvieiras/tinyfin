@@ -14,7 +14,7 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 
 | Status | Route | Auth | Web | Tests | What Tinyfin does / notes |
 |---|---|---|---|---|---|
-| ✅ supported | `GET /Channels` | DefaultAuthorization |  | 1/1 |  |
+| ✅ supported | `GET /Channels` | DefaultAuthorization | yes | 1/1 |  |
 | ⛔ not-planned | `GET /Channels/Features` | DefaultAuthorization |  |  | Out of scope for v1 (docs/01, decision D8). Channels are a plugin concept in the reference. (priority: low) |
 | ⛔ not-planned | `GET /Channels/Items/Latest` | DefaultAuthorization |  |  | Out of scope for v1 (docs/01, decision D8). Channels are a plugin concept in the reference. (priority: low) |
 | ⛔ not-planned | `GET /Channels/{channelId}/Features` | DefaultAuthorization |  |  | Out of scope for v1 (docs/01, decision D8). Channels are a plugin concept in the reference. (priority: low) |
