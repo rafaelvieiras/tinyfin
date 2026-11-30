@@ -884,6 +884,39 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /Users/Password", requireAuth(s.handleUsersPassword))
 	s.mux.HandleFunc("POST /Users/{userId}/Password", requireAuth(s.handleUsersPassword))
 	s.mux.HandleFunc("POST /Users/{userId}/Configuration", requireAuth(s.handleUsersConfiguration))
+	// The account's profile picture (user-image.md). GET and HEAD are
+	// anonymous — a client draws the picture from an <img src> — while the
+	// writes require a token and check the target (self with preference
+	// access, or an administrator).
+	s.mux.HandleFunc("GET /UserImage", s.handleUserImage)
+	s.mux.HandleFunc("HEAD /UserImage", s.handleUserImage)
+	s.mux.HandleFunc("POST /UserImage", requireAuth(s.handleUserImageUpload))
+	s.mux.HandleFunc("DELETE /UserImage", requireAuth(s.handleUserImageDelete))
+	// The legacy spellings jellyfin-web's own profile page still calls: the
+	// image type and the index are accepted and ignored, a user has one
+	// picture (user.image.R9).
+	s.mux.HandleFunc("GET /Users/{userId}/Images/{imageType}", s.handleUserImage)
+	s.mux.HandleFunc("HEAD /Users/{userId}/Images/{imageType}", s.handleUserImage)
+	s.mux.HandleFunc("GET /Users/{userId}/Images/{imageType}/{imageIndex}", s.handleUserImage)
+	s.mux.HandleFunc("HEAD /Users/{userId}/Images/{imageType}/{imageIndex}", s.handleUserImage)
+	s.mux.HandleFunc("POST /Users/{userId}/Images/{imageType}", requireAuth(s.handleUserImageUpload))
+	s.mux.HandleFunc("POST /Users/{userId}/Images/{imageType}/{imageIndex}", requireAuth(s.handleUserImageUpload))
+	s.mux.HandleFunc("DELETE /Users/{userId}/Images/{imageType}", requireAuth(s.handleUserImageDelete))
+	s.mux.HandleFunc("DELETE /Users/{userId}/Images/{imageType}/{imageIndex}", requireAuth(s.handleUserImageDelete))
+
+	// Remote control of another session (session-control.md): every route
+	// answers 204 and pushes the command over the target session's socket.
+	// Not administrator-only — the permission is EnableRemoteControlOfOtherUsers
+	// plus being in the target session, not the administrator flag.
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/Message", requireAuth(s.handleSessionMessage))
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/Playing", requireAuth(s.handleSessionPlay))
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/Playing/{command}", requireAuth(s.handleSessionPlaystate))
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/Command", requireAuth(s.handleSessionCommandFull))
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/Command/{command}", requireAuth(s.handleSessionGeneralCommand))
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/System/{command}", requireAuth(s.handleSessionGeneralCommand))
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/Viewing", requireAuth(s.handleSessionViewing))
+	s.mux.HandleFunc("POST /Sessions/{sessionId}/User/{userId}", requireAuth(s.handleSessionAddUser))
+	s.mux.HandleFunc("DELETE /Sessions/{sessionId}/User/{userId}", requireAuth(s.handleSessionRemoveUser))
 
 	// Library and item navigation (library.go) — docs/04's highest-priority
 	// group.

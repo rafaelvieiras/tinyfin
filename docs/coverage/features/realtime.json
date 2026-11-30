@@ -33,18 +33,24 @@
   {
    "id": "realtime.sessions",
    "title": "Session registry",
-   "status": "partial",
-   "description": "In-process registry fed by authentication and playback; `GET /Sessions` is admin-only.",
+   "status": "supported",
+   "description": "In-process registry fed by authentication, capability reports, sockets and playback; `GET /Sessions` lists it, with the additional users a remote-control request attached.",
    "reference": "Registry also carries remote-control state, capabilities and additional users.",
-   "notes": "Remote control routes missing.",
+   "notes": "",
    "code": [
     "internal/api/sessions.go"
    ],
    "routes": [
-    "GET /Sessions"
+    "GET /Sessions",
+    "POST /Sessions/Capabilities",
+    "POST /Sessions/Capabilities/Full",
+    "POST /Sessions/Logout"
    ],
-   "unverified": true,
-   "unverified_reason": "No scenario on GET /Sessions."
+   "scenarios": [
+    "session.control.additional-users",
+    "session.control.logout",
+    "session.control.no-socket"
+   ]
   },
   {
    "id": "realtime.websocket",
@@ -86,14 +92,45 @@
   {
    "id": "realtime.remote-control",
    "title": "Remote control (commands, messages)",
-   "status": "planned",
-   "description": "Not implemented although the transport exists.",
-   "reference": "Send play/pause/seek/message commands to a session.",
-   "notes": "Transport (/socket) exists; command routes do not.",
+   "status": "supported",
+   "description": "The dashboard's remote control: message, display, play, play state, general commands and account attachment, each pushed over the target session's `/socket` connection.",
+   "reference": "Same frames, same permission rule (EnableRemoteControlOfOtherUsers plus being in the target session).",
+   "notes": "",
    "routes": [
-    "POST /Sessions/{sessionId}/Command"
+    "POST /Sessions/{sessionId}/Message",
+    "POST /Sessions/{sessionId}/Viewing",
+    "POST /Sessions/{sessionId}/Playing",
+    "POST /Sessions/{sessionId}/Playing/{command}",
+    "POST /Sessions/{sessionId}/Command",
+    "POST /Sessions/{sessionId}/Command/{command}",
+    "POST /Sessions/{sessionId}/System/{command}",
+    "POST /Sessions/{sessionId}/User/{userId}",
+    "DELETE /Sessions/{sessionId}/User/{userId}"
    ],
-   "priority": "low"
+   "code": [
+    "internal/api/session_control.go"
+   ],
+   "spec_rules": [
+    "session.control.R1",
+    "session.control.R4",
+    "session.control.R5",
+    "session.control.R7",
+    "session.control.R8",
+    "session.control.R11",
+    "session.control.R12",
+    "session.control.R13"
+   ],
+   "scenarios": [
+    "session.control.message",
+    "session.control.general",
+    "session.control.viewing",
+    "session.control.play",
+    "session.control.playstate",
+    "session.control.additional-users",
+    "session.control.permissions",
+    "session.control.errors",
+    "session.control.no-socket"
+   ]
   },
   {
    "id": "realtime.state-driver",

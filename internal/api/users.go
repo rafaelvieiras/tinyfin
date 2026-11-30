@@ -329,18 +329,22 @@ type userConfigurationDto struct {
 // ServerName member: the reference's user object has none (users.shape.R5).
 //
 // Deliberately omitted, rather than fabricated:
-//   - PrimaryImageTag, PrimaryImageAspectRatio: no user-image support in
-//     this slice (that's the "images and branding" group in docs/04, out
-//     of scope here).
+//   - PrimaryImageAspectRatio: a user's picture is published by its tag only;
+//     the reference sends no aspect ratio for one (measured absent after an
+//     upload, user-image.md's R1).
 //   - HasPassword, HasConfiguredEasyPassword: HasPassword is a deprecated
 //     duplicate of HasConfiguredPassword (kept below); "easy password"
 //     (PIN-based login) isn't a concept storage.User has at all.
 type userDto struct {
-	Name                  string `json:"Name"`
-	ServerID              string `json:"ServerId"`
-	ID                    string `json:"Id"`
-	HasPassword           bool   `json:"HasPassword"`
-	HasConfiguredPassword bool   `json:"HasConfiguredPassword"`
+	Name     string `json:"Name"`
+	ServerID string `json:"ServerId"`
+	ID       string `json:"Id"`
+	// PrimaryImageTag is the account's profile picture, absent when it has none
+	// (user-image.R1). It is the cache-busting value a client puts in the image
+	// URL, and it changes on every upload.
+	PrimaryImageTag       *string `json:"PrimaryImageTag,omitempty"`
+	HasPassword           bool    `json:"HasPassword"`
+	HasConfiguredPassword bool    `json:"HasConfiguredPassword"`
 	// HasConfiguredEasyPassword is always false: there is no PIN login.
 	HasConfiguredEasyPassword bool                 `json:"HasConfiguredEasyPassword"`
 	EnableAutoLogin           bool                 `json:"EnableAutoLogin"`
@@ -365,7 +369,7 @@ func (s *Server) userDtoCtx(ctx context.Context, u storage.User) userDto {
 		}
 		cfg.normalize()
 	}
-	return userDto{
+	dto := userDto{
 		Name:                  u.Name,
 		ServerID:              s.cfg.ServerID,
 		ID:                    string(u.ID),
@@ -377,6 +381,11 @@ func (s *Server) userDtoCtx(ctx context.Context, u storage.User) userDto {
 		Configuration:         cfg,
 		Policy:                storedUserPolicy(u),
 	}
+	if img, ok, err := s.store.GetUserImage(ctx, u.ID); err == nil && ok && img.Tag != "" {
+		tag := img.Tag
+		dto.PrimaryImageTag = &tag
+	}
+	return dto
 }
 
 func (s *Server) handleUsersMe(w http.ResponseWriter, r *http.Request) {
