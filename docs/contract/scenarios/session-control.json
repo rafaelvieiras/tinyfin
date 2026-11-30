@@ -16,31 +16,35 @@
   ],
   "steps": [
    {
-    "name": "the target session listens",
-    "ws": {
-     "open": "t",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the session of the target device is found",
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -50,7 +54,7 @@
      "status": 200
     },
     "capture": {
-     "tid": "$[?DeviceId={{device.alice}}].Id"
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
     }
    },
    {
@@ -165,31 +169,35 @@
   ],
   "steps": [
    {
-    "name": "the target session listens",
-    "ws": {
-     "open": "t",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the session of the target device is found",
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -199,7 +207,7 @@
      "status": 200
     },
     "capture": {
-     "tid": "$[?DeviceId={{device.alice}}].Id"
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
     }
    },
    {
@@ -356,31 +364,35 @@
   ],
   "steps": [
    {
-    "name": "the target session listens",
-    "ws": {
-     "open": "t",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the session of the target device is found",
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -390,7 +402,7 @@
      "status": 200
     },
     "capture": {
-     "tid": "$[?DeviceId={{device.alice}}].Id"
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
     }
    },
    {
@@ -470,31 +482,35 @@
   ],
   "steps": [
    {
-    "name": "the target session listens",
-    "ws": {
-     "open": "t",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the session of the target device is found",
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -504,7 +520,7 @@
      "status": 200
     },
     "capture": {
-     "tid": "$[?DeviceId={{device.alice}}].Id"
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
     }
    },
    {
@@ -715,31 +731,35 @@
   ],
   "steps": [
    {
-    "name": "the target session listens",
-    "ws": {
-     "open": "t",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the session of the target device is found",
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -749,7 +769,7 @@
      "status": 200
     },
     "capture": {
-     "tid": "$[?DeviceId={{device.alice}}].Id"
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
     }
    },
    {
@@ -891,31 +911,35 @@
   ],
   "steps": [
    {
-    "name": "the target session exists",
-    "ws": {
-     "open": "t",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the session of the target device is found",
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -925,7 +949,7 @@
      "status": 200
     },
     "capture": {
-     "tid": "$[?DeviceId={{device.alice}}].Id"
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
     }
    },
    {
@@ -950,17 +974,17 @@
      "status": 200,
      "json": [
       {
-       "path": "$[?DeviceId={{device.alice}}].AdditionalUsers",
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers",
        "op": "len",
        "value": 1
       },
       {
-       "path": "$[?DeviceId={{device.alice}}].AdditionalUsers[*].UserId",
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers[*].UserId",
        "op": "contains",
        "value": "{{user.nodownload.id}}"
       },
       {
-       "path": "$[?DeviceId={{device.alice}}].AdditionalUsers[*].UserName",
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers[*].UserName",
        "op": "contains",
        "value": "nodownload"
       }
@@ -969,7 +993,7 @@
    },
    {
     "name": "a plain user cannot attach somebody else's account",
-    "as": "alice",
+    "as": "token:{{capture.tok}}",
     "request": {
      "method": "POST",
      "path": "/Sessions/{{capture.tid}}/User/{{user.nodownload.id}}"
@@ -1022,7 +1046,7 @@
      "status": 200,
      "json": [
       {
-       "path": "$[?DeviceId={{device.alice}}].AdditionalUsers",
+       "path": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].AdditionalUsers",
        "op": "len",
        "value": 0
       }
@@ -1071,51 +1095,59 @@
   ],
   "steps": [
    {
-    "name": "alice's session listens",
-    "ws": {
-     "open": "a",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on her own device",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "atok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "nodownload signs in on another",
+    "as": "anonymous",
+    "request": {
+     "method": "POST",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-nodl{{run.suffix}}\", Version=\"1.0\""
+     },
+     "body": {
+      "Username": "{{user.nodownload.name}}",
+      "Pw": "{{user.nodownload.password}}"
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "capture": {
+     "ntok": "$.AccessToken"
+    }
+   },
+   {
+    "name": "alice's session listens",
+    "ws": {
+     "open": "a",
+     "as": "token:{{capture.atok}}"
     }
    },
    {
     "name": "so does nodownload's",
     "ws": {
      "open": "n",
-     "as": "nodownload"
-    }
-   },
-   {
-    "name": "nodownload's session registers its capabilities",
-    "as": "nodownload",
-    "request": {
-     "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
-     "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
-     }
-    },
-    "expect": {
-     "status": 204
+     "as": "token:{{capture.ntok}}"
     }
    },
    {
@@ -1129,13 +1161,13 @@
      "status": 200
     },
     "capture": {
-     "atid": "$[?DeviceId={{device.alice}}].Id",
-     "ntid": "$[?DeviceId={{device.nodownload}}].Id"
+     "atid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id",
+     "ntid": "$[?DeviceId=sc-ctl-nodl{{run.suffix}}].Id"
     }
    },
    {
     "name": "a plain user may control their own session",
-    "as": "alice",
+    "as": "token:{{capture.atok}}",
     "request": {
      "method": "POST",
      "path": "/Sessions/{{capture.atid}}/Message",
@@ -1149,7 +1181,7 @@
    },
    {
     "name": "and is refused on somebody else's",
-    "as": "alice",
+    "as": "token:{{capture.atok}}",
     "request": {
      "method": "POST",
      "path": "/Sessions/{{capture.ntid}}/Message",
@@ -1209,31 +1241,35 @@
   ],
   "steps": [
    {
-    "name": "the target session exists",
-    "ws": {
-     "open": "t",
-     "as": "alice"
-    }
-   },
-   {
-    "name": "alice's session registers its capabilities",
-    "as": "alice",
+    "name": "alice signs in on the device the commands are sent to",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-alice{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.alice.name}}",
+      "Pw": "{{user.alice.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the session of the target device is found",
+    "name": "that session listens",
+    "ws": {
+     "open": "t",
+     "as": "token:{{capture.tok}}"
+    }
+   },
+   {
+    "name": "the session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -1243,7 +1279,7 @@
      "status": 200
     },
     "capture": {
-     "tid": "$[?DeviceId={{device.alice}}].Id"
+     "tid": "$[?DeviceId=sc-ctl-alice{{run.suffix}}].Id"
     }
    },
    {
@@ -1410,24 +1446,28 @@
   ],
   "steps": [
    {
-    "name": "the administrator's session registers its capabilities",
-    "as": "admin",
+    "name": "the administrator signs in on a second device",
+    "as": "anonymous",
     "request": {
      "method": "POST",
-     "path": "/Sessions/Capabilities/Full",
+     "path": "/Users/AuthenticateByName",
+     "headers": {
+      "Authorization": "MediaBrowser Client=\"ConfSessionControl\", Device=\"Conf Session Control\", DeviceId=\"sc-ctl-admin{{run.suffix}}\", Version=\"1.0\""
+     },
      "body": {
-      "PlayableMediaTypes": [
-       "Video"
-      ],
-      "SupportedCommands": []
+      "Username": "{{user.admin.name}}",
+      "Pw": "{{user.admin.password}}"
      }
     },
     "expect": {
-     "status": 204
+     "status": 200
+    },
+    "capture": {
+     "tok": "$.AccessToken"
     }
    },
    {
-    "name": "the administrator's own session is located",
+    "name": "its session is located",
     "as": "admin",
     "request": {
      "method": "GET",
@@ -1437,7 +1477,7 @@
      "status": 200
     },
     "capture": {
-     "sid": "$[?DeviceId={{device.admin}}].Id"
+     "sid": "$[?DeviceId=sc-ctl-admin{{run.suffix}}].Id"
     }
    },
    {

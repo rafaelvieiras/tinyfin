@@ -23,7 +23,7 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 | ✅ supported | `GET /QuickConnect/Connect` | Anonymous |  | 8/8 |  |
 | ✅ supported | `GET /QuickConnect/Enabled` | Anonymous | yes | 3/3 |  |
 | ✅ supported | `POST /QuickConnect/Initiate` | Anonymous | yes | 21/21 |  |
-| ✅ supported | `POST /Users/AuthenticateByName` | Anonymous | yes | 145/148 |  |
+| ✅ supported | `POST /Users/AuthenticateByName` | Anonymous | yes | 154/157 |  |
 | ↔️ divergent-by-design | `POST /Users/AuthenticateWithQuickConnect` | Anonymous |  | 13/13 | A secret is single use and a disabled account is refused (the reference replays secrets and logs disabled accounts in). Recorded as a divergence in the contract scenarios. |
 | ↔️ divergent-by-design | `POST /Users/ForgotPassword` | Anonymous |  | 7/7 | PinFile carries the bare file name, not the absolute server path. Recorded as a divergence in the contract scenarios. |
 | ↔️ divergent-by-design | `POST /Users/ForgotPassword/Pin` | Anonymous |  | 4/4 | Redeem attempts are rate limited (the reference does not throttle). Recorded as a divergence in the contract scenarios. |
