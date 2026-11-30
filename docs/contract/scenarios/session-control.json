@@ -23,6 +23,23 @@
     }
    },
    {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
     "name": "the session of the target device is found",
     "as": "admin",
     "request": {
@@ -152,6 +169,23 @@
     "ws": {
      "open": "t",
      "as": "alice"
+    }
+   },
+   {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
     }
    },
    {
@@ -329,6 +363,23 @@
     }
    },
    {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
     "name": "the session of the target device is found",
     "as": "admin",
     "request": {
@@ -423,6 +474,23 @@
     "ws": {
      "open": "t",
      "as": "alice"
+    }
+   },
+   {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
     }
    },
    {
@@ -654,6 +722,23 @@
     }
    },
    {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
     "name": "the session of the target device is found",
     "as": "admin",
     "request": {
@@ -810,6 +895,23 @@
     "ws": {
      "open": "t",
      "as": "alice"
+    }
+   },
+   {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
     }
    },
    {
@@ -976,10 +1078,44 @@
     }
    },
    {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
     "name": "so does nodownload's",
     "ws": {
      "open": "n",
      "as": "nodownload"
+    }
+   },
+   {
+    "name": "nodownload's session registers its capabilities",
+    "as": "nodownload",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
     }
    },
    {
@@ -1077,6 +1213,23 @@
     "ws": {
      "open": "t",
      "as": "alice"
+    }
+   },
+   {
+    "name": "alice's session registers its capabilities",
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
     }
    },
    {
@@ -1256,6 +1409,23 @@
    "session.control.R3"
   ],
   "steps": [
+   {
+    "name": "the administrator's session registers its capabilities",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Sessions/Capabilities/Full",
+     "body": {
+      "PlayableMediaTypes": [
+       "Video"
+      ],
+      "SupportedCommands": []
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
    {
     "name": "the administrator's own session is located",
     "as": "admin",
