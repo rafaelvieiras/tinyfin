@@ -125,6 +125,24 @@ func TestWatchClientPositionOnlyMovesForward(t *testing.T) {
 // the client is close enough. The signals need a real process, so this uses a
 // shell that sleeps: a suspended sleep stops counting, which is exactly what
 // the loop does to ffmpeg.
+// A job opened by a seek starts with the client already at the seek point:
+// its own output begins there, so counting from zero would make every seeking
+// job look hundreds of seconds ahead and suspend it at the first check.
+func TestJobStartedByASeekKnowsWhereTheClientIs(t *testing.T) {
+	dir := t.TempDir()
+	j := &Job{dir: dir, ext: "ts", segmentSeconds: 6, startTicks: 240 * ticksPerSecond,
+		clientTicks: 240 * ticksPerSecond, ctx: context.Background()}
+	for i := 0; i < 3; i++ {
+		os.WriteFile(filepath.Join(dir, segName(i, "ts")), make([]byte, 16), 0o600)
+	}
+	target := throttleTarget(0)
+	if shouldThrottle(j.encoderTicks(), j.clientTicks, target) {
+		t.Fatalf("a seeking job is throttled at once: encoder %d, client %d, target %d",
+			j.encoderTicks(), j.clientTicks, target)
+	}
+	j.WatchClientPosition(240 * ticksPerSecond)
+}
+
 func TestThrottleLoopSuspendsAndResumes(t *testing.T) {
 	if _, err := os.Stat("/bin/sleep"); err != nil {
 		t.Skip("no /bin/sleep to throttle")
