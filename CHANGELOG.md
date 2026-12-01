@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `GET /System/Configuration` answers the reference's whole server configuration document — all 53
+  members with its defaults, from `ActivityLogRetentionDays` and `CacheSize` to `TrickplayOptions`
+  (interval, tile size, widths, scan behaviour) and `ChapterImageResolution` — where it used to carry
+  the five members this server acted on. A `POST` replaces the document, so a member left out falls
+  back to its default and an unknown one is ignored, and the enumerated members
+  (`ChapterImageResolution`, `ImageSavingConvention`, `TrickplayOptions.ScanBehavior` and
+  `ProcessPriority`) are matched ignoring case and refused with `400` when the name does not exist. The
+  dashboard's Playback pages read members of this document and now load and save against this server.
+  [Spec and rules](docs/contract/specs/admin.md#config).
 - An account carries a profile picture: `GET`/`HEAD /UserImage` serves it (anonymously, since a client
   draws it from an `<img src>`, with the `?tag=` cache rules — `public` alone, or
   `public, max-age=31536000, immutable` plus an `ETag` and `304` when the request names the tag),

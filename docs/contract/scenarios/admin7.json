@@ -1,0 +1,638 @@
+[
+  {
+    "id": "admin.config.document",
+    "endpoint": "GET /System/Configuration",
+    "spec": "admin.md#config",
+    "scope": "modern",
+    "tags": [
+      "admin"
+    ],
+    "covers": [
+      "admin.config.R12",
+      "admin.config.R13",
+      "admin.config.R15"
+    ],
+    "requires": [
+      "user:alice"
+    ],
+    "steps": [
+      {
+        "name": "save a document that names nothing else",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "conf-server",
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "every member the reference serves, at its default",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/System/Configuration"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$",
+              "op": "eq",
+              "value": {
+                "ActivityLogRetentionDays": 30,
+                "AllowClientLogUpload": true,
+                "CacheSize": 1200,
+                "CastReceiverApplications": [],
+                "ChapterImageResolution": "MatchSource",
+                "CodecsUsed": [],
+                "ContentTypes": [],
+                "CorsHosts": [
+                  "*"
+                ],
+                "DisableLiveTvChannelUserDataName": true,
+                "DisplaySpecialsWithinSeasons": true,
+                "DummyChapterDuration": 0,
+                "EnableCaseSensitiveItemIds": true,
+                "EnableExternalContentInSuggestions": true,
+                "EnableFolderView": false,
+                "EnableGroupingMoviesIntoCollections": false,
+                "EnableGroupingShowsIntoCollections": false,
+                "EnableLegacyAuthorization": false,
+                "EnableMetrics": false,
+                "EnableNormalizedItemByNameIds": true,
+                "EnableSlowResponseWarning": true,
+                "ImageExtractionTimeoutMs": 0,
+                "ImageSavingConvention": "Legacy",
+                "InactiveSessionThreshold": 0,
+                "IsPortAuthorized": true,
+                "IsStartupWizardCompleted": true,
+                "LibraryMetadataRefreshConcurrency": 0,
+                "LibraryMonitorDelay": 60,
+                "LibraryScanFanoutConcurrency": 0,
+                "LibraryUpdateDuration": 30,
+                "LogFileRetentionDays": 3,
+                "MaxAudiobookResume": 5,
+                "MaxResumePct": 90,
+                "MetadataCountryCode": "US",
+                "MetadataOptions": [
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "Book",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "Movie",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [
+                      "The Open Movie Database"
+                    ],
+                    "DisabledMetadataFetchers": [
+                      "The Open Movie Database"
+                    ],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "MusicVideo",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "Series",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [
+                      "TheAudioDB"
+                    ],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "MusicAlbum",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [
+                      "TheAudioDB"
+                    ],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "MusicArtist",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "BoxSet",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "Season",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  },
+                  {
+                    "DisabledImageFetchers": [],
+                    "DisabledMetadataFetchers": [],
+                    "DisabledMetadataSavers": [],
+                    "ImageFetcherOrder": [],
+                    "ItemType": "Episode",
+                    "LocalMetadataReaderOrder": [],
+                    "MetadataFetcherOrder": []
+                  }
+                ],
+                "MetadataPath": "",
+                "MinAudiobookResume": 5,
+                "MinResumeDurationSeconds": 300,
+                "MinResumePct": 5,
+                "ParallelImageEncodingLimit": 0,
+                "PathSubstitutions": [],
+                "PluginRepositories": [],
+                "PreferredMetadataLanguage": "en",
+                "QuickConnectAvailable": true,
+                "RemoteClientBitrateLimit": 0,
+                "SaveMetadataHidden": false,
+                "ServerName": "conf-server",
+                "SkipDeserializationForBasicTypes": true,
+                "SlowResponseThresholdMs": 500,
+                "SortRemoveCharacters": [
+                  ",",
+                  "&",
+                  "-",
+                  "{",
+                  "}",
+                  "'"
+                ],
+                "SortRemoveWords": [
+                  "the",
+                  "a",
+                  "an"
+                ],
+                "SortReplaceCharacters": [
+                  ".",
+                  "+",
+                  "%"
+                ],
+                "TrickplayOptions": {
+                  "EnableHwAcceleration": false,
+                  "EnableHwEncoding": false,
+                  "EnableKeyFrameOnlyExtraction": false,
+                  "Interval": 10000,
+                  "JpegQuality": 90,
+                  "ProcessPriority": "BelowNormal",
+                  "ProcessThreads": 1,
+                  "Qscale": 4,
+                  "ScanBehavior": "NonBlocking",
+                  "TileHeight": 10,
+                  "TileWidth": 10,
+                  "WidthResolutions": [
+                    320
+                  ]
+                },
+                "UICulture": "en-US"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "a save moves the member it names",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "conf-server",
+            "ActivityLogRetentionDays": 7,
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true,
+            "TrickplayOptions": {
+              "Interval": 5000,
+              "WidthResolutions": [
+                320,
+                640
+              ]
+            }
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "the member moved and the rest did not",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/System/Configuration"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.ActivityLogRetentionDays",
+              "op": "eq",
+              "value": 7
+            },
+            {
+              "path": "$.TrickplayOptions.Interval",
+              "op": "eq",
+              "value": 5000
+            },
+            {
+              "path": "$.TrickplayOptions.WidthResolutions",
+              "op": "eq",
+              "value": [
+                320,
+                640
+              ]
+            },
+            {
+              "path": "$.TrickplayOptions.TileWidth",
+              "op": "eq",
+              "value": 10
+            },
+            {
+              "path": "$.ChapterImageResolution",
+              "op": "eq",
+              "value": "MatchSource"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a save that leaves a member out drops it",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "conf-server",
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "the dropped member is back at its default",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/System/Configuration"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.ActivityLogRetentionDays",
+              "op": "eq",
+              "value": 30
+            },
+            {
+              "path": "$.TrickplayOptions.Interval",
+              "op": "eq",
+              "value": 10000
+            },
+            {
+              "path": "$.TrickplayOptions.WidthResolutions",
+              "op": "eq",
+              "value": [
+                320
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "the name reaches the server info",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "conf-name",
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "and is what /System/Info reports",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/System/Info"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.ServerName",
+              "op": "eq",
+              "value": "conf-name"
+            }
+          ]
+        }
+      },
+      {
+        "name": "quick connect follows the document",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "conf-server",
+            "QuickConnectAvailable": false,
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "and the quick connect route answers it",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/QuickConnect/Enabled"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$",
+              "op": "eq",
+              "value": false
+            }
+          ]
+        }
+      },
+      {
+        "name": "an unknown member is ignored",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "conf-server",
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true,
+            "NoSuchMember": 1
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "the unknown member is not served back",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/System/Configuration"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.NoSuchMember",
+              "op": "absent"
+            },
+            {
+              "path": "$.ServerName",
+              "op": "eq",
+              "value": "conf-server"
+            }
+          ]
+        }
+      }
+    ],
+    "cleanup": [
+      {
+        "name": "restore the shipped document",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "",
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true,
+            "CastReceiverApplications": [
+              {
+                "Id": "F007D354",
+                "Name": "Stable"
+              },
+              {
+                "Id": "6F511C87",
+                "Name": "Unstable"
+              }
+            ],
+            "PluginRepositories": [
+              {
+                "Enabled": true,
+                "Name": "Jellyfin Stable",
+                "Url": "https://repo.jellyfin.org/files/plugin/manifest.json"
+              }
+            ],
+            "QuickConnectAvailable": true
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      }
+    ]
+  },
+  {
+    "id": "admin.config.document-enums",
+    "endpoint": "GET /System/Configuration",
+    "spec": "admin.md#config",
+    "scope": "modern",
+    "tags": [
+      "admin"
+    ],
+    "covers": [
+      "admin.config.R14"
+    ],
+    "requires": [
+      "user:alice"
+    ],
+    "steps": [
+      {
+        "name": "the names are matched ignoring case",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ChapterImageResolution": "p1080",
+            "ImageSavingConvention": "compatible",
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "and reported in their canonical spelling",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/System/Configuration"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.ChapterImageResolution",
+              "op": "eq",
+              "value": "P1080"
+            },
+            {
+              "path": "$.ImageSavingConvention",
+              "op": "eq",
+              "value": "Compatible"
+            }
+          ]
+        }
+      },
+      {
+        "name": "an image resolution that does not exist",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ChapterImageResolution": "Full"
+          }
+        },
+        "expect": {
+          "status": 400,
+          "problem": 400
+        }
+      },
+      {
+        "name": "a process priority that does not exist",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "TrickplayOptions": {
+              "ProcessPriority": "Low"
+            }
+          }
+        },
+        "expect": {
+          "status": 400,
+          "problem": 400
+        }
+      },
+      {
+        "name": "a refused save leaves the document alone",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/System/Configuration"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.ChapterImageResolution",
+              "op": "eq",
+              "value": "P1080"
+            },
+            {
+              "path": "$.ImageSavingConvention",
+              "op": "eq",
+              "value": "Compatible"
+            },
+            {
+              "path": "$.TrickplayOptions.ProcessPriority",
+              "op": "eq",
+              "value": "BelowNormal"
+            }
+          ]
+        }
+      }
+    ],
+    "cleanup": [
+      {
+        "name": "restore the shipped document",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/System/Configuration",
+          "body": {
+            "ServerName": "",
+            "IsStartupWizardCompleted": true,
+            "IsPortAuthorized": true,
+            "CastReceiverApplications": [
+              {
+                "Id": "F007D354",
+                "Name": "Stable"
+              },
+              {
+                "Id": "6F511C87",
+                "Name": "Unstable"
+              }
+            ],
+            "PluginRepositories": [
+              {
+                "Enabled": true,
+                "Name": "Jellyfin Stable",
+                "Url": "https://repo.jellyfin.org/files/plugin/manifest.json"
+              }
+            ]
+          }
+        },
+        "expect": {
+          "status": 204
+        }
+      }
+    ]
+  }
+]

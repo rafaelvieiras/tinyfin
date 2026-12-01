@@ -65,8 +65,8 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 | ✅ supported | `POST /ClientLog/Document` | DefaultAuthorization | yes | 1/1 |  |
 | ✅ supported | `GET /GetUtcTime` | Anonymous | yes | 1/1 |  |
 | ✅ supported | `GET /System/ActivityLog/Entries` | RequiresElevation | yes | 18/18 |  |
-| ✅ supported | `GET /System/Configuration` | DefaultAuthorization | yes | 1/3 |  |
-| ✅ supported | `POST /System/Configuration` | RequiresElevation | yes | 1/1 |  |
+| ✅ supported | `GET /System/Configuration` | DefaultAuthorization | yes | 3/5 |  |
+| ✅ supported | `POST /System/Configuration` | RequiresElevation | yes | 3/3 |  |
 | ✅ supported | `POST /System/Configuration/Branding` | RequiresElevation |  | 2/2 |  |
 | 🗓️ planned | `GET /System/Configuration/MetadataOptions/Default` | RequiresElevation |  |  | Not implemented. (priority: low) |
 | 🟡 partial | `GET /System/Configuration/{key}` | DefaultAuthorization | yes | 9/10 | Only the network key is served (GET /System/Configuration/network). |

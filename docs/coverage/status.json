@@ -5227,6 +5227,8 @@
    "verified": true,
    "web": true,
    "scenarios": [
+    "admin.config.document",
+    "admin.config.document-enums",
     "admin.config.root-any-user",
     "startup.wizard.pre-setup",
     "startup.wizard.user-and-complete"
@@ -5242,6 +5244,8 @@
    "verified": true,
    "web": true,
    "scenarios": [
+    "admin.config.document",
+    "admin.config.document-enums",
     "admin.config.root-any-user"
    ]
   },
