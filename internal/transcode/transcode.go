@@ -357,9 +357,9 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 		// sitting at 240 seconds, or the throttler stops it on sight
 		clientTicks: req.StartTimeTicks,
 		ctx:         jobCtx,
-		sessionID:      sessionID,
-		dir:            jobDir,
-		cancel:         cancel,
+		sessionID:   sessionID,
+		dir:         jobDir,
+		cancel:      cancel,
 	}
 	if job.ext == "" {
 		job.ext = "ts"
