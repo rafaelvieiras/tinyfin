@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+### Changed
+- The transcoder reads the encoding settings the Transcoding page exposes (issue #75): `H264Crf` and
+  `H265Crf` choose the constant quality (`-crf`), `EncoderPreset` the preset (`auto` keeping the cheap
+  `veryfast` this server always wrote), `EncodingThreadCount` the thread count, `MaxMuxingQueueSize`
+  the muxer's packet queue, `EnableAudioVbr` a quality mode instead of a bit rate, `DownMixAudioBoost`
+  and `DownMixStereoAlgorithm` the gain and the matrix of a surround-to-stereo fold-down, and
+  `DeinterlaceMethod`/`DeinterlaceDoubleRate` deinterlace a re-encoded interlaced source before the
+  scale. Every flag was measured on the reference's own command line, the defaults reproduce the line
+  this server wrote before (except `-max_muxing_queue_size`, now always written: ffmpeg's own default
+  of 128 packets is the cause of the "too many packets buffered" failures the reference avoids with
+  2048), and a deployment that never opens the page keeps behaving as it did. The hardware members,
+  the tone-mapping ones and the throttling ones stay inert until their own issues.
+  [Spec and rules](docs/contract/specs/admin.md#config).
 - `GET /System/Configuration` answers the reference's whole server configuration document — all 53
   members with its defaults, from `ActivityLogRetentionDays` and `CacheSize` to `TrickplayOptions`
   (interval, tile size, widths, scan behaviour) and `ChapterImageResolution` — where it used to carry

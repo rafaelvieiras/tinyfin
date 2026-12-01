@@ -126,6 +126,9 @@ func bitmapGraph(req Request, subInput int) string {
 // picture the viewer gets.
 func burnVideoFilter(req Request) string {
 	chain := []string{"setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"}
+	if d := deinterlaceFilter(req); d != "" {
+		chain = append(chain, d)
+	}
 	if req.MaxWidth > 0 {
 		chain = append(chain, fmt.Sprintf("scale='min(iw,%d)':-2", req.MaxWidth))
 	}
