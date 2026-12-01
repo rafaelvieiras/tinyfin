@@ -18,7 +18,7 @@ inputs:
   revision:
     description: Bump to rebuild the tree when its scripts did not change
     required: false
-    default: v1
+    default: v2
 
 runs:
   using: composite
@@ -39,6 +39,36 @@ runs:
       env:
         STRM_HTTP: http://127.0.0.1:18999
       run: scripts/conformance-media.sh "$RUNNER_TEMP/media"
+
+    - name: Check the tree is complete
+      if: steps.tree.outputs.cache-hit != 'true'
+      shell: bash
+      # A tree that is missing a library must never be cached: the script skips
+      # Matrix2 silently when its tools are unavailable ("Matrix2: skipped"),
+      # and a poisoned cache then makes every later run of the branch report the
+      # scenarios that need it as blocked -- which reads as a regression of code
+      # that never touched them. Asserting the libraries the suite needs turns
+      # that into a failure here, where the script's own message is in the log.
+      run: |
+        set -euo pipefail
+        missing=""
+        for dir in \
+          "Matrix2/Mx2 Dv81 Mkv (2602)" \
+          "Matrix2/Mx2 Dv84 (2605)" \
+          "Matrix2/Mx2 Dv81 Hdr10Plus (2609)" \
+          "Rate10" \
+          "Chapters" \
+          "Trickplay" \
+          "Hls3" \
+          "Subs3"; do
+          [ -d "$RUNNER_TEMP/media/$dir" ] || missing="$missing $dir"
+        done
+        if [ -n "$missing" ]; then
+          echo "the media tree is missing:$missing" >&2
+          echo "the generation step above says why (a tool it needs was unavailable)" >&2
+          exit 1
+        fi
+        echo "media tree complete: $(du -sh "$RUNNER_TEMP/media" | cut -f1)"
 
     - name: Save the tree
       if: steps.tree.outputs.cache-hit != 'true'
