@@ -50,3 +50,30 @@ test("branding settings: login disclaimer persists and shows on the login page",
     await adminCall(baseURL!, "POST", "/System/Configuration/branding", original);
   }
 });
+
+// The Playback > Trickplay page reads and saves ServerConfiguration.TrickplayOptions: a document
+// without that member makes the page throw ("Unexpected null TrickplayOptions") before it paints.
+test("trickplay playback settings: the page loads and a save reaches the document", async ({ page, baseURL, apiTrace: trace }, info) => {
+  const original = (await adminCall(baseURL!, "GET", "/System/Configuration")).json.TrickplayOptions;
+  const NEW = 5000;
+  try {
+    await loginAsAdmin(page);
+    await page.goto("/web/#/dashboard/playback/trickplay");
+    await waitIdle(page);
+    // the page renders these as number fields, which is the spinbutton role
+    const interval = page.getByRole("spinbutton", { name: "Image Interval" });
+    await expect(interval).toHaveValue(String(original.Interval));
+    await expect(page.getByRole("spinbutton", { name: "Tile Width" })).toHaveValue(String(original.TileWidth));
+    const since = trace.mark();
+    await interval.fill(String(NEW));
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.poll(async () => (await adminCall(baseURL!, "GET", "/System/Configuration")).json.TrickplayOptions.Interval).toBe(NEW);
+    await page.reload();
+    await waitIdle(page);
+    await expect(page.getByRole("spinbutton", { name: "Image Interval" })).toHaveValue(String(NEW));
+    checkTrace("config-trickplay", info.project.metadata.target, trace, since);
+  } finally {
+    const cur = (await adminCall(baseURL!, "GET", "/System/Configuration")).json;
+    await adminCall(baseURL!, "POST", "/System/Configuration", { ...cur, TrickplayOptions: original });
+  }
+});

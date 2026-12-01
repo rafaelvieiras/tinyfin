@@ -220,7 +220,7 @@ func TestStartupWizardFlow(t *testing.T) {
 		}
 	}
 	_, cb := doJSON(t, u, "GET", "/System/Configuration", tok, "")
-	var sc serverConfigurationDto
+	var sc serverConfiguration
 	_ = json.Unmarshal([]byte(cb), &sc)
 	if sc.ServerName != "Wizard Test" || sc.UICulture != "pt-BR" || sc.MetadataCountryCode != "BR" || sc.PreferredMetadataLanguage != "pt" {
 		t.Errorf("System/Configuration: %+v", sc)
