@@ -40,7 +40,7 @@ func TestEncodingSettingsDefaultsAreTheCommandLineOfBefore(t *testing.T) {
 		"-crf 23",
 		"-c:a aac",
 		"-ac 2",
-		"-b:a 192000",
+		"-ab 192000",
 		"-af volume=2",
 	} {
 		if !strings.Contains(got, want) {
@@ -188,7 +188,7 @@ func TestEncodingSettingsAudio(t *testing.T) {
 		{
 			name:     "a plain stereo downmix is -ac with the configured gain",
 			req:      withEncoding(base, EncodingSettings{DownMixBoost: float64p(1.5), DownMixAlgorithm: "None"}),
-			want:     []string{"-ac 2", "-b:a 256000", "-af volume=1.5"},
+			want:     []string{"-ac 2", "-ab 256000", "-af volume=1.5"},
 			unwanted: []string{"pan=", "-vbr:a"},
 		},
 		{
@@ -233,7 +233,7 @@ func TestEncodingSettingsAudio(t *testing.T) {
 		{
 			name:     "an encoder without a quality mode stays on the bit rate",
 			req:      withEncoding(base, EncodingSettings{AudioVBR: true}),
-			want:     []string{"-c:a aac", "-b:a 256000"},
+			want:     []string{"-c:a aac", "-ab 256000"},
 			unwanted: []string{"-vbr:a", "-abr:a"},
 		},
 		{
@@ -245,7 +245,7 @@ func TestEncodingSettingsAudio(t *testing.T) {
 				r.AudioBitrate = 640_000
 				return r
 			}(),
-			want:     []string{"-ac 6", "-b:a 640000"},
+			want:     []string{"-ac 6", "-ab 640000"},
 			unwanted: []string{"-af", "volume="},
 		},
 	}
@@ -282,5 +282,53 @@ func TestEncodingSettingsMuxingQueueInTheProgressiveOutput(t *testing.T) {
 	got := argPair(t, ProgressiveArgs(req, "mpegts"))
 	if !strings.Contains(got, "-max_muxing_queue_size 1024 -f mpegts pipe:1") {
 		t.Fatalf("progressive output misses the queue size or its position:\n%s", got)
+	}
+}
+
+// TestAudioVBRLevel is the table measured on the reference: the level follows
+// the bit rate asked for, per channel (192000 for six channels is 2, 288000 is
+// 3, 384000 is 4, 576000 is 5; 32000 for two channels is 2, 96000 is 5), and a
+// request with no bit rate takes the top level.
+func TestAudioVBRLevel(t *testing.T) {
+	tests := []struct {
+		bitrate, channels, want int
+	}{
+		{64000, 6, 1}, {96000, 6, 1}, {128000, 6, 1}, {160000, 6, 1}, {188000, 6, 1},
+		{192000, 6, 2}, {256000, 6, 2}, {284000, 6, 2}, {288000, 6, 3}, {320000, 6, 3},
+		{384000, 6, 4}, {512000, 6, 4}, {572000, 6, 4}, {576000, 6, 5}, {768000, 6, 5},
+		{32000, 2, 1}, {48000, 2, 1}, {64000, 2, 2}, {96000, 2, 3}, {128000, 2, 4}, {192000, 2, 5},
+		{0, 6, 5}, {0, 2, 5}, {128000, 0, 5},
+	}
+	for _, tc := range tests {
+		if got := aacVBRLevel(tc.bitrate, tc.channels); got != tc.want {
+			t.Errorf("aacVBRLevel(%d, %d) = %d, want %d", tc.bitrate, tc.channels, got, tc.want)
+		}
+	}
+}
+
+// TestEncodingSettingsAudioVBRClientRefusal: the quality mode needs both the
+// server's EnableAudioVbr and the client's EnableAudioVbrEncoding (which the
+// request turns into NoAudioVBR when it says false). Refused, the sound goes
+// back to its bit rate, with the flag the reference writes there (-ab).
+func TestEncodingSettingsAudioVBRClientRefusal(t *testing.T) {
+	base := Request{
+		InputPath: "/media/surround.mkv", VideoCodec: "h264", AudioCodec: "aac", Container: "ts",
+		AudioChannels: 2, AudioBitrate: 256_000, AudioBoost: true, AudioEncoder: "libfdk_aac",
+		Encoding: EncodingSettings{AudioVBR: true},
+	}
+	on := argPair(t, buildArgs(base))
+	if !strings.Contains(on, "-vbr:a 5") || strings.Contains(on, "-ab 256000") {
+		t.Fatalf("server VBR on, client silent should ask libfdk_aac for the quality:\n%s", on)
+	}
+	base.NoAudioVBR = true
+	off := argPair(t, buildArgs(base))
+	if strings.Contains(off, "-vbr:a") || !strings.Contains(off, "-ab 256000") {
+		t.Fatalf("client refusal should fall back to the bit rate:\n%s", off)
+	}
+	// and the same refusal leaves a server that asks for no quality mode alone
+	base.Encoding.AudioVBR = false
+	both := argPair(t, buildArgs(base))
+	if strings.Contains(both, "-vbr:a") || !strings.Contains(both, "-ab 256000") {
+		t.Fatalf("no quality mode from either side should be the bit rate:\n%s", both)
 	}
 }

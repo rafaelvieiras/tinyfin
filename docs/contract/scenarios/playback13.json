@@ -1,0 +1,300 @@
+[
+  {
+    "id": "playback.offer.vbr-flag-echo",
+    "endpoint": "POST /Items/{itemId}/PlaybackInfo",
+    "spec": "playback.md#offer",
+    "scope": "modern",
+    "tags": [
+      "playback"
+    ],
+    "covers": [
+      "playback.offer.R5"
+    ],
+    "requires": [
+      "library:hls3",
+      "item:sixchan"
+    ],
+    "steps": [
+      {
+        "name": "an entry that does not say takes the quality mode",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/Items/{{item.sixchan.id}}/PlaybackInfo",
+          "query": {
+            "MediaSourceId": "{{item.sixchan.id}}"
+          },
+          "body": {
+            "DeviceProfile": {
+              "Name": "conformance",
+              "MaxStreamingBitrate": 120000000,
+              "DirectPlayProfiles": [],
+              "TranscodingProfiles": [
+                {
+                  "Container": "ts",
+                  "Type": "Video",
+                  "VideoCodec": "h264",
+                  "AudioCodec": "aac",
+                  "Protocol": "hls",
+                  "Context": "Streaming"
+                }
+              ],
+              "SubtitleProfiles": []
+            }
+          }
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.MediaSources[0].TranscodingUrl",
+              "op": "matches",
+              "value": "&RequireAvc=false&EnableAudioVbrEncoding=true&"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a client that refuses it says so in the URL",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/Items/{{item.sixchan.id}}/PlaybackInfo",
+          "query": {
+            "MediaSourceId": "{{item.sixchan.id}}"
+          },
+          "body": {
+            "DeviceProfile": {
+              "Name": "conformance",
+              "MaxStreamingBitrate": 120000000,
+              "DirectPlayProfiles": [],
+              "TranscodingProfiles": [
+                {
+                  "Container": "ts",
+                  "Type": "Video",
+                  "VideoCodec": "h264",
+                  "AudioCodec": "aac",
+                  "Protocol": "hls",
+                  "Context": "Streaming",
+                  "EnableAudioVbrEncoding": false
+                }
+              ],
+              "SubtitleProfiles": []
+            }
+          }
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.MediaSources[0].TranscodingUrl",
+              "op": "matches",
+              "value": "&RequireAvc=false&EnableAudioVbrEncoding=false&"
+            }
+          ]
+        }
+      },
+      {
+        "name": "and one that asks for it is the same as not saying",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/Items/{{item.sixchan.id}}/PlaybackInfo",
+          "query": {
+            "MediaSourceId": "{{item.sixchan.id}}"
+          },
+          "body": {
+            "DeviceProfile": {
+              "Name": "conformance",
+              "MaxStreamingBitrate": 120000000,
+              "DirectPlayProfiles": [],
+              "TranscodingProfiles": [
+                {
+                  "Container": "ts",
+                  "Type": "Video",
+                  "VideoCodec": "h264",
+                  "AudioCodec": "aac",
+                  "Protocol": "hls",
+                  "Context": "Streaming",
+                  "EnableAudioVbrEncoding": true
+                }
+              ],
+              "SubtitleProfiles": []
+            }
+          }
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.MediaSources[0].TranscodingUrl",
+              "op": "matches",
+              "value": "&RequireAvc=false&EnableAudioVbrEncoding=true&"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "playback.hls.vbr-flag",
+    "endpoint": "GET /Videos/{itemId}/main.m3u8",
+    "spec": "playback.md#hls",
+    "scope": "modern",
+    "tags": [
+      "playback",
+      "hls"
+    ],
+    "covers": [
+      "playback.hls.R19"
+    ],
+    "requires": [
+      "library:avtrack",
+      "item:av-multi"
+    ],
+    "steps": [
+      {
+        "name": "a word the member cannot take is refused by name",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8",
+          "query": {
+            "MediaSourceId": "{{item.av-multi.id}}",
+            "DeviceId": "conf",
+            "EnableAudioVbrEncoding": "0"
+          }
+        },
+        "expect": {
+          "status": 400,
+          "json": [
+            {
+              "path": "$.errors.EnableAudioVbrEncoding",
+              "op": "eq",
+              "value": [
+                "The value '0' is not valid."
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "the master refuses it too",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/master.m3u8",
+          "query": {
+            "MediaSourceId": "{{item.av-multi.id}}",
+            "DeviceId": "conf",
+            "EnableAudioVbrEncoding": "yes"
+          }
+        },
+        "expect": {
+          "status": 400,
+          "json": [
+            {
+              "path": "$.errors.EnableAudioVbrEncoding",
+              "op": "eq",
+              "value": [
+                "The value 'yes' is not valid."
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "a spelling of true is taken",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8",
+          "query": {
+            "MediaSourceId": "{{item.av-multi.id}}",
+            "DeviceId": "conf",
+            "EnableAudioVbrEncoding": "TrUe"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "/application\\/vnd\\.apple\\.mpegurl/"
+          }
+        }
+      },
+      {
+        "name": "a spelling of false is taken",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8",
+          "query": {
+            "MediaSourceId": "{{item.av-multi.id}}",
+            "DeviceId": "conf",
+            "EnableAudioVbrEncoding": "fAlSe"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "/application\\/vnd\\.apple\\.mpegurl/"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "playback.hls.min-segments",
+    "endpoint": "GET /Videos/{itemId}/main.m3u8",
+    "spec": "playback.md#hls",
+    "scope": "modern",
+    "tags": [
+      "playback",
+      "hls"
+    ],
+    "covers": [
+      "playback.hls.R20"
+    ],
+    "requires": [
+      "library:avtrack",
+      "item:av-multi"
+    ],
+    "steps": [
+      {
+        "name": "MinSegments does not hold the playlist back",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8",
+          "query": {
+            "MediaSourceId": "{{item.av-multi.id}}",
+            "DeviceId": "conf",
+            "SegmentContainer": "ts",
+            "SegmentLength": "3",
+            "VideoCodec": "h264",
+            "AudioCodec": "aac",
+            "MaxWidth": "160",
+            "VideoBitrate": "500000",
+            "MinSegments": "10"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "/application\\/vnd\\.apple\\.mpegurl/"
+          },
+          "text": [
+            {
+              "op": "matches",
+              "value": "^#EXTM3U\\n#EXT-X-PLAYLIST-TYPE:VOD\\n#EXT-X-VERSION:3\\n#EXT-X-TARGETDURATION:3\\n#EXT-X-MEDIA-SEQUENCE:0\\n#EXTINF:3\\.000000, nodesc\\nhls1/main/0\\.ts\\?[^\\n]*MediaSourceId={{item.av-multi.id}}[^\\n]*&runtimeTicks=0&actualSegmentLengthTicks=30000000\\n#EXTINF:\\d+\\.\\d{6}, nodesc\\nhls1/main/1\\.ts\\?[^\\n]*&runtimeTicks=30000000&actualSegmentLengthTicks=\\d+\\n#EXT-X-ENDLIST\\n$"
+            },
+            {
+              "op": "contains",
+              "value": "MinSegments=10"
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

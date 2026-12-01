@@ -103,7 +103,10 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 		AudioBitrate: numParam(q, "audiobitrate"),
 
 		SegmentSeconds: hlsSegmentSeconds(q),
-		Encoding:       s.encoderSettings(r.Context()),
+		// a request that refuses the quality mode of the sound
+		// (EnableAudioVbrEncoding=false) is encoded to its bit rate instead
+		NoAudioVBR: audioVBRRefused(q),
+		Encoding:   s.encoderSettings(r.Context()),
 	}
 	if dec.VideoCodec != "copy" && dec.VideoCodec != "none" {
 		out.req.MaxWidth, out.req.MaxHeight = effectiveMaxSize(q)
@@ -179,8 +182,40 @@ func hlsSegmentSeconds(q url.Values) int {
 	if n := numParam(q, "segmentlength"); n > 0 {
 		return n
 	}
-	return 6
+	return defaultSegmentSeconds
 }
+
+// audioVBRRefused is the request's EnableAudioVbrEncoding, read as the refusal
+// it is: an absent, unreadable or true member leaves the server's own
+// EnableAudioVbr in charge (an unreadable one never reaches here, it is a 400
+// of the preflight).
+func audioVBRRefused(q url.Values) bool {
+	v, ok := booleanParam(q.Get("enableaudiovbrencoding"))
+	return ok && !v
+}
+
+// booleanParam reads a member the reference takes only as the words "true"
+// and "false" (any letter case): ok is false for anything else, including the
+// "1" and "0" strconv.ParseBool also accepts.
+func booleanParam(v string) (value, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	}
+	return false, false
+}
+
+const (
+	// defaultSegmentSeconds is the segment length of a request that names
+	// none, and of a transcoding entry that states none (the reference's own
+	// default, written into the offer; playback.offer.R13).
+	defaultSegmentSeconds = 6
+	// defaultMinSegments is the MinSegments of an entry that states none, also
+	// the reference's own default (playback.offer.R13).
+	defaultMinSegments = 1
+)
 
 // hlsPreflight validates what the master and media playlists share
 // (playback.hls.R6): the item id, the numeric query values and, for the
@@ -200,6 +235,16 @@ func (s *Server) hlsPreflight(w http.ResponseWriter, r *http.Request, needSource
 			if _, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err != nil {
 				errs[f[1]] = []string{"The value '" + v + "' is not valid."}
 			}
+		}
+	}
+	// EnableAudioVbrEncoding is a real boolean: any spelling of true or false
+	// (any letter case) is taken, anything else is refused by name
+	// (playback.hls.R19). The reference takes no other spelling: "0", "1" and
+	// a word are all refused, so strconv.ParseBool (which takes 1/0) is not
+	// the reader here.
+	if v := q.Get("enableaudiovbrencoding"); v != "" {
+		if _, ok := booleanParam(v); !ok {
+			errs["EnableAudioVbrEncoding"] = []string{"The value '" + v + "' is not valid."}
 		}
 	}
 	if needSource && q.Get("mediasourceid") == "" {

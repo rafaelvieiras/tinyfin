@@ -3513,6 +3513,7 @@
     "playback.offer.ts-timestamp",
     "playback.offer.url-flags",
     "playback.offer.url-params",
+    "playback.offer.vbr-flag-echo",
     "playback.offer.video-range",
     "playback.subtitle.always-burn",
     "playback.subtitle.encode",
