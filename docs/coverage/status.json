@@ -292,6 +292,7 @@
    "verified": true,
    "web": true,
    "scenarios": [
+    "admin.config.document",
     "quickconnect.enabled.default",
     "users.quickconnect.disabled",
     "wire.path.trailing-slash-reads"
@@ -5339,6 +5340,7 @@
    "verified": true,
    "web": true,
    "scenarios": [
+    "admin.config.document",
     "startup.wizard.pre-setup",
     "startup.wizard.user-and-complete",
     "users.keys.use-and-revoke",

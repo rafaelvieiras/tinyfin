@@ -72,7 +72,7 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 | 🟡 partial | `GET /System/Configuration/{key}` | DefaultAuthorization | yes | 9/10 | Only the network key is served (GET /System/Configuration/network). |
 | 🟡 partial | `POST /System/Configuration/{key}` | RequiresElevation | yes | 8/8 | Only the network key is served (POST /System/Configuration/network). |
 | ✅ supported *(no scenario)* | `GET /System/Endpoint` | DefaultAuthorization | yes |  |  |
-| ✅ supported | `GET /System/Info` | FirstTimeSetupOrIgnoreParentalControl | yes | 2/4 |  |
+| ✅ supported | `GET /System/Info` | FirstTimeSetupOrIgnoreParentalControl | yes | 3/5 |  |
 | ✅ supported | `GET /System/Info/Public` | Anonymous | yes | 4/6 |  |
 | ✅ supported *(no scenario)* | `GET /System/Info/Storage` | RequiresElevation | yes |  |  |
 | 🟡 partial | `GET /System/Logs` | RequiresElevation | yes | 2/2 | Lists the daily log_YYYYMMDD.log files cmd/tinyfin tees its output to; the log format is the Go standard logger's, with no retention. |
