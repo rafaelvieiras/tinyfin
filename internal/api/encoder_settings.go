@@ -6,6 +6,16 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
 
+// throttleSettings is the two members that decide whether a job is throttled
+// (issue #78). EnableSegmentDeletion and SegmentKeepSeconds are read here as
+// well, only to be ignored on purpose: the reference deletes nothing for the
+// playlists this server serves (measured, see docs/13-divergences.md).
+func (s *Server) throttleSettings(ctx context.Context) (enabled bool, delaySeconds int) {
+	cfg := defaultEncodingConfiguration()
+	s.loadSection(ctx, settingEncodingConfig, &cfg)
+	return cfg.EnableThrottling, cfg.ThrottleDelaySeconds
+}
+
 // encoderSettings is the stored encoding configuration (the Transcoding page,
 // GET|POST /System/Configuration/encoding) as the transcoder takes it: the
 // members that decide the ffmpeg command line (docs/07, issue #75). A member

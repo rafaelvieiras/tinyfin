@@ -139,6 +139,13 @@ type Request struct {
 	AudioDropTicks int64
 	StartTimeTicks int64 // seek offset, 100ns ticks (Jellyfin's tick unit), 0 = from start
 	SegmentSeconds int   // HLS segment target duration, 0 = package default (6s)
+	// EnableThrottling suspends the subprocess while it is more than
+	// max(ThrottleDelaySeconds, 60) seconds ahead of the position the client
+	// last asked for, and resumes it when the client catches up
+	// (internal/transcode/throttle.go). Off, the encoder always runs to the
+	// end, which is what both servers did before issue #78.
+	EnableThrottling     bool
+	ThrottleDelaySeconds int // the server's ThrottleDelaySeconds, ignored unless EnableThrottling
 	// StartNumber numbers the first segment the job writes (the segment the
 	// request that started it asked for).
 	StartNumber int
@@ -340,11 +347,18 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	cmd.Stderr = logFile
 
 	job := &Job{
-		startNumber: req.StartNumber,
-		startTicks:  req.StartTimeTicks,
-		sessionID:   sessionID,
-		dir:         jobDir,
-		cancel:      cancel,
+		startNumber:    req.StartNumber,
+		startTicks:     req.StartTimeTicks,
+		segmentSeconds: req.SegmentSeconds,
+		throttleDelay:  req.ThrottleDelaySeconds,
+		ext:            req.Container,
+		ctx:            jobCtx,
+		sessionID:      sessionID,
+		dir:            jobDir,
+		cancel:         cancel,
+	}
+	if job.ext == "" {
+		job.ext = "ts"
 	}
 
 	if err := cmd.Start(); err != nil {
@@ -352,6 +366,11 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 		cancel()
 		os.RemoveAll(jobDir)
 		return nil, fmt.Errorf("transcode: start ffmpeg: %w", err)
+	}
+	job.pid = cmd.Process.Pid
+	if req.EnableThrottling {
+		// a job that is throttled watches its own gap until it ends
+		go m.throttle(job)
 	}
 
 	m.mu.Lock()
@@ -449,6 +468,9 @@ func (m *Manager) Stop(sessionID string) {
 	// is safe on the filesystems this project targets (Linux unlink
 	// semantics); the background goroutine from Start still runs cmd.Wait
 	// and closes the log file independently.
+	// a suspended encoder is resumed first: a job that was throttled when its
+	// session ended must not leave a stopped process behind
+	job.resume()
 	job.cancel()
 	os.RemoveAll(job.dir)
 }

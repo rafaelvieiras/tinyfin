@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+- Throttling follows the Transcoding page (issue #78). With `EnableThrottling` on, a job's encoder is
+  suspended while it is more than `max(ThrottleDelaySeconds, 60)` seconds ahead of the position the client
+  has asked for, and resumed when the client catches up — checked every 5 seconds, the cadence measured on
+  the reference, which throttles on the same gap (10, 20 and 45 all give 60 seconds there, 61 gives 61, 120
+  gives 120). Off, the default, nothing is throttled and the encoder runs to the end, as before. This server
+  suspends the subprocess (`SIGSTOP`) where the reference stops reading its output; the client sees the same
+  thing either way. `EnableSegmentDeletion` and `SegmentKeepSeconds` are measured and documented as doing
+  nothing on the reference for these playlists, so they do nothing here either. The transcode directory is
+  swept at startup, which is the reference's `Clean Transcode Directory` task on the same files.
+  [Spec and rules](docs/contract/specs/playback.md#hls).
 - Fragmented MP4 HLS segments follow the request (issue #77). `SegmentContainer` is the segment file
   extension taken as sent, and the value `mp4` in any letter case is fragmented MP4: the media playlist is
   version 7, names its initialization segment as entry `-1` of the same scheme (`#EXT-X-MAP`, with

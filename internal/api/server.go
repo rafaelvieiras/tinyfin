@@ -292,6 +292,11 @@ func NewServer(store storage.Store, cfg Config) *Server {
 			FFmpegPath: cfg.TranscodeFFmpegPath,
 			FontsDir:   cfg.TranscodeFontsDir,
 			KeyFrames:  keyFrameStore{store: store},
+			// job output lives under the data directory, beside the stills
+			// and the cache, the way the reference keeps its transcodes
+			// inside its own config volume rather than in a temporary
+			// directory nobody owns (issue #78 sweeps them at startup)
+			WorkDir: cfg.DataDir,
 		}),
 		scanner: scan.New(store, provider, scan.Config{
 			FFprobePath:      cfg.ScanFFprobePath,
@@ -320,6 +325,13 @@ func NewServer(store storage.Store, cfg Config) *Server {
 	s.chapterimg = chapterimg.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir,
 		func() chapterimg.Options { return s.chapterOptions(context.Background()) })
 	s.scanner.SetChapterOptions(func() chapterimg.Options { return s.chapterOptions(context.Background()) })
+	// the job directories of a previous run are nobody's: their ffmpeg is
+	// gone, so a directory that exists here is a film's worth of segments
+	// nobody will ever serve (issue #78; the reference sweeps them from a
+	// scheduled task instead)
+	if err := s.transcode.SweepOrphans(); err != nil {
+		log.Printf("transcode: leftover job directories were not swept: %v", err)
+	}
 	s.loadRuntimeSettings()
 	s.monitorKick = make(chan struct{}, 1)
 	s.loadLocalNetwork()

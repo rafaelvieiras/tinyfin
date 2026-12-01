@@ -16,15 +16,22 @@ import (
 // serving the playlist) while the exit state they report is written from
 // the background goroutine Start spawns to wait on the subprocess.
 type Job struct {
-	sessionID   string
-	startNumber int
-	startTicks  int64
-	dir         string
-	cancel      context.CancelFunc
+	sessionID      string
+	startNumber    int
+	startTicks     int64
+	dir            string
+	ext            string // segment file extension (the request's container)
+	segmentSeconds int    // target segment length, 0 = the package default
+	throttleDelay  int    // ThrottleDelaySeconds of a throttled job
+	pid            int    // ffmpeg's pid, for the throttle pair's signals
+	ctx            context.Context
+	cancel         context.CancelFunc
 
-	mu      sync.Mutex
-	done    bool
-	exitErr error
+	mu          sync.Mutex
+	done        bool
+	exitErr     error
+	paused      bool  // suspended by the throttler (internal/transcode/throttle.go)
+	clientTicks int64 // how far the client has played (WatchClientPosition)
 }
 
 // Dir returns the absolute path to the job's output directory. The HLS
