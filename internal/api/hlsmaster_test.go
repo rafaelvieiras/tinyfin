@@ -24,7 +24,7 @@ func TestGridDurationsAndMediaPlaylist(t *testing.T) {
 	if len(d) != 4 || d[3] < 2.02 || d[3] > 2.03 {
 		t.Fatalf("durations = %v", d)
 	}
-	pl := buildMediaPlaylist(d, 6, "ts", "ApiKey=k")
+	pl := buildMediaPlaylist(d, 6, "ts", "ApiKey=k", false)
 	for _, want := range []string{
 		"#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n",
 		"#EXTINF:6.000000, nodesc\nhls1/main/0.ts?ApiKey=k&runtimeTicks=0&actualSegmentLengthTicks=60000000\n",
@@ -33,6 +33,31 @@ func TestGridDurationsAndMediaPlaylist(t *testing.T) {
 		if !strings.Contains(pl, want) {
 			t.Fatalf("playlist lacks %q:\n%s", want, pl)
 		}
+	}
+}
+
+func TestBuildMediaPlaylistFMP4(t *testing.T) {
+	d := gridDurations(200_000_000, 6)
+	pl := buildMediaPlaylist(d, 6, "mp4", "ApiKey=k", true)
+	for _, want := range []string{
+		"#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n",
+		"#EXT-X-MAP:URI=\"hls1/main/-1.mp4?ApiKey=k&runtimeTicks=0&actualSegmentLengthTicks=0\"\n",
+		"#EXTINF:6.000000, nodesc\nhls1/main/0.mp4?ApiKey=k&runtimeTicks=0&actualSegmentLengthTicks=60000000\n",
+		"#EXT-X-ENDLIST\n",
+	} {
+		if !strings.Contains(pl, want) {
+			t.Fatalf("playlist lacks %q:\n%s", want, pl)
+		}
+	}
+	if strings.Index(pl, "#EXT-X-MAP") > strings.Index(pl, "#EXTINF") {
+		t.Fatalf("the init segment is named after the first entry:\n%s", pl)
+	}
+	// the container name is taken verbatim and only "mp4" switches the format
+	if pl := buildMediaPlaylist(d, 6, "webm", "", false); strings.Contains(pl, "EXT-X-MAP") || !strings.Contains(pl, "#EXT-X-VERSION:3\n") || !strings.Contains(pl, "hls1/main/0.webm?runtimeTicks=0") {
+		t.Fatalf("a plain extension is not fMP4:\n%s", pl)
+	}
+	if pl := buildMediaPlaylist(d, 6, "MP4", "", true); !strings.Contains(pl, "hls1/main/-1.MP4?runtimeTicks=0&actualSegmentLengthTicks=0") {
+		t.Fatalf("the extension keeps its case:\n%s", pl)
 	}
 }
 

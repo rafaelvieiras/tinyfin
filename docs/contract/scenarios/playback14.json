@@ -1,0 +1,241 @@
+[
+  {
+    "id": "playback.hls.fmp4-playlist",
+    "endpoint": "GET /Videos/{itemId}/main.m3u8",
+    "spec": "playback.md#hls",
+    "scope": "modern",
+    "tags": [
+      "playback",
+      "transcode"
+    ],
+    "covers": [
+      "playback.hls.R22"
+    ],
+    "requires": [
+      "library:avtrack",
+      "item:av-multi"
+    ],
+    "steps": [
+      {
+        "name": "SegmentContainer=mp4: version 7, the initialization segment, .mp4 entries",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentContainer=mp4&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "/application\\/vnd\\.apple\\.mpegurl/"
+          },
+          "text": [
+            {
+              "op": "matches",
+              "value": "^#EXTM3U\\n#EXT-X-PLAYLIST-TYPE:VOD\\n#EXT-X-VERSION:7\\n#EXT-X-TARGETDURATION:3\\n#EXT-X-MEDIA-SEQUENCE:0\\n#EXT-X-MAP:URI=\"hls1/main/-1\\.mp4\\?[^\"]*&runtimeTicks=0&actualSegmentLengthTicks=0\"\\n#EXTINF:3\\.000000, nodesc\\nhls1/main/0\\.mp4\\?[^\\n]*&runtimeTicks=0&actualSegmentLengthTicks=30000000\\n#EXTINF:1\\.047000, nodesc\\nhls1/main/1\\.mp4\\?[^\\n]*&runtimeTicks=30000000&actualSegmentLengthTicks=10470000\\n#EXT-X-ENDLIST\\n$"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the same request as ts: version 3, no initialization segment",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentContainer=ts&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000"
+        },
+        "expect": {
+          "status": 200,
+          "text": [
+            {
+              "op": "matches",
+              "value": "^#EXTM3U\\n#EXT-X-PLAYLIST-TYPE:VOD\\n#EXT-X-VERSION:3\\n#EXT-X-TARGETDURATION:3\\n#EXT-X-MEDIA-SEQUENCE:0\\n#EXTINF:3\\.000000, nodesc\\nhls1/main/0\\.ts\\?[^\\n]*&runtimeTicks=0&actualSegmentLengthTicks=30000000\\n#EXTINF:1\\.047000, nodesc\\nhls1/main/1\\.ts\\?[^\\n]*&runtimeTicks=30000000&actualSegmentLengthTicks=10470000\\n#EXT-X-ENDLIST\\n$"
+            }
+          ]
+        }
+      },
+      {
+        "name": "no SegmentContainer: TS, what the offer decided",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000"
+        },
+        "expect": {
+          "status": 200,
+          "text": [
+            {
+              "op": "contains",
+              "value": "#EXT-X-VERSION:3\n"
+            },
+            {
+              "op": "contains",
+              "value": "hls1/main/0.ts?"
+            },
+            {
+              "op": "notcontains",
+              "value": "#EXT-X-MAP"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "playback.hls.fmp4-init",
+    "endpoint": "GET /Videos/{itemId}/hls1/{playlistId}/{segmentId}.{container}",
+    "spec": "playback.md#hls",
+    "scope": "modern",
+    "tags": [
+      "playback",
+      "transcode"
+    ],
+    "covers": [
+      "playback.hls.R22"
+    ],
+    "requires": [
+      "library:avtrack",
+      "item:av-multi"
+    ],
+    "steps": [
+      {
+        "name": "the initialization segment of an fMP4 request is video/mp4 and opens with ftyp",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/hls1/main/-1.mp4?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentContainer=mp4&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000&runtimeTicks=0&actualSegmentLengthTicks=0"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "/video\\/mp4/"
+          },
+          "text": [
+            {
+              "op": "matches",
+              "value": "^....ftyp"
+            }
+          ]
+        }
+      },
+      {
+        "name": "-1 of a TS request is not a segment",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/hls1/main/-1.ts?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentContainer=ts&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000&runtimeTicks=0&actualSegmentLengthTicks=0"
+        },
+        "expect": {
+          "status": 404
+        }
+      }
+    ]
+  },
+  {
+    "id": "playback.hls.fmp4-segment",
+    "endpoint": "GET /Videos/{itemId}/hls1/{playlistId}/{segmentId}.{container}",
+    "spec": "playback.md#hls",
+    "scope": "modern",
+    "tags": [
+      "playback",
+      "transcode"
+    ],
+    "covers": [
+      "playback.hls.R22"
+    ],
+    "requires": [
+      "library:avtrack",
+      "item:av-multi"
+    ],
+    "steps": [
+      {
+        "name": "an fMP4 media segment is video/mp4 and opens with styp",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/hls1/main/0.mp4?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentContainer=mp4&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000&runtimeTicks=0&actualSegmentLengthTicks=30000000"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "/video\\/mp4/"
+          },
+          "text": [
+            {
+              "op": "matches",
+              "value": "^....styp"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "playback.hls.segment-extension",
+    "endpoint": "GET /Videos/{itemId}/main.m3u8",
+    "spec": "playback.md#hls",
+    "scope": "modern",
+    "tags": [
+      "playback",
+      "transcode"
+    ],
+    "covers": [
+      "playback.hls.R22"
+    ],
+    "requires": [
+      "library:avtrack",
+      "item:av-multi"
+    ],
+    "steps": [
+      {
+        "name": "webm is an extension, not a format: TS bytes under .webm, no initialization segment",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentContainer=webm&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000"
+        },
+        "expect": {
+          "status": 200,
+          "text": [
+            {
+              "op": "contains",
+              "value": "#EXT-X-VERSION:3\n"
+            },
+            {
+              "op": "contains",
+              "value": "hls1/main/0.webm?"
+            },
+            {
+              "op": "notcontains",
+              "value": "#EXT-X-MAP"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the case of the name is kept, and only mp4 in any case is fragmented",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Videos/{{item.av-multi.id}}/main.m3u8?MediaSourceId={{item.av-multi.id}}&DeviceId=conf&SegmentContainer=MP4&SegmentLength=3&VideoCodec=h264&AudioCodec=aac&MaxWidth=160&VideoBitrate=500000"
+        },
+        "expect": {
+          "status": 200,
+          "text": [
+            {
+              "op": "contains",
+              "value": "#EXT-X-VERSION:7\n"
+            },
+            {
+              "op": "contains",
+              "value": "#EXT-X-MAP:URI=\"hls1/main/-1.MP4?"
+            },
+            {
+              "op": "contains",
+              "value": "hls1/main/0.MP4?"
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

@@ -142,6 +142,124 @@ func TestHLSTranscodeEndToEnd(t *testing.T) {
 	}
 }
 
+// TestHLSTranscodeFMP4EndToEnd plays the fragmented MP4 path the way the web
+// client does when the browser prefers it (playback.hls.R22): the request names
+// "mp4" as the segment container, the media playlist is version 7 and names its
+// initialization segment as entry -1, and both the init segment and the media
+// segments come back as video/mp4 with real fMP4 boxes.
+func TestHLSTranscodeFMP4EndToEnd(t *testing.T) {
+	ffmpegPath, err := exec.LookPath("jellyfin-ffmpeg")
+	if err != nil {
+		ffmpegPath, err = exec.LookPath("ffmpeg")
+	}
+	if err != nil {
+		t.Skip("no ffmpeg/jellyfin-ffmpeg on $PATH, skipping HLS end-to-end test")
+	}
+	srcDir := t.TempDir()
+	input := filepath.Join(srcDir, "src.mp4")
+	gen := exec.Command(ffmpegPath,
+		"-hide_banner", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=15",
+		"-f", "lavfi", "-i", "sine=frequency=1000:duration=2",
+		"-shortest", "-pix_fmt", "yuv420p",
+		"-c:v", "libx264", "-c:a", "aac",
+		input,
+	)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Skipf("could not generate synthetic test input with this ffmpeg build, skipping: %v\n%s", err, out)
+	}
+	// The fMP4 muxer takes -hls_segment_options (ffmpeg 5.0 on; the build the
+	// server ships has it). An older build fails the job instead of serving
+	// segments, so there is nothing to assert here.
+	if h, err := exec.Command(ffmpegPath, "-hide_banner", "-h", "muxer=hls").CombinedOutput(); err == nil && !strings.Contains(string(h), "hls_segment_options") {
+		t.Skipf("%s has no -hls_segment_options (fMP4 HLS needs ffmpeg 5.0 on), skipping", ffmpegPath)
+	}
+
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "juno", "junopass")
+	token := loginToken(t, ts.URL, user.Name, "junopass")
+	libID := createTestLibrary(t, st, "JunoLib", storage.CollectionTypeMovies)
+	item := createTestItem(t, st, storage.Item{
+		Type:         storage.ItemTypeMovie,
+		LibraryID:    libID,
+		Name:         "FMP4 Test Movie",
+		Container:    "mp4",
+		Path:         input,
+		RunTimeTicks: func() *int64 { v := int64(20_000_000); return &v }(),
+		MediaStreams: []storage.MediaStreamRef{
+			{Type: storage.StreamTypeVideo, Codec: "h264", IsDefault: true},
+			{Type: storage.StreamTypeAudio, Codec: "aac", IsDefault: true},
+		},
+	})
+
+	get := func(path string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		req.Header.Set("Authorization", `MediaBrowser Token="`+token+`"`)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		return resp
+	}
+
+	playlistResp := get("/Videos/" + string(item.ID) + "/main.m3u8?MediaSourceId=" + string(item.ID) + "&SegmentContainer=mp4")
+	defer playlistResp.Body.Close()
+	if playlistResp.StatusCode != http.StatusOK {
+		t.Fatalf("main.m3u8 status = %d, want 200", playlistResp.StatusCode)
+	}
+	body, err := io.ReadAll(playlistResp.Body)
+	if err != nil {
+		t.Fatalf("read playlist: %v", err)
+	}
+	playlist := string(body)
+	for _, want := range []string{"#EXT-X-VERSION:7\n", "#EXT-X-MAP:URI=\"hls1/main/-1.mp4?", "hls1/main/0.mp4?"} {
+		if !strings.Contains(playlist, want) {
+			t.Fatalf("playlist lacks %q:\n%s", want, playlist)
+		}
+	}
+	if strings.Index(playlist, "#EXT-X-MAP") > strings.Index(playlist, "#EXTINF") {
+		t.Fatalf("the init segment is named after the first entry:\n%s", playlist)
+	}
+
+	var initURI, segURI string
+	for _, line := range strings.Split(playlist, "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "#EXT-X-MAP:URI=\""); ok {
+			initURI, _, _ = strings.Cut(rest, "\"")
+			continue
+		}
+		if segURI == "" && strings.HasPrefix(line, "hls1/main/0.mp4?") {
+			segURI = line
+		}
+	}
+	initResp := get("/Videos/" + string(item.ID) + "/" + initURI)
+	defer initResp.Body.Close()
+	if initResp.StatusCode != http.StatusOK {
+		t.Fatalf("init segment status = %d, want 200", initResp.StatusCode)
+	}
+	if ct := initResp.Header.Get("Content-Type"); ct != "video/mp4" {
+		t.Errorf("init segment Content-Type = %q, want video/mp4", ct)
+	}
+	initBody, _ := io.ReadAll(initResp.Body)
+	if len(initBody) < 8 || string(initBody[4:8]) != "ftyp" {
+		t.Fatalf("init segment is not an MP4 header (%d bytes: %q)", len(initBody), initBody)
+	}
+
+	segResp := get("/Videos/" + string(item.ID) + "/" + segURI)
+	defer segResp.Body.Close()
+	if segResp.StatusCode != http.StatusOK {
+		t.Fatalf("segment status = %d, want 200", segResp.StatusCode)
+	}
+	if ct := segResp.Header.Get("Content-Type"); ct != "video/mp4" {
+		t.Errorf("segment Content-Type = %q, want video/mp4", ct)
+	}
+	segBody, _ := io.ReadAll(segResp.Body)
+	if len(segBody) < 8 || string(segBody[4:8]) != "styp" {
+		t.Fatalf("segment is not a fragmented MP4 chunk (%d bytes: %q)", len(segBody), segBody[:min(len(segBody), 12)])
+	}
+}
+
 // TestHLSTranscodeQueryOnlyAuth mirrors what a browser's hls.js actually
 // does, unlike TestHLSTranscodeEndToEnd's authedGet helper: it resolves
 // TranscodingUrl and every playlist-referenced segment URI itself, with no

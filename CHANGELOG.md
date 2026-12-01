@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+- Fragmented MP4 HLS segments follow the request (issue #77). `SegmentContainer` is the segment file
+  extension taken as sent, and the value `mp4` in any letter case is fragmented MP4: the media playlist is
+  version 7, names its initialization segment as entry `-1` of the same scheme (`#EXT-X-MAP`, with
+  `runtimeTicks=0&actualSegmentLengthTicks=0`), and its segments are `video/mp4` with `styp` boxes where the
+  TS ones are `video/mp2t`. The job is the TS one plus `-hls_segment_type fmp4`,
+  `-hls_fmp4_init_filename` and `-hls_segment_options movflags=+frag_discont+skip_sidx` — the reference's own
+  flags — and a copied picture goes through the HLS muxer instead of the segment muxer, which writes no
+  initialization segment. Every other value stays a plain extension (the reference writes MPEG-TS bytes
+  under `.webm` and the like); a request that names no container is served what the offer decided, `ts`.
+  The segment container is now part of the transcode's identity and the request's value wins over the
+  profile's, as it does on the reference, which reads it off the query. Nothing of the TS path changed.
+  [Spec and rules](docs/contract/specs/playback.md#hls).
 - The quality mode of a re-encoded sound is now the client's to refuse (issue #76). It needs the server's
   `EnableAudioVbr` **and** the request's `EnableAudioVbrEncoding`, which the client profile reaches the HLS
   request as; a request that says `false` is encoded to its bit rate instead (`-ab`, the flag the reference
