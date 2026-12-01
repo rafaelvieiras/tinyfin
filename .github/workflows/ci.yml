@@ -42,7 +42,9 @@ env:
   JELLYFIN_FFMPEG_PORTABLE: v7.1.4-3
   # Bumped when the media tree has to be rebuilt even though its scripts did not
   # change (a new fixture that changes an existing file, a calibration change).
-  MEDIA_TREE_REV: v1
+  # v2 rebuilds a tree that was cached without its Matrix2 library, which made
+  # every run after it report the DOVI fixtures as blocked.
+  MEDIA_TREE_REV: v2
 
 jobs:
   lint:
