@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/chapterimg"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
 
@@ -110,7 +111,11 @@ func (s *Scanner) probeOrReuse(ctx context.Context, pool *jobPool, itemID storag
 	probed := mediaStreamsFromProbe(info)
 	res.streams = withExternalSubtitles(probed, external)
 	res.ticks = runtimeTicksFromProbe(info)
-	res.chapters = chaptersFromProbe(info)
+	var runtime int64
+	if res.ticks != nil {
+		runtime = *res.ticks
+	}
+	res.chapters = s.withDummyChapters(chaptersFromProbe(info), runtime)
 	res.title = info.Format.title()
 	res.format = normalizeFormat(info.Format.FormatName, probed)
 	if err == nil && info.Format.FormatName == "mpegts" {
@@ -120,6 +125,26 @@ func (s *Scanner) probeOrReuse(ctx context.Context, pool *jobPool, itemID storag
 	res.embeddedArt = attachedPicture(info)
 	res.record = hasSigs && err == nil && statErr == nil
 	return res
+}
+
+// withDummyChapters replaces an empty chapter list with the synthetic one the
+// server asks for when DummyChapterDuration is set (chapters.images.options.R2):
+// the reference stores it like the chapters a file carries, so it decides the
+// stills that get extracted and what clients list. A file with chapters of its
+// own keeps them (measured).
+func (s *Scanner) withDummyChapters(chapters []storage.ChapterRef, runtimeTicks int64) []storage.ChapterRef {
+	if len(chapters) > 0 || s.chapterOptions == nil {
+		return chapters
+	}
+	starts := chapterimg.DummyChapters(runtimeTicks, s.chapterOptions().DummyChapterDuration)
+	if len(starts) == 0 {
+		return chapters
+	}
+	out := make([]storage.ChapterRef, len(starts))
+	for i, start := range starts {
+		out[i] = storage.ChapterRef{StartTicks: start, Name: chapterimg.DummyChapterName(i + 1)}
+	}
+	return out
 }
 
 // recordSignature persists the signature after the item row exists (the

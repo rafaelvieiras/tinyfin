@@ -142,7 +142,7 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [admin](contract/specs/admin.md) | 49 | 46 | 11 | 11 |
 | [bitmap](contract/specs/bitmap.md) | 42 | 20 | 11 | 11 |
 | [browse](contract/specs/browse.md) | 30 | 30 | 16 | 16 |
-| [chapters](contract/specs/chapters.md) | 26 | 26 | 5 | 5 |
+| [chapters](contract/specs/chapters.md) | 31 | 30 | 5 | 5 |
 | [collections](contract/specs/collections.md) | 51 | 51 | 30 | 30 |
 | [devices](contract/specs/devices.md) | 13 | 13 | 6 | 6 |
 | [extras](contract/specs/extras.md) | 21 | 21 | 15 | 15 |
@@ -166,7 +166,7 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [user-image](contract/specs/user-image.md) | 9 | 9 | 9 | 9 |
 | [users](contract/specs/users.md) | 191 | 191 | 195 | 195 |
 | [wire](contract/specs/wire.md) | 15 | 14 | 14 | 14 |
-| **total** | 1182 | 1137 | 771 | 768 |
+| **total** | 1187 | 1141 | 771 | 768 |
 
 ## Biggest gaps (planned or not planned, web-client facing)
 

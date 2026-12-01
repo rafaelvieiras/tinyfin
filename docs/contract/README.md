@@ -205,6 +205,12 @@ reference source open in the same session.
 * `{"config": {"section": "network", "set": {...}}}` patches a named
   configuration section (`GET`/`POST /System/Configuration/<section>`); every
   section touched is restored when the scenario ends, like the main one.
+* A scenario whose fixtures are shaped by the server's own settings puts that
+  in a top-level `"setupConfig": {"set": {...}}` instead of a first step: it is
+  saved **before** the lazy libraries are created, so the scan they trigger runs
+  under it (the synthetic chapters a chapterless file gets from
+  `DummyChapterDuration`, say, are written by the probe). It is restored with
+  the scenario, exactly like a config step.
 * `requires` also takes runner-detected capabilities: `ffmpeg:noise-bsf` (the server's ffmpeg has the `noise`
   bit stream filter with `drop`: asked of the ffmpeg given by `-ffmpeg` / `$TINYFIN_FFMPEG_PATH`, always there with
   `-reference`; without it the scenario is BLOCKED), `serverfile:read`

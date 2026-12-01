@@ -1,6 +1,6 @@
 {
  "counts": {
-  "pass": 958
+  "pass": 962
  },
  "scenarios": {
   "admin.auth.providers": "pass",
@@ -79,6 +79,10 @@
   "chapters.images.overlays": "pass",
   "chapters.images.partial": "pass",
   "chapters.images.path": "pass",
+  "chapters.images.options.dummy": "pass",
+  "chapters.images.options.match-source": "pass",
+  "chapters.images.options.resolution": "pass",
+  "chapters.images.options.timeout": "pass",
   "chapters.images.png": "pass",
   "chapters.images.recode": "pass",
   "chapters.images.resize": "pass",

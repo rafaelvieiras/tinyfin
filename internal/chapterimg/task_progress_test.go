@@ -84,7 +84,7 @@ func TestRunTaskReportsProgress(t *testing.T) {
 		}
 	}
 
-	g := New(st, slowFFmpeg(t, "0.15"), dir)
+	g := New(st, slowFFmpeg(t, "0.15"), dir, nil)
 	if _, ok := g.TaskProgress(); ok {
 		t.Fatal("progress reported before the batch started")
 	}

@@ -3129,5 +3129,409 @@
     "divergence": {
       "reason": "the reference puts the server path of every chapter picture in ImagePath, for every caller (a path leak); Tinyfin never does"
     }
+  },
+  {
+    "id": "chapters.images.options.resolution",
+    "endpoint": "GET /Items/{itemId}/Images/Chapter/{imageIndex}",
+    "spec": "chapters.md#options",
+    "scope": "modern",
+    "tags": [
+      "chapters",
+      "chapter-images"
+    ],
+    "covers": [
+      "chapters.images.options.R1",
+      "chapters.images.options.R3"
+    ],
+    "requires": [
+      "library:chapterimgopts",
+      "item:chapter-opts"
+    ],
+    "steps": [
+      {
+        "name": "save the resolution the page offers",
+        "config": {
+          "set": {
+            "ChapterImageResolution": "P144",
+            "DummyChapterDuration": 0
+          }
+        }
+      },
+      {
+        "name": "the chapter task the server offers",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/ScheduledTasks"
+        },
+        "capture": {
+          "chtask": "$[?Name=Extract Chapter Images].Id"
+        },
+        "expect": {
+          "status": 200
+        }
+      },
+      {
+        "name": "run it",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/ScheduledTasks/Running/{{capture.chtask}}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "the stills exist",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-opts.id}}?Fields=Chapters"
+        },
+        "retryMs": 90000,
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Chapters[0].ImageTag",
+              "op": "matches",
+              "value": "^[0-9a-f]{32}$"
+            },
+            {
+              "path": "$.Chapters[1].ImageTag",
+              "op": "matches",
+              "value": "^[0-9a-f]{32}$"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the still is written at the size the resolution names",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-opts.id}}/Images/Chapter/0"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "image/jpeg"
+          },
+          "image": {
+            "width": 256,
+            "height": 144
+          }
+        }
+      }
+    ],
+    "cleanup": []
+  },
+  {
+    "id": "chapters.images.options.match-source",
+    "endpoint": "GET /Items/{itemId}/Images/Chapter/{imageIndex}",
+    "spec": "chapters.md#options",
+    "scope": "modern",
+    "tags": [
+      "chapters",
+      "chapter-images"
+    ],
+    "covers": [
+      "chapters.images.options.R1"
+    ],
+    "requires": [
+      "library:chapterimgopts2",
+      "item:chapter-opts2"
+    ],
+    "steps": [
+      {
+        "name": "MatchSource is the default the page ships with",
+        "config": {
+          "set": {
+            "ChapterImageResolution": "MatchSource",
+            "DummyChapterDuration": 0
+          }
+        }
+      },
+      {
+        "name": "the chapter task the server offers",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/ScheduledTasks"
+        },
+        "capture": {
+          "chtask": "$[?Name=Extract Chapter Images].Id"
+        },
+        "expect": {
+          "status": 200
+        }
+      },
+      {
+        "name": "run it",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/ScheduledTasks/Running/{{capture.chtask}}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "the stills exist",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-opts2.id}}?Fields=Chapters"
+        },
+        "retryMs": 90000,
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Chapters[1].ImageTag",
+              "op": "matches",
+              "value": "^[0-9a-f]{32}$"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a still of a 640x360 video is 640x360",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-opts2.id}}/Images/Chapter/0"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "image/jpeg"
+          },
+          "image": {
+            "width": 640,
+            "height": 360
+          }
+        }
+      }
+    ],
+    "cleanup": []
+  },
+  {
+    "id": "chapters.images.options.dummy",
+    "endpoint": "GET /Items/{itemId}/Images/Chapter/{imageIndex}",
+    "spec": "chapters.md#options",
+    "scope": "modern",
+    "tags": [
+      "chapters",
+      "chapter-images"
+    ],
+    "covers": [
+      "chapters.images.options.R2",
+      "chapters.images.options.R4"
+    ],
+    "requires": [
+      "library:chapterimgdummy",
+      "item:chapter-dummy"
+    ],
+    "setupConfig": {
+      "set": {
+        "DummyChapterDuration": 5,
+        "ChapterImageResolution": "MatchSource"
+      }
+    },
+    "steps": [
+      {
+        "name": "the chapterless file is cut into a chapter every 5 s",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-dummy.id}}?Fields=Chapters"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Chapters",
+              "op": "len",
+              "value": 4
+            },
+            {
+              "path": "$.Chapters[0].StartPositionTicks",
+              "op": "eq",
+              "value": 0
+            },
+            {
+              "path": "$.Chapters[1].StartPositionTicks",
+              "op": "eq",
+              "value": 50000000
+            },
+            {
+              "path": "$.Chapters[2].StartPositionTicks",
+              "op": "eq",
+              "value": 100000000
+            },
+            {
+              "path": "$.Chapters[3].StartPositionTicks",
+              "op": "eq",
+              "value": 150000000
+            },
+            {
+              "path": "$.Chapters[0].Name",
+              "op": "eq",
+              "value": "Chapter 1"
+            },
+            {
+              "path": "$.Chapters[3].Name",
+              "op": "eq",
+              "value": "Chapter 4"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the chapter task the server offers",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/ScheduledTasks"
+        },
+        "capture": {
+          "chtask": "$[?Name=Extract Chapter Images].Id"
+        },
+        "expect": {
+          "status": 200
+        }
+      },
+      {
+        "name": "run it",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/ScheduledTasks/Running/{{capture.chtask}}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "each synthetic chapter gets its still",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-dummy.id}}?Fields=Chapters"
+        },
+        "retryMs": 90000,
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Chapters[0].ImageTag",
+              "op": "matches",
+              "value": "^[0-9a-f]{32}$"
+            },
+            {
+              "path": "$.Chapters[3].ImageTag",
+              "op": "matches",
+              "value": "^[0-9a-f]{32}$"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the fourth one is served",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-dummy.id}}/Images/Chapter/3"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "image/jpeg"
+          }
+        }
+      }
+    ],
+    "cleanup": []
+  },
+  {
+    "id": "chapters.images.options.timeout",
+    "endpoint": "GET /Items/{itemId}",
+    "spec": "chapters.md#options",
+    "scope": "modern",
+    "tags": [
+      "chapters",
+      "chapter-images"
+    ],
+    "covers": [
+      "chapters.images.options.R4"
+    ],
+    "requires": [
+      "library:chapterimgopts2",
+      "item:chapter-opts2"
+    ],
+    "steps": [
+      {
+        "name": "bound every extraction to a millisecond",
+        "config": {
+          "set": {
+            "ImageExtractionTimeoutMs": 1
+          }
+        }
+      },
+      {
+        "name": "the chapter task the server offers",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/ScheduledTasks"
+        },
+        "capture": {
+          "chtask": "$[?Name=Extract Chapter Images].Id"
+        },
+        "expect": {
+          "status": 200
+        }
+      },
+      {
+        "name": "run it",
+        "as": "admin",
+        "request": {
+          "method": "POST",
+          "path": "/ScheduledTasks/Running/{{capture.chtask}}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "name": "give the timed-out extraction time to fail",
+        "sleepMs": 8000
+      },
+      {
+        "name": "no picture arrives in a millisecond, so the item has none",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.chapter-opts2.id}}?Fields=Chapters"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Chapters[0].ImageTag",
+              "op": "absent"
+            },
+            {
+              "path": "$.Chapters[1].ImageTag",
+              "op": "absent"
+            }
+          ]
+        }
+      }
+    ],
+    "cleanup": []
   }
 ]

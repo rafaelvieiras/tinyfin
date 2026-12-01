@@ -87,10 +87,10 @@ func TestProcessTakesPicturesAtChapterStarts(t *testing.T) {
 	}
 	dir := t.TempDir()
 	vid := ramp(t, dir, 30, 0, 10, 20)
-	g := New(nil, "ffmpeg", filepath.Join(dir, "data"))
+	g := New(nil, "ffmpeg", filepath.Join(dir, "data"), nil)
 	item := storage.Item{ID: "abc", Path: vid, Type: storage.ItemTypeMovie, Chapters: []storage.ChapterRef{
 		{StartTicks: 0}, {StartTicks: 100_000_000}, {StartTicks: 200_000_000}}}
-	g.process(context.Background(), item)
+	g.process(context.Background(), item, DefaultOptions())
 	want := []float64{15, 10, 20}
 	for i, c := range item.Chapters {
 		path, _, ok := g.Picture(item.ID, c)
@@ -103,7 +103,7 @@ func TestProcessTakesPicturesAtChapterStarts(t *testing.T) {
 	}
 	// unchanged: not made again
 	path, mod, _ := g.Picture(item.ID, item.Chapters[1])
-	g.process(context.Background(), item)
+	g.process(context.Background(), item, DefaultOptions())
 	if _, mod2, _ := g.Picture(item.ID, item.Chapters[1]); !mod2.Equal(mod) {
 		t.Error("an unchanged item was processed again")
 	}
@@ -118,9 +118,9 @@ func TestProcessKeepsNothingWhenAPositionIsPastTheEnd(t *testing.T) {
 	}
 	dir := t.TempDir()
 	vid := ramp(t, dir, 10, 0, 5)
-	g := New(nil, "ffmpeg", filepath.Join(dir, "data"))
+	g := New(nil, "ffmpeg", filepath.Join(dir, "data"), nil)
 	item := storage.Item{ID: "short", Path: vid, Type: storage.ItemTypeMovie, Chapters: []storage.ChapterRef{{StartTicks: 0}, {StartTicks: 50_000_000}}}
-	g.process(context.Background(), item)
+	g.process(context.Background(), item, DefaultOptions())
 	for i, c := range item.Chapters {
 		if _, _, ok := g.Picture(item.ID, c); ok {
 			t.Errorf("chapter %d has a picture", i)
@@ -219,7 +219,7 @@ func TestRender(t *testing.T) {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("cannot generate the picture: %v\n%s", err, b)
 	}
-	g := New(nil, "", dir)
+	g := New(nil, "", dir, nil)
 	mod := time.Unix(1700000000, 0).UTC()
 	size := func(file string) (int, int) {
 		f, err := os.Open(file)

@@ -42,7 +42,14 @@ type Scenario struct {
 	// "item:movie", ...). A missing fixture marks the scenario BLOCKED, not
 	// failed.
 	Requires []string `json:"requires,omitempty"`
-	Steps    []Step   `json:"steps"`
+	// SetupConfig temporarily changes the server-wide configuration before the
+	// fixtures are materialized, for the behaviours a library's own first scan
+	// decides: the synthetic chapters of a file without chapters
+	// (DummyChapterDuration), say, are written by the probe, which happens when
+	// the lazy library is created. It is restored with the scenario, exactly
+	// like a config step.
+	SetupConfig *ConfigStep `json:"setupConfig,omitempty"`
+	Steps       []Step      `json:"steps"`
 	// Cleanup steps always run, after Steps, and their failures are ignored.
 	Cleanup []Step `json:"cleanup,omitempty"`
 	// Divergence documents an intentional difference from the reference
