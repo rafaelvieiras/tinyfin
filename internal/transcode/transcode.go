@@ -352,7 +352,11 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 		segmentSeconds: req.SegmentSeconds,
 		throttleDelay:  req.ThrottleDelaySeconds,
 		ext:            req.Container,
-		ctx:            jobCtx,
+		// the client is at the position that started the job: a job opened
+		// by a seek must not read as 240 seconds ahead of a client that is
+		// sitting at 240 seconds, or the throttler stops it on sight
+		clientTicks: req.StartTimeTicks,
+		ctx:         jobCtx,
 		sessionID:      sessionID,
 		dir:            jobDir,
 		cancel:         cancel,
