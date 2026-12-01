@@ -99,6 +99,7 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 	}
 
 	out := hlsRequest{item: item, decision: dec, key: hlsJobKey(item.ID, q)}
+	throttleEnabled, throttleDelay := s.throttleSettings(r.Context())
 	out.req = transcode.Request{
 		InputPath:  mediaInput(item),
 		VideoCodec: dec.VideoCodec,
@@ -109,6 +110,11 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 		AudioBitrate: numParam(q, "audiobitrate"),
 
 		SegmentSeconds: hlsSegmentSeconds(q),
+		// the reference suspends an encoder that runs more than
+		// max(ThrottleDelaySeconds, 60) seconds ahead of the client, which is
+		// what an HLS client's segment requests track
+		EnableThrottling:     throttleEnabled,
+		ThrottleDelaySeconds: throttleDelay,
 		// a request that refuses the quality mode of the sound
 		// (EnableAudioVbrEncoding=false) is encoded to its bit rate instead
 		NoAudioVBR: audioVBRRefused(q),
@@ -585,6 +591,9 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 			file, status = waitForSegment(r.Context(), job, n, h.decision.Container, deadline)
 		}
 		if status == 0 {
+			// the client is playing from here on: the throttler compares the
+			// encoder against this position (internal/transcode/throttle.go)
+			job.WatchClientPosition(startTicks)
 			if ct := segmentContentType(file); ct != "" {
 				w.Header().Set("Content-Type", ct)
 			}

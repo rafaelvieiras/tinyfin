@@ -67,3 +67,30 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 		t.Errorf("saved deinterlace = %q/%v", got.DeinterlaceMethod, got.DeinterlaceDoubleRate)
 	}
 }
+
+// throttleSettings is what decides whether an HLS job is throttled (issue
+// #78): the two members, read the way the encoder settings are.
+func TestThrottleSettingsFromTheStoredSection(t *testing.T) {
+	st, err := sqlite.New(t.TempDir() + "/tinyfin.db")
+	if err != nil {
+		t.Fatalf("sqlite.New: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	srv := startTestServer(t, st, Config{ServerName: "TestServer"})
+	ctx := context.Background()
+
+	// a section nobody saved: the reference's defaults, throttling off
+	if enabled, delay := srv.throttleSettings(ctx); enabled || delay != 180 {
+		t.Fatalf("defaults = %v/%d, want false/180", enabled, delay)
+	}
+	body, err := json.Marshal(map[string]any{"EnableThrottling": true, "ThrottleDelaySeconds": 61})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if err := st.SetSetting(ctx, settingEncodingConfig, string(body)); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	if enabled, delay := srv.throttleSettings(ctx); !enabled || delay != 61 {
+		t.Fatalf("saved = %v/%d, want true/61", enabled, delay)
+	}
+}
