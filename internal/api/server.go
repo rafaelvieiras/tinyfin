@@ -317,7 +317,9 @@ func NewServer(store storage.Store, cfg Config) *Server {
 	s.imageCache = newImageCache(cfg.ImageCacheDir, cfg.ImageCacheBytes)
 	s.trickplay = trickplay.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir, cfg.TrickplayConcurrency,
 		func() trickplay.Options { return s.trickplayOptions(context.Background()) })
-	s.chapterimg = chapterimg.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir)
+	s.chapterimg = chapterimg.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir,
+		func() chapterimg.Options { return s.chapterOptions(context.Background()) })
+	s.scanner.SetChapterOptions(func() chapterimg.Options { return s.chapterOptions(context.Background()) })
 	s.loadRuntimeSettings()
 	s.monitorKick = make(chan struct{}, 1)
 	s.loadLocalNetwork()

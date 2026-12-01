@@ -6,7 +6,9 @@
 // follows each library scan when ExtractChapterImagesDuringLibraryScan is set
 // and otherwise only happens in the "Extract Chapter Images" task. It is
 // incremental: an item whose file is unchanged since the last run is not
-// processed again.
+// processed again. The size of a still, the synthetic chapters of a file
+// without any and the per-picture timeout follow the server's options
+// (Options), never a compile-time constant.
 package chapterimg
 
 import (
@@ -81,6 +83,8 @@ type Generator struct {
 	ffmpeg  string
 	dataDir string
 	sem     chan struct{}
+	// options reads the current server options; nil means the shipped ones.
+	options func() Options
 
 	wg sync.WaitGroup
 
@@ -99,12 +103,21 @@ type TaskResult struct {
 	Cancelled  bool
 }
 
-// New returns a Generator writing under dataDir.
-func New(store storage.Store, ffmpegPath, dataDir string) *Generator {
+// New returns a Generator writing under dataDir and reading the server options
+// through options on every pass (nil means the shipped ones).
+func New(store storage.Store, ffmpegPath, dataDir string, options func() Options) *Generator {
 	if ffmpegPath == "" {
 		ffmpegPath = "ffmpeg"
 	}
-	return &Generator{store: store, ffmpeg: ffmpegPath, dataDir: dataDir, sem: make(chan struct{}, 1)}
+	return &Generator{store: store, ffmpeg: ffmpegPath, dataDir: dataDir, sem: make(chan struct{}, 1), options: options}
+}
+
+// optionSet is the current options, normalised.
+func (g *Generator) optionSet() Options {
+	if g.options == nil {
+		return DefaultOptions()
+	}
+	return g.options().Normalized()
 }
 
 // Dir is the directory holding the pictures of an item.
@@ -201,13 +214,14 @@ func (g *Generator) RunTask(libs []storage.Library) {
 	g.wg.Add(1)
 	go func() {
 		defer g.wg.Done()
+		o := g.optionSet()
 		for _, lib := range libs {
 			if !ParseLibraryOptions(lib.LibraryOptions).Enable || ctx.Err() != nil {
 				continue
 			}
 			g.eachItem(ctx, lib, func(it storage.Item) {
 				if ctx.Err() == nil {
-					g.process(ctx, it)
+					g.process(ctx, it, o)
 				}
 				g.stepTask()
 			})
@@ -227,10 +241,11 @@ func (g *Generator) EnqueueLibrary(lib storage.Library) {
 	if !opts.Enable || !opts.DuringScan {
 		return
 	}
+	o := g.optionSet()
 	g.wg.Add(1)
 	go func() {
 		defer g.wg.Done()
-		g.eachItem(context.Background(), lib, func(it storage.Item) { g.process(context.Background(), it) })
+		g.eachItem(context.Background(), lib, func(it storage.Item) { g.process(context.Background(), it, o) })
 	}()
 }
 
@@ -282,20 +297,51 @@ func (g *Generator) eachItem(ctx context.Context, lib storage.Library, fn func(s
 }
 
 // StillArgs is the ffmpeg invocation that takes the picture of a chapter
-// starting at startTicks out of path and writes it to out. The decoder runs
-// with ffmpeg's own thread count: pinning it to one thread cost about twice
-// the time on a 1080p source for no gain, and the reference does not pin it
-// either.
-func StillArgs(path string, startTicks int64, out string) []string {
+// starting at startTicks out of path and writes it to out. target is the size
+// the still is written at ("WxH"), or empty to keep the video's own size with
+// non-square pixels squared — the filter the reference's own extraction
+// carries. The decoder runs with ffmpeg's own thread count: pinning it to one
+// thread cost about twice the time on a 1080p source for no gain, and the
+// reference does not pin it either.
+func StillArgs(path string, startTicks int64, out, target string) []string {
 	secs := strconv.FormatFloat(float64(ExtractTicks(storage.ChapterRef{StartTicks: startTicks}))/
 		float64(ticksPerSecond), 'f', 3, 64)
-	return []string{"-v", "error", "-nostdin", "-ss", secs, "-i", path,
-		"-an", "-sn", "-vf", fmt.Sprintf("thumbnail=n=%d", sampleFrames),
-		"-frames:v", "1", "-q:v", "4", "-y", out}
+	args := []string{"-v", "error", "-nostdin", "-ss", secs, "-i", path,
+		"-an", "-sn", "-vf", scaleFilter()}
+	if target != "" {
+		args = append(args, "-s", target)
+	}
+	return append(args, "-frames:v", "1", "-q:v", "4", "-y", out)
 }
 
-func stampOf(fi os.FileInfo) string {
-	return fmt.Sprintf("%d %d", fi.Size(), fi.ModTime().UnixNano())
+// stampOf is what makes an item's pictures current: the file's size and date
+// plus the resolution they were written at, so a change of resolution on the
+// page makes the next pass write them again (and their tags change with them,
+// chapters.images.options.R5).
+func stampOf(fi os.FileInfo, resolution string) string {
+	return fmt.Sprintf("%d %d %s", fi.Size(), fi.ModTime().UnixNano(), resolution)
+}
+
+// run executes one extraction, bounded by the per-picture timeout when the
+// server sets one (ImageExtractionTimeoutMs, measured on the reference: a
+// timeout ends the item's extraction with a line naming the file).
+func (g *Generator) run(ctx context.Context, args []string, timeoutMs int) error {
+	runCtx := ctx
+	if timeoutMs > 0 {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
+		defer cancel()
+	}
+	b, err := exec.CommandContext(runCtx, g.ffmpeg, args...).CombinedOutput()
+	if err != nil {
+		if runCtx.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("ffmpeg image extraction timed out after %dms", timeoutMs)
+		}
+		if msg := strings.TrimSpace(string(b)); msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+	}
+	return err
 }
 
 // process extracts the pictures of one item unless they are up to date. A
@@ -303,7 +349,7 @@ func stampOf(fi os.FileInfo) string {
 // or too close to its end for a frame) stops the item there, like the
 // reference: the pictures before it are kept, the ones after it are not made.
 // Such an item is not tried again until its file changes.
-func (g *Generator) process(ctx context.Context, item storage.Item) {
+func (g *Generator) process(ctx context.Context, item storage.Item, o Options) {
 	if len(item.Chapters) == 0 || item.Path == "" || !item.HasMediaFile() {
 		return
 	}
@@ -312,7 +358,7 @@ func (g *Generator) process(ctx context.Context, item storage.Item) {
 		return
 	}
 	dir := g.Dir(item.ID)
-	stamp := stampOf(fi)
+	stamp := stampOf(fi, o.Resolution)
 	if b, err := os.ReadFile(filepath.Join(dir, stampName)); err == nil && string(b) == stamp {
 		complete := true
 		if _, err := os.Stat(filepath.Join(dir, partialName)); err != nil {
@@ -338,6 +384,10 @@ func (g *Generator) process(ctx context.Context, item storage.Item) {
 		log.Printf("chapterimg: %v", err)
 		return
 	}
+	target := ""
+	if w, h, ok := o.Size(); ok {
+		target = strconv.Itoa(w) + "x" + strconv.Itoa(h)
+	}
 	partial := false
 	for _, c := range item.Chapters {
 		if ctx.Err() != nil {
@@ -346,14 +396,16 @@ func (g *Generator) process(ctx context.Context, item storage.Item) {
 		}
 		out := g.Path(item.ID, c.StartTicks)
 		tmp := out + ".part.jpg"
-		args := StillArgs(item.Path, c.StartTicks, tmp)
+		args := StillArgs(item.Path, c.StartTicks, tmp, target)
 		secs := strconv.FormatFloat(float64(ExtractTicks(c))/float64(ticksPerSecond), 'f', 3, 64)
-		if b, err := exec.CommandContext(ctx, g.ffmpeg, args...).CombinedOutput(); err != nil {
+		err := g.run(ctx, args, o.TimeoutMs)
+		if err != nil {
 			if ctx.Err() != nil {
 				_ = os.RemoveAll(dir)
 				return
 			}
-			log.Printf("chapterimg: %s at %ss: %v: %s", filepath.Base(item.Path), secs, err, strings.TrimSpace(string(b)))
+			log.Printf("chapterimg: %s at %ss: %v", filepath.Base(item.Path), secs, err)
+			_ = os.Remove(tmp)
 			partial = true
 			break
 		}

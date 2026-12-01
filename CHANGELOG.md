@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+- Chapter stills follow the server's own options (issue #81) instead of compile-time constants.
+  `ChapterImageResolution` picks the size — `MatchSource` (the default) keeps the video's size with
+  non-square pixels squared, and the enumerated names are the fixed 16:9 sizes the reference writes, from
+  `P144`'s 256x144 to `P1080`'s 1920x1080, whatever the source's aspect or size — `DummyChapterDuration`
+  gives a file with no chapters a synthetic list (one chapter every that many seconds, `max(1, runtime /
+  duration)` of them, named `Chapter N`, stored like real chapters and given stills, kept as they are for a
+  file that carries its own), and `ImageExtractionTimeoutMs` bounds each picture's extraction. Every mapping
+  was measured on the reference's own stills, its `Chapters` lists and its extraction command line; a member
+  the document never named keeps the shipped value, so an untouched deployment writes what it always wrote.
+  Two deliberate differences are recorded as `DIV-47` (`ParallelImageEncodingLimit` does not gate chapter
+  stills in either server — measured — so this one keeps extracting serially) and `DIV-48` (a changed
+  resolution rewrites the stills on the next pass here, where the reference keeps them until the media
+  changes).
+  [Spec and rules](docs/contract/specs/chapters.md#options).
 - Trickplay extraction follows the server's `TrickplayOptions` document (issue #80) instead of a
   compile-time constant: one sprite set per width of `WidthResolutions` (ascending, never upscaled, so a
   narrow source collapses to its own width), `Interval` as the spacing of the thumbnails, `TileWidth`/

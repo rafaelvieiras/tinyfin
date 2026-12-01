@@ -10,7 +10,7 @@ import (
 // that opens on a black frame or a fade still gets a usable picture (the
 // reference samples the same window).
 func TestStillArgsPicksARepresentativeFrame(t *testing.T) {
-	args := strings.Join(StillArgs("/media/film.mkv", 10_000_000, "/tmp/out.jpg"), " ")
+	args := strings.Join(StillArgs("/media/film.mkv", 10_000_000, "/tmp/out.jpg", ""), " ")
 	if !strings.Contains(args, "thumbnail=n=24") {
 		t.Errorf("StillArgs() = %q, want a thumbnail=n=24 filter", args)
 	}
@@ -23,9 +23,9 @@ func TestStillArgsPicksARepresentativeFrame(t *testing.T) {
 // twice the time per picture on a 1080p source, and the reference lets ffmpeg
 // choose. Nothing here may pass -threads.
 func TestStillArgsDoesNotPinThreads(t *testing.T) {
-	for _, arg := range StillArgs("/media/film.mkv", 10_000_000, "/tmp/out.jpg") {
+	for _, arg := range StillArgs("/media/film.mkv", 10_000_000, "/tmp/out.jpg", "") {
 		if arg == "-threads" {
-			t.Fatalf("StillArgs() pins the thread count: %v", StillArgs("/media/film.mkv", 10_000_000, "/tmp/out.jpg"))
+			t.Fatalf("StillArgs() pins the thread count: %v", StillArgs("/media/film.mkv", 10_000_000, "/tmp/out.jpg", ""))
 		}
 	}
 }
@@ -42,7 +42,7 @@ func TestStillArgsTakesThePictureAtTheChapterMark(t *testing.T) {
 		{10_000_000, "1.000"},
 		{1_234_500_000, "123.450"},
 	} {
-		args := StillArgs("/media/film.mkv", tc.startTicks, "/tmp/out.jpg")
+		args := StillArgs("/media/film.mkv", tc.startTicks, "/tmp/out.jpg", "")
 		at := -1
 		for i, a := range args {
 			if a == "-ss" && i+1 < len(args) {

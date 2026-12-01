@@ -941,6 +941,15 @@ chapterramp "$CI/Chapter Short (2661)/Chapter Short (2661).mkv" 10 "0|Start" "50
 chapterramp "$ROOT/ChapterImgTask/Chapter Task (2662)/Chapter Task (2662).mkv" 30 "0|One" "10000|Two" "20000"
 chapterramp "$ROOT/ChapterImgOff/Chapter Off (2663)/Chapter Off (2663).mkv" 30 "0|One" "10000|Two" "20000"
 
+# Chapter picture options (issue #81): own lazy libraries "ChapterImgOpts" and
+# "ChapterImgOpts2" have extraction on but not during the scan, so the stills
+# are made by the "Extract Chapter Images" task under the ChapterImageResolution
+# a scenario saves before the library is created; "ChapterImgDummy" holds a
+# file with no chapters, which DummyChapterDuration cuts into synthetic ones.
+chapterramp "$ROOT/ChapterImgOpts/Chapter Opts (2690)/Chapter Opts (2690).mkv" 20 "0|One" "10000|Two"
+chapterramp "$ROOT/ChapterImgOpts2/Chapter Opts Two (2691)/Chapter Opts Two (2691).mkv" 20 "0|One" "10000|Two"
+chapterramp "$ROOT/ChapterImgDummy/Chapter Dummy (2692)/Chapter Dummy (2692).mkv" 20
+
 # More chapter pictures (own libraries "ChapterImg3", extraction on during the
 # scan, and "ChapterImgToggle", extraction off, both lazy): videos with
 # detailed, noisy pictures (so a re-encode at another quality changes the

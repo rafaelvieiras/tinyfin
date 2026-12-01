@@ -36,6 +36,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/chapterimg"
 	"github.com/rafaelvieiras/tinyfin/internal/collection"
 	"github.com/rafaelvieiras/tinyfin/internal/metadata"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
@@ -105,10 +106,19 @@ type Scanner struct {
 	// -only_first_vframe.
 	noFirstFrame atomic.Bool
 	dataDir      string
-	httpClient   interface {
+	// chapterOptions supplies the server options that drive chapter pictures
+	// (the synthetic chapters of a file without any); nil means the shipped
+	// ones.
+	chapterOptions func() chapterimg.Options
+	httpClient     interface {
 		fetchImage(ctx context.Context, url string) ([]byte, error)
 	}
 }
+
+// SetChapterOptions supplies the server options that drive chapter pictures
+// (DummyChapterDuration, chapterimg.Options). The server sets it once it is
+// built, because the options are read from its own configuration document.
+func (s *Scanner) SetChapterOptions(f func() chapterimg.Options) { s.chapterOptions = f }
 
 // New builds a Scanner. provider may be metadata.NoopProvider{} — Scan
 // never treats a provider miss as an error (metadata.ErrNotFound), only

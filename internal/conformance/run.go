@@ -469,6 +469,20 @@ func (c *Client) runOneBody(ctx context.Context, s Scenario, skipDivergent bool)
 			return res
 		}
 	}
+	rs := &runState{scratch: map[string]string{}, sockets: map[string]*wsConn{}}
+	c.setActive(rs)
+	defer c.setActive(nil)
+	// A scenario whose fixtures are shaped by the server's own settings (a
+	// chapterless file probed under DummyChapterDuration, say) saves them
+	// before the libraries that hold them are created: the fixture libraries
+	// are made, and scanned, right here.
+	if s.SetupConfig != nil {
+		if err := c.applyConfig(ctx, s.SetupConfig, rs); err != nil {
+			res.Status, res.Message = StatusBlocked, "setup configuration: "+err.Error()
+			c.finish(ctx, rs)
+			return res
+		}
+	}
 	done := map[*lazyLibrary]bool{}
 	for _, need := range s.Requires {
 		if ll := c.lazyFor(need); ll != nil && !done[ll] {
@@ -476,6 +490,7 @@ func (c *Client) runOneBody(ctx context.Context, s Scenario, skipDivergent bool)
 			undo, err := c.materialize(ctx, ll)
 			if err != nil {
 				res.Status, res.Message = StatusBlocked, "fixture not available: "+need+": "+err.Error()
+				c.finish(ctx, rs)
 				return res
 			}
 			defer undo()
@@ -484,12 +499,10 @@ func (c *Client) runOneBody(ctx context.Context, s Scenario, skipDivergent bool)
 	for _, need := range s.Requires {
 		if !c.Available[need] {
 			res.Status, res.Message = StatusBlocked, "fixture not available: "+need
+			c.finish(ctx, rs)
 			return res
 		}
 	}
-	rs := &runState{scratch: map[string]string{}, sockets: map[string]*wsConn{}}
-	c.setActive(rs)
-	defer c.setActive(nil)
 	status, msg := StatusPass, ""
 	for i, st := range s.Steps {
 		if c.Trace {
