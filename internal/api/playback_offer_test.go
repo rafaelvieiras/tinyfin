@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -124,5 +126,41 @@ func TestFormatSourceName(t *testing.T) {
 	}
 	if got := formatSourceName("mov,mp4,m4a,3gp,3g2,mj2", webm); got != "mov,mp4,m4a,3gp,3g2,mj2" {
 		t.Errorf("no listed name: %q", got)
+	}
+}
+
+// TestBooleanParam: the members the reference takes only as the words true and
+// false — any letter case, and nothing else: "1" and "0", which strconv.ParseBool
+// would take, are refused (playback.hls.R19).
+func TestBooleanParam(t *testing.T) {
+	tests := []struct {
+		in     string
+		want   bool
+		wantOK bool
+	}{
+		{"true", true, true}, {"True", true, true}, {"TrUe", true, true},
+		{"false", false, true}, {"False", false, true}, {"fAlSe", false, true},
+		{" true ", true, true},
+		{"0", false, false}, {"1", false, false}, {"yes", false, false}, {"no", false, false},
+		{"t", false, false}, {"", false, false},
+	}
+	for _, tc := range tests {
+		got, ok := booleanParam(tc.in)
+		if ok != tc.wantOK || (ok && got != tc.want) {
+			t.Errorf("booleanParam(%q) = %v, %v; want %v, %v", tc.in, got, ok, tc.want, tc.wantOK)
+		}
+	}
+}
+
+// TestHLSQueryAudioVBRFlag: the request's EnableAudioVbrEncoding=false is what
+// suppresses the quality mode of the sound (playback.hls.R14, R19).
+func TestHLSQueryAudioVBRFlag(t *testing.T) {
+	for _, v := range []string{"true", "false", "FALSE"} {
+		for _, req := range []*http.Request{httptest.NewRequest("GET", "/Videos/abc/main.m3u8?EnableAudioVbrEncoding="+v, nil)} {
+			got, ok := booleanParam(hlsQuery(req).Get("enableaudiovbrencoding"))
+			if want := strings.EqualFold(v, "true"); !ok || got != want {
+				t.Errorf("%s: read %v, %v; want %v", v, got, ok, want)
+			}
+		}
 	}
 }

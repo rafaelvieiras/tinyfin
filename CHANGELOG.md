@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+- The quality mode of a re-encoded sound is now the client's to refuse (issue #76). It needs the server's
+  `EnableAudioVbr` **and** the request's `EnableAudioVbrEncoding`, which the client profile reaches the HLS
+  request as; a request that says `false` is encoded to its bit rate instead (`-ab`, the flag the reference
+  writes for every encoder without a quality mode, where this server wrote `-b:a` — the same output under
+  another spelling). The quality level follows the rate asked for, per channel (`-vbr:a` 1 below 32 kb/s a
+  channel, 2 below 48, 3 below 64, 4 below 96, else 5, and 5 for a request with no rate), where this server
+  always asked libfdk_aac for 5. Measured on the reference for both halves, and `EnableAudioVbrEncoding` is a
+  validated boolean of the HLS routes (`true`/`false` in any letter case; `0`, `1` or a word is a `400` naming
+  it). The members of a transcoding profile that this server does not act on are now measured and written
+  down rather than assumed: `MinSegments` does not gate the media playlist (the reference answers the whole
+  plan at once with it at 1, 5 or 10), `BreakOnNonKeyFrames` is not even written into the `TranscodingUrl` and
+  cuts a copied picture the same way on or off, and `TranscodeSeekInfo`, `CopyTimestamps`,
+  `EstimateContentLength` and the two `allow...StreamCopy` flags change nothing in what is served either.
+  [Spec and rules](docs/contract/specs/playback.md#hls).
 - Chapter stills follow the server's own options (issue #81) instead of compile-time constants.
   `ChapterImageResolution` picks the size — `MatchSource` (the default) keeps the video's size with
   non-square pixels squared, and the enumerated names are the fixed 16:9 sizes the reference writes, from

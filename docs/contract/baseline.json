@@ -1,6 +1,6 @@
 {
  "counts": {
-  "pass": 962
+  "pass": 965
  },
  "scenarios": {
   "admin.auth.providers": "pass",
@@ -417,11 +417,13 @@
   "playback.hls.master": "pass",
   "playback.hls.master-shape": "pass",
   "playback.hls.master-variant": "pass",
+  "playback.hls.min-segments": "pass",
   "playback.hls.query-first": "pass",
   "playback.hls.rate-ten-bit": "pass",
   "playback.hls.segment": "pass",
   "playback.hls.segment-seek": "pass",
   "playback.hls.timestamps": "pass",
+  "playback.hls.vbr-flag": "pass",
   "playback.item.stream-flags": "pass",
   "playback.offer.audio-estimates": "pass",
   "playback.offer.codec-conditions": "pass",
@@ -445,6 +447,7 @@
   "playback.offer.ts-timestamp": "pass",
   "playback.offer.url-flags": "pass",
   "playback.offer.url-params": "pass",
+  "playback.offer.vbr-flag-echo": "pass",
   "playback.offer.video-range": "pass",
   "playback.stream.anonymous": "pass",
   "playback.subtitle.always-burn": "pass",

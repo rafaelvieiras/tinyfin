@@ -129,6 +129,10 @@ type Request struct {
 	AudioChannels int
 	AudioBoost    bool
 	AudioEncoder  string
+	// NoAudioVBR is the client's refusal of a quality mode (the request's
+	// EnableAudioVbrEncoding=false): the sound is then encoded to the bit rate
+	// even when the server asks for variable bit rate (Encoding.AudioVBR).
+	NoAudioVBR bool
 	// AudioDropTicks, with a copied sound, is how far past the seek offset the
 	// sound starts: the picture of a seek close to the end of the file begins
 	// earlier than the position asked for, the sound does not.

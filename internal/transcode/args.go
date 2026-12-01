@@ -186,11 +186,13 @@ func encodeArgs(req Request) []string {
 		// A quality mode is a property of the encoder, not of the codec: the
 		// reference asks libfdk_aac for a VBR level and libmp3lame for average
 		// bit rate at the same target rate, and leaves the encoders without one
-		// on the bit rate.
-		if req.Encoding.AudioVBR {
+		// on the bit rate. A client that refuses the quality mode
+		// (EnableAudioVbrEncoding=false) gets the bit rate whatever the server
+		// asks for.
+		if req.Encoding.AudioVBR && !req.NoAudioVBR {
 			switch enc {
 			case "libfdk_aac":
-				args = append(args, "-vbr:a", strconv.Itoa(aacVBRLevel))
+				args = append(args, "-vbr:a", strconv.Itoa(aacVBRLevel(req.AudioBitrate, ch)))
 			case "libmp3lame":
 				args = append(args, "-abr:a", "1")
 				if req.AudioBitrate > 0 {
@@ -198,11 +200,11 @@ func encodeArgs(req Request) []string {
 				}
 			default:
 				if req.AudioBitrate > 0 {
-					args = append(args, "-b:a", strconv.Itoa(req.AudioBitrate))
+					args = append(args, "-ab", strconv.Itoa(req.AudioBitrate))
 				}
 			}
 		} else if req.AudioBitrate > 0 {
-			args = append(args, "-b:a", strconv.Itoa(req.AudioBitrate))
+			args = append(args, "-ab", strconv.Itoa(req.AudioBitrate))
 		}
 		var filters []string
 		if matrix != "" {
@@ -230,10 +232,32 @@ const (
 	// defaultDownMixBoost is DownMixAudioBoost's default: the gain that puts
 	// the level a fold-down loses back.
 	defaultDownMixBoost = 2
-	// aacVBRLevel is the quality libfdk_aac is asked for when EnableAudioVbr
-	// is on (the reference's -vbr:a 5).
-	aacVBRLevel = 5
 )
+
+// aacVBRLevel is the quality libfdk_aac is asked for when the server has
+// EnableAudioVbr on and the request does not refuse it: the level follows the
+// bit rate asked for, per channel (measured on the reference: 192000 for six
+// channels is -vbr:a 2, 256000 -vbr:a 2, 288000 -vbr:a 3, 384000 -vbr:a 4,
+// 576000 -vbr:a 5, and a two-channel 64000 is -vbr:a 2). No bit rate is the
+// top level: the reference writes -vbr:a 5 there.
+func aacVBRLevel(bitrate, channels int) int {
+	if bitrate <= 0 || channels <= 0 {
+		return 5
+	}
+	perChannel := bitrate / channels
+	switch {
+	case perChannel < 32000:
+		return 1
+	case perChannel < 48000:
+		return 2
+	case perChannel < 64000:
+		return 3
+	case perChannel < 96000:
+		return 4
+	default:
+		return 5
+	}
+}
 
 // crf is the constant quality of an encode: the configured value, or the
 // shipped default when the settings say nothing (0).
