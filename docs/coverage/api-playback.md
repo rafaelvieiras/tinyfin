@@ -67,7 +67,7 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 
 | Status | Route | Auth | Web | Tests | What Tinyfin does / notes |
 |---|---|---|---|---|---|
-| ✅ supported | `GET /Videos/{itemId}/Trickplay/{width}/tiles.m3u8` | DefaultAuthorization |  | 4/4 |  |
+| ✅ supported | `GET /Videos/{itemId}/Trickplay/{width}/tiles.m3u8` | DefaultAuthorization |  | 6/6 |  |
 | ✅ supported | `GET /Videos/{itemId}/Trickplay/{width}/{index}.jpg` | DefaultAuthorization |  | 2/2 |  |
 
 ## Video

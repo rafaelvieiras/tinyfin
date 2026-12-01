@@ -748,5 +748,329 @@
    }
   ],
   "cleanup": []
+ },
+ {
+  "id": "trickplay.options.geometry",
+  "endpoint": "GET /Items/{itemId}",
+  "spec": "trickplay.md",
+  "scope": "modern",
+  "tags": [
+   "trickplay"
+  ],
+  "covers": [
+   "trickplay.options.R1",
+   "trickplay.options.R2",
+   "trickplay.options.R3"
+  ],
+  "requires": [
+   "library:trickplayopts",
+   "item:tpoptions"
+  ],
+  "steps": [
+   {
+    "name": "save the options the Trickplay page edits",
+    "config": {
+     "set": {
+      "TrickplayOptions": {
+       "WidthResolutions": [
+        320,
+        640
+       ],
+       "Interval": 5000,
+       "TileWidth": 5,
+       "TileHeight": 4,
+       "Qscale": 4,
+       "JpegQuality": 90,
+       "ProcessThreads": 1,
+       "ScanBehavior": "NonBlocking",
+       "ProcessPriority": "BelowNormal",
+       "EnableKeyFrameOnlyExtraction": false,
+       "EnableHwAcceleration": false,
+       "EnableHwEncoding": false
+      }
+     }
+    }
+   },
+   {
+    "name": "the trickplay task the server offers",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/ScheduledTasks"
+    },
+    "capture": {
+     "tptask": "$[?Name=Generate Trickplay Images].Id"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "name": "run it",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/ScheduledTasks/Running/{{capture.tptask}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "one set per width, with the saved interval and grid",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.tpoptions.id}}"
+    },
+    "retryMs": 90000,
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.320.Width",
+       "op": "eq",
+       "value": 320
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.320.Height",
+       "op": "eq",
+       "value": 180
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.320.TileWidth",
+       "op": "eq",
+       "value": 5
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.320.TileHeight",
+       "op": "eq",
+       "value": 4
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.320.Interval",
+       "op": "eq",
+       "value": 5000
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.320.ThumbnailCount",
+       "op": "eq",
+       "value": 4
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.640.Width",
+       "op": "eq",
+       "value": 640
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.640.Height",
+       "op": "eq",
+       "value": 360
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.640.TileWidth",
+       "op": "eq",
+       "value": 5
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptions.id}}.640.Interval",
+       "op": "eq",
+       "value": 5000
+      }
+     ]
+    }
+   },
+   {
+    "name": "the playlist of the wider set carries the grid and the interval",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Videos/{{item.tpoptions.id}}/Trickplay/640/tiles.m3u8?MediaSourceId={{item.tpoptions.id}}"
+    },
+    "retryMs": 30000,
+    "expect": {
+     "status": 200,
+     "text": [
+      {
+       "op": "contains",
+       "value": "#EXT-X-TILES:RESOLUTION=640x360,LAYOUT=5x4,DURATION=5"
+      },
+      {
+       "op": "contains",
+       "value": "#EXTINF:20,"
+      }
+     ]
+    }
+   }
+  ],
+  "cleanup": []
+ },
+ {
+  "id": "trickplay.options.width-removal",
+  "endpoint": "GET /Videos/{itemId}/Trickplay/{width}/tiles.m3u8",
+  "spec": "trickplay.md",
+  "scope": "modern",
+  "tags": [
+   "trickplay"
+  ],
+  "covers": [
+   "trickplay.options.R6"
+  ],
+  "requires": [
+   "library:trickplayopts",
+   "item:tpoptionstwo"
+  ],
+  "steps": [
+   {
+    "name": "ask for two widths",
+    "config": {
+     "set": {
+      "TrickplayOptions": {
+       "WidthResolutions": [
+        160,
+        320
+       ],
+       "Interval": 10000,
+       "TileWidth": 10,
+       "TileHeight": 10,
+       "Qscale": 4,
+       "JpegQuality": 90,
+       "ProcessThreads": 1,
+       "ScanBehavior": "NonBlocking",
+       "ProcessPriority": "BelowNormal",
+       "EnableKeyFrameOnlyExtraction": false,
+       "EnableHwAcceleration": false,
+       "EnableHwEncoding": false
+      }
+     }
+    }
+   },
+   {
+    "name": "the trickplay task the server offers",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/ScheduledTasks"
+    },
+    "capture": {
+     "tptask": "$[?Name=Generate Trickplay Images].Id"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "name": "run it",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/ScheduledTasks/Running/{{capture.tptask}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "both widths are there",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.tpoptionstwo.id}}"
+    },
+    "retryMs": 90000,
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Trickplay.{{item.tpoptionstwo.id}}.160.Width",
+       "op": "eq",
+       "value": 160
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptionstwo.id}}.320.Width",
+       "op": "eq",
+       "value": 320
+      }
+     ]
+    }
+   },
+   {
+    "name": "drop the narrow width",
+    "config": {
+     "set": {
+      "TrickplayOptions": {
+       "WidthResolutions": [
+        320
+       ],
+       "Interval": 10000,
+       "TileWidth": 10,
+       "TileHeight": 10,
+       "Qscale": 4,
+       "JpegQuality": 90,
+       "ProcessThreads": 1,
+       "ScanBehavior": "NonBlocking",
+       "ProcessPriority": "BelowNormal",
+       "EnableKeyFrameOnlyExtraction": false,
+       "EnableHwAcceleration": false,
+       "EnableHwEncoding": false
+      }
+     }
+    }
+   },
+   {
+    "name": "run the task again",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/ScheduledTasks/Running/{{capture.tptask}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "the dropped width is neither deleted nor forgotten",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.tpoptionstwo.id}}"
+    },
+    "retryMs": 30000,
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Trickplay.{{item.tpoptionstwo.id}}.160.Width",
+       "op": "eq",
+       "value": 160
+      },
+      {
+       "path": "$.Trickplay.{{item.tpoptionstwo.id}}.320.Width",
+       "op": "eq",
+       "value": 320
+      }
+     ]
+    }
+   },
+   {
+    "name": "its playlist still answers",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Videos/{{item.tpoptionstwo.id}}/Trickplay/160/tiles.m3u8?MediaSourceId={{item.tpoptionstwo.id}}"
+    },
+    "retryMs": 30000,
+    "expect": {
+     "status": 200,
+     "text": [
+      {
+       "op": "contains",
+       "value": "#EXT-X-TILES:RESOLUTION=160x90,LAYOUT=10x10,DURATION=10"
+      }
+     ]
+    }
+   }
+  ],
+  "cleanup": []
  }
 ]

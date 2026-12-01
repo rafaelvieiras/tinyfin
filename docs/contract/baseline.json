@@ -1,6 +1,6 @@
 {
  "counts": {
-  "pass": 956
+  "pass": 958
  },
  "scenarios": {
   "admin.auth.providers": "pass",
@@ -726,6 +726,8 @@
   "trickplay.item.narrow": "pass",
   "trickplay.item.off": "pass",
   "trickplay.item.short": "pass",
+  "trickplay.options.geometry": "pass",
+  "trickplay.options.width-removal": "pass",
   "trickplay.playlist.big": "pass",
   "trickplay.playlist.errors": "pass",
   "trickplay.playlist.short": "pass",

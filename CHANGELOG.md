@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+- Trickplay extraction follows the server's `TrickplayOptions` document (issue #80) instead of a
+  compile-time constant: one sprite set per width of `WidthResolutions` (ascending, never upscaled, so a
+  narrow source collapses to its own width), `Interval` as the spacing of the thumbnails, `TileWidth`/
+  `TileHeight` as the grid, `Qscale` as the quality of the extracted thumbnails and `JpegQuality` as the
+  quality of the composed sheet, `ProcessThreads` as each step's thread count, `ProcessPriority` as the
+  extraction process's priority, `EnableKeyFrameOnlyExtraction` to sample only key frames, and
+  `ScanBehavior` `Blocking` to keep a library scan open until the sheets of the items it scanned are
+  written. Every mapping was measured against the reference's own extraction command line and its served
+  sheets; a member the document never named keeps the shipped value, so a deployment that never opens
+  the Trickplay page extracts exactly what it did before. `EnableHwAcceleration` and
+  `EnableHwEncoding` are stored and read, and software extraction stays the default: on a host with a
+  working GPU the reference's own trickplay command line carried no hardware flag either.
+  [Spec and rules](docs/contract/specs/trickplay.md#options)
 - The transcoder reads the encoding settings the Transcoding page exposes (issue #75): `H264Crf` and
   `H265Crf` choose the constant quality (`-crf`), `EncoderPreset` the preset (`auto` keeping the cheap
   `veryfast` this server always wrote), `EncodingThreadCount` the thread count, `MaxMuxingQueueSize`

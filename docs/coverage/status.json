@@ -2362,6 +2362,8 @@
     "trickplay.item.narrow",
     "trickplay.item.off",
     "trickplay.item.short",
+    "trickplay.options.geometry",
+    "trickplay.options.width-removal",
     "wire.date.user-data-precision",
     "wire.id.dashed-input-accepted",
     "wire.id.item-objects",
@@ -4094,7 +4096,9 @@
     "admin.tasks.auth",
     "admin.tasks.catalog",
     "admin.tasks.default-triggers",
-    "admin.tasks.list"
+    "admin.tasks.list",
+    "trickplay.options.geometry",
+    "trickplay.options.width-removal"
    ],
    "notes": "Lists the reference's twenty tasks with its own Ids, Keys, names, categories and IsHidden flags, so the dashboard groups them exactly as the reference does. Five of them do real work (RefreshLibrary, RefreshChapterImages, RefreshTrickplayImages, CleanActivityLog, CleanLogFiles and the cache/transcode sweeps); the rest belong to subsystems that do not exist here and complete at once without touching anything. See specs/admin.md and the tasks feature file."
   },
@@ -4127,7 +4131,9 @@
     "admin.tasks.run",
     "admin.tasks.run-maintenance",
     "chapters.images.off",
-    "chapters.images.task"
+    "chapters.images.task",
+    "trickplay.options.geometry",
+    "trickplay.options.width-removal"
    ],
    "notes": "Served by the same pattern as the trigger route: the two literal patterns would overlap on /ScheduledTasks/Running/Triggers and net/http panics on that ambiguity. Queues the task and answers 204 at once."
   },
@@ -5476,6 +5482,8 @@
    "web": false,
    "scenarios": [
     "trickplay.item.off",
+    "trickplay.options.geometry",
+    "trickplay.options.width-removal",
     "trickplay.playlist.big",
     "trickplay.playlist.errors",
     "trickplay.playlist.short"
