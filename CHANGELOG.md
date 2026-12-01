@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+- Embedded subtitle conversion honours `SubtitleExtractionTimeoutMinutes` from the Transcoding page (30 minutes
+  as shipped, the shipped value again when the stored one is zero or less) instead of a fixed two minutes
+  (issue #82). `EnableSubtitleExtraction` and `EnableFallbackFont` are measured and documented as changing
+  nothing here: the first gates only the reference's scan-time extraction, which this server does not do — its
+  on-demand route answers whether the member is on or off, exactly as the reference's does — and the second was
+  measured to change nothing about the conversion at all. See `DIV-50` and
+  [spec rule](docs/contract/specs/subtitles.md#delivery).
 - Throttling follows the Transcoding page (issue #78). With `EnableThrottling` on, a job's encoder is
   suspended while it is more than `max(ThrottleDelaySeconds, 60)` seconds ahead of the position the client
   has asked for, and resumed when the client catches up — checked every 5 seconds, the cadence measured on

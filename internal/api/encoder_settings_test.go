@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
 )
@@ -92,5 +94,35 @@ func TestThrottleSettingsFromTheStoredSection(t *testing.T) {
 	}
 	if enabled, delay := srv.throttleSettings(ctx); !enabled || delay != 61 {
 		t.Fatalf("saved = %v/%d, want true/61", enabled, delay)
+	}
+}
+
+func TestSubtitleExtractionTimeoutFromTheStoredSection(t *testing.T) {
+	st, err := sqlite.New(filepath.Join(t.TempDir(), "tinyfin.db"))
+	if err != nil {
+		t.Fatalf("sqlite.New: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	srv := startTestServer(t, st, Config{ServerName: "TestServer"})
+	ctx := context.Background()
+	if got := srv.subtitleExtractionTimeout(ctx); got != 30*time.Minute {
+		t.Fatalf("default = %v, want 30m", got)
+	}
+	for _, tc := range []struct {
+		stored int
+		want   time.Duration
+	}{{5, 5 * time.Minute}, {0, 30 * time.Minute}, {-1, 30 * time.Minute}, {90, 90 * time.Minute}} {
+		cfg := defaultEncodingConfiguration()
+		cfg.SubtitleExtractionTimeoutMinutes = tc.stored
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if err := st.SetSetting(ctx, settingEncodingConfig, string(raw)); err != nil {
+			t.Fatalf("store: %v", err)
+		}
+		if got := srv.subtitleExtractionTimeout(ctx); got != tc.want {
+			t.Fatalf("stored %d = %v, want %v", tc.stored, got, tc.want)
+		}
 	}
 }
