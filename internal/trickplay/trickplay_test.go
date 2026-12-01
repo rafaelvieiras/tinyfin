@@ -84,7 +84,7 @@ func TestGenerateIncrementalAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	g := New(st, ffmpeg, dir, 1)
+	g := New(st, ffmpeg, dir, 1, nil)
 	g.EnqueueLibrary(lib, false)
 	g.Wait()
 	infos, _ := st.QueryTrickplay(ctx, item.ID)

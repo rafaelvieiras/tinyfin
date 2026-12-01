@@ -315,7 +315,8 @@ func NewServer(store storage.Store, cfg Config) *Server {
 	// reports (sessions.go's restore): a restart must not empty GET /Sessions.
 	s.sessions.restore(context.Background())
 	s.imageCache = newImageCache(cfg.ImageCacheDir, cfg.ImageCacheBytes)
-	s.trickplay = trickplay.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir, cfg.TrickplayConcurrency)
+	s.trickplay = trickplay.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir, cfg.TrickplayConcurrency,
+		func() trickplay.Options { return s.trickplayOptions(context.Background()) })
 	s.chapterimg = chapterimg.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir)
 	s.loadRuntimeSettings()
 	s.monitorKick = make(chan struct{}, 1)

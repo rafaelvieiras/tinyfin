@@ -162,11 +162,11 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [session-control](contract/specs/session-control.md) | 14 | 13 | 10 | 10 |
 | [startup](contract/specs/startup.md) | 25 | 23 | 3 | 0 |
 | [subtitles](contract/specs/subtitles.md) | 49 | 49 | 23 | 23 |
-| [trickplay](contract/specs/trickplay.md) | 11 | 11 | 10 | 10 |
+| [trickplay](contract/specs/trickplay.md) | 18 | 15 | 12 | 12 |
 | [user-image](contract/specs/user-image.md) | 9 | 9 | 9 | 9 |
 | [users](contract/specs/users.md) | 191 | 191 | 195 | 195 |
 | [wire](contract/specs/wire.md) | 15 | 14 | 14 | 14 |
-| **total** | 1175 | 1133 | 769 | 766 |
+| **total** | 1182 | 1137 | 771 | 768 |
 
 ## Biggest gaps (planned or not planned, web-client facing)
 

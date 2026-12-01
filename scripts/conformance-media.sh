@@ -1023,6 +1023,12 @@ tpclip "$TP/Tp Big (2502)/Tp Big (2502).mp4" 1500 320x180 1
 tpclip "$TP/Tp Narrow (2503)/Tp Narrow (2503).mp4" 12 160x90 4
 tpclip "$ROOT/TrickplayOff/Tp Off (2504)/Tp Off (2504).mp4" 5 320x240 4
 
+# TrickplayOpts (a lazy library of its own, sheets off during the scan): a
+# 1280x720 20 s clip, wide enough for a width list of two, so the options
+# scenario can show the widths, the interval and the grid the page saved.
+tpclip "$ROOT/TrickplayOpts/Tp Opts (2505)/Tp Opts (2505).mp4" 20 1280x720 30
+tpclip "$ROOT/TrickplayOpts/Tp Opts Two (2506)/Tp Opts Two (2506).mp4" 20 640x360 30
+
 # Music (own library "Music", lazy): small tagged audio files laid out as
 # Artist/Album/NN - Title.ext. Alpha has ID3 tags and a cover.jpg beside the
 # tracks, Beta Vorbis comments in FLAC, Gamma no tags at all (names come from
