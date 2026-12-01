@@ -165,7 +165,7 @@ func (s *Server) extractEmbeddedSubtitle(ctx context.Context, src storage.Item, 
 	if ffmpeg == "" {
 		ffmpeg = "ffmpeg"
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, s.subtitleExtractionTimeout(ctx))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-i", subtitleFile(src, st),
 		"-map", fmt.Sprintf("0:s:%d", ordinal), "-an", "-vn", "-c:s", codec, "-f", format, "-")

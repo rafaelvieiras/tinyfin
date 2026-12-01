@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
@@ -14,6 +15,25 @@ func (s *Server) throttleSettings(ctx context.Context) (enabled bool, delaySecon
 	cfg := defaultEncodingConfiguration()
 	s.loadSection(ctx, settingEncodingConfig, &cfg)
 	return cfg.EnableThrottling, cfg.ThrottleDelaySeconds
+}
+
+// subtitleExtractionTimeout is how long an embedded subtitle track may take to
+// convert before the request gives up (issue #82). The reference's own ffmpeg
+// extraction carries SubtitleExtractionTimeoutMinutes, 30 in its shipped file;
+// a value of zero or less is not a request for an immediate failure, so it
+// falls back to the shipped default. Measured note: the reference runs this
+// extraction during its scan as well as on demand, and
+// EnableSubtitleExtraction only gates the scan-time run — the on-demand route
+// on this server answers whether the member is on or off, as it does there
+// (docs/13-divergences.md, DIV-50).
+func (s *Server) subtitleExtractionTimeout(ctx context.Context) time.Duration {
+	cfg := defaultEncodingConfiguration()
+	s.loadSection(ctx, settingEncodingConfig, &cfg)
+	minutes := cfg.SubtitleExtractionTimeoutMinutes
+	if minutes <= 0 {
+		minutes = defaultEncodingConfiguration().SubtitleExtractionTimeoutMinutes
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
 // encoderSettings is the stored encoding configuration (the Transcoding page,
