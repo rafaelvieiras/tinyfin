@@ -24,6 +24,13 @@ func TestHLSJobKey(t *testing.T) {
 	if a != d {
 		t.Fatalf("the token does not change the job: %q vs %q", a, d)
 	}
+	// the segment container decides the bytes (MPEG-TS or fragmented MP4), so
+	// two requests that differ only in it must not share a job
+	e := hlsJobKey("abc", url.Values{"audiostreamindex": {"1"}, "segmentcontainer": {"ts"}})
+	f := hlsJobKey("abc", url.Values{"audiostreamindex": {"1"}, "segmentcontainer": {"mp4"}})
+	if e == f {
+		t.Fatalf("another segment container must be another job: %q", e)
+	}
 }
 
 func TestHLSQueryFirstValueWins(t *testing.T) {

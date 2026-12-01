@@ -323,12 +323,28 @@ const hlsMuxDelay = hlsTimestampOffset / 2
 // the frame itself opens the new segment whatever the rounding of its time.
 const segmentTimeMargin = 0.005
 
+// IsFMP4 reports whether container names fragmented MP4, the segment format
+// an HLS client that asks for "mp4" gets (playback.hls.R22). The reference
+// compares the name case-insensitively and treats every other name as a plain
+// file extension: "fmp4" or "webm" write MPEG-TS segments under that
+// extension, only "mp4" switches the muxer.
+func IsFMP4(container string) bool { return strings.EqualFold(container, "mp4") }
+
+// InitFileName is the name of the initialization segment an fMP4 HLS job
+// writes next to its media segments. It carries the picture's codec
+// configuration and the track's timescale, so a player needs it before the
+// first media segment; the media playlist names it under the number -1.
+func InitFileName(container string) string { return "seg_init." + container }
+
 // hlsOutputArgs is the HLS muxer part of an HLS job. A job always numbers its
 // segments from req.StartNumber and shifts the timestamps by the seek offset
 // (the muxer delay adds hlsTimestampOffset), so the segment n of a job that
 // starts at the position of segment n looks like the one a transcode from the
 // start of the file writes. A copied picture is cut at req.Cuts (the key frame plan) with
 // the segment muxer; everything else is cut by the HLS muxer on its grid.
+// Fragmented MP4 (a request that names "/"mp4"/" as the container) always goes
+// through the HLS muxer: the segment muxer writes no initialization segment,
+// and a player of fMP4 needs one (playback.hls.R22).
 func hlsOutputArgs(req Request) []string {
 	var args []string
 	segmentSeconds := req.SegmentSeconds
@@ -343,12 +359,13 @@ func hlsOutputArgs(req Request) []string {
 		container = "ts"
 	}
 	seek := float64(req.StartTimeTicks) / ticksPerSecond
+	fmp4 := IsFMP4(container)
 	args = append(args,
 		"-muxdelay", strconv.Itoa(hlsMuxDelay), "-muxpreload", "0",
 		"-output_ts_offset", strconv.FormatFloat(seek, 'f', 3, 64),
 	)
 
-	if req.Cuts != nil && req.VideoCodec == "copy" {
+	if req.Cuts != nil && req.VideoCodec == "copy" && !fmp4 {
 		var times []string
 		for _, c := range req.Cuts {
 			if c > req.StartTimeTicks+ticksPerSecond/1000 {
@@ -384,6 +401,24 @@ func hlsOutputArgs(req Request) []string {
 		// segment, unlike the default "live" type's sliding window) and
 		// appends #EXT-X-ENDLIST once the source is fully consumed.
 		"-hls_playlist_type", "event",
+	)
+	if fmp4 {
+		// The reference's fMP4 output, flag for flag: the moov of every
+		// segment is a discontinuity fragment (the init segment carries the
+		// real one) and the sidx box is left out, so a segment is playable
+		// with the init segment alone.
+		args = append(args,
+			"-hls_segment_type", "fmp4",
+			"-hls_fmp4_init_filename", InitFileName(container),
+			"-hls_flags", "independent_segments",
+			"-start_number", strconv.Itoa(req.StartNumber),
+			"-hls_segment_filename", "seg_%05d."+container,
+			"-hls_segment_options", "movflags=+frag_discont+skip_sidx",
+			"main.m3u8",
+		)
+		return args
+	}
+	args = append(args,
 		"-hls_segment_type", "mpegts",
 		"-hls_flags", "independent_segments",
 		"-start_number", strconv.Itoa(req.StartNumber),

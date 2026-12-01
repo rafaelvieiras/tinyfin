@@ -36,6 +36,75 @@ func TestBuildArgs_Remux(t *testing.T) {
 	}
 }
 
+func TestBuildArgs_RemuxFMP4(t *testing.T) {
+	// A request that names fMP4 (playback.hls.R22) keeps the HLS muxer, which
+	// writes the initialization segment every fragmented MP4 player needs; the
+	// reference's own flags: the segment's moov is a discontinuity fragment and
+	// the sidx box is left out.
+	req := Request{
+		InputPath:  "/media/movie.mkv",
+		VideoCodec: "copy",
+		AudioCodec: "copy",
+		Container:  "mp4",
+	}
+	got := buildArgs(req)
+
+	want := []string{
+		"-i", "/media/movie.mkv",
+		"-map_metadata", "-1", "-map_chapters", "-1",
+		"-map", "0:v:0", "-map", "0:a:0",
+		"-c:v", "copy",
+		"-c:a", "copy",
+		"-muxdelay", "5", "-muxpreload", "0", "-output_ts_offset", "0.000",
+		"-f", "hls",
+		"-hls_time", "6",
+		"-hls_playlist_type", "event",
+		"-hls_segment_type", "fmp4",
+		"-hls_fmp4_init_filename", "seg_init.mp4",
+		"-hls_flags", "independent_segments",
+		"-start_number", "0",
+		"-hls_segment_filename", "seg_%05d.mp4",
+		"-hls_segment_options", "movflags=+frag_discont+skip_sidx",
+		"main.m3u8",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("fMP4 Remux args mismatch:\n got: %#v\nwant: %#v", got, want)
+	}
+}
+
+func TestBuildArgs_FMP4KeepsTheHLSMuxerForACopiedPicture(t *testing.T) {
+	// The key frame plan of a copied Matroska picture is cut by the segment
+	// muxer, which cannot write an initialization segment: in fMP4 the HLS
+	// muxer cuts on its grid instead, so no -f segment appears.
+	req := Request{
+		InputPath:  "/media/show.mkv",
+		VideoCodec: "copy",
+		AudioCodec: "copy",
+		Container:  "mp4",
+		Cuts:       []int64{200_000_000, 400_000_000},
+	}
+	got := strings.Join(buildArgs(req), " ")
+	if strings.Contains(got, "-f segment") || strings.Contains(got, "-segment_times") {
+		t.Fatalf("fMP4 used the segment muxer: %s", got)
+	}
+	if !strings.Contains(got, "-hls_segment_type fmp4") {
+		t.Fatalf("fMP4 lacks the muxer switch: %s", got)
+	}
+}
+
+func TestIsFMP4(t *testing.T) {
+	for _, c := range []string{"mp4", "MP4", "Mp4"} {
+		if !IsFMP4(c) {
+			t.Fatalf("%q is fragmented MP4", c)
+		}
+	}
+	for _, c := range []string{"ts", "fmp4", "webm", "mp4,ts", ""} {
+		if IsFMP4(c) {
+			t.Fatalf("%q is not the fMP4 container name (it is a plain extension)", c)
+		}
+	}
+}
+
 func TestBuildArgs_DirectStream_AudioOnlyEncode(t *testing.T) {
 	// Video copy (client can decode source video), audio re-encoded
 	// because the client can't decode the source audio codec — docs/07's

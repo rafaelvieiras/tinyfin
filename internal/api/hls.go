@@ -85,11 +85,17 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 	} else if dec.Mode == playback.ModeNone || dec.Mode == playback.ModeDirectPlay {
 		// Nothing asks for a conversion: the playlists carry the streams as they are.
 		dec = playback.Decision{Mode: playback.ModeRemux, Container: hlsContainer(profile, q.Get("segmentcontainer")), VideoCodec: "copy", AudioCodec: "copy"}
-	} else if c := q.Get("segmentcontainer"); c != "" {
-		dec.Container = c
 	}
 	if dec.Mode != playback.ModeNone && dec.Mode != playback.ModeDirectPlay {
-		dec.Container = hlsContainer(profile, dec.Container)
+		// The segment container is the request's when it names one: the HLS
+		// routes carry no device profile (the reference reads the member off
+		// the query, and a client that asks for fragmented MP4 must get it
+		// whatever the profile said when the URL it was given was built).
+		if c := q.Get("segmentcontainer"); c != "" {
+			dec.Container = c
+		} else {
+			dec.Container = hlsContainer(profile, dec.Container)
+		}
 	}
 
 	out := hlsRequest{item: item, decision: dec, key: hlsJobKey(item.ID, q)}
@@ -351,7 +357,7 @@ func (s *Server) handleHLSPlaylist(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-	_, _ = io.WriteString(w, buildMediaPlaylist(durations, target, h.decision.Container, r.URL.RawQuery))
+	_, _ = io.WriteString(w, buildMediaPlaylist(durations, target, h.decision.Container, r.URL.RawQuery, transcode.IsFMP4(h.decision.Container)))
 }
 
 // isMatroska reports whether the source is a Matroska/WebM file, the
@@ -442,7 +448,10 @@ const hlsPastEndTicks = 5 * ticksPerSecond
 // at startTicks, numbering its segments from n, and replaces the old one.
 func (s *Server) segmentJob(r *http.Request, h hlsRequest, n int, startTicks int64) (*transcode.Job, error) {
 	var cuts []int64
-	if h.decision.VideoCodec == "copy" {
+	// an fMP4 job is cut by the HLS muxer on the grid: the segment muxer
+	// writes no initialization segment, and its cut list would have to carry
+	// the moov as a separate file (playback.hls.R22)
+	if h.decision.VideoCodec == "copy" && !transcode.IsFMP4(h.decision.Container) {
 		_, cuts = s.segmentPlan(r.Context(), h, h.req.SegmentSeconds)
 	}
 	s.hlsMu.Lock()
@@ -537,7 +546,7 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	item, err := s.store.GetItem(r.Context(), storage.ItemID(id))
-	if err != nil || n < 0 {
+	if err != nil {
 		writeHLSFailure(w, http.StatusNotFound)
 		return
 	}
@@ -545,17 +554,39 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 		startTicks = 0
 	}
 	h := s.resolveHLS(r, item)
+	// segment -1 is the initialization segment of an fMP4 job: it carries the
+	// codec configuration and the timescale every media segment leans on
+	// (playback.hls.R22), so it is the one file a request may name that is not
+	// a media segment. Any other negative number, and -1 itself outside fMP4,
+	// is not a segment of any job.
+	initSeg := n == -1 && transcode.IsFMP4(h.decision.Container)
+	if n < 0 && !initSeg {
+		writeHLSFailure(w, http.StatusNotFound)
+		return
+	}
 	deadline := time.Now().Add(hlsSegmentWaitTimeout)
 	for attempt := 0; ; attempt++ {
-		job, err := s.segmentJob(r, h, n, startTicks)
+		var job *transcode.Job
+		var err error
+		if initSeg {
+			job, err = s.ensureTranscodeJob(r, h)
+		} else {
+			job, err = s.segmentJob(r, h, n, startTicks)
+		}
 		if err != nil {
 			writeHLSFailure(w, http.StatusInternalServerError)
 			return
 		}
-		file, status := waitForSegment(r.Context(), job, n, h.decision.Container, deadline)
+		var file string
+		var status int
+		if initSeg {
+			file, status = waitForInitSegment(r.Context(), job, h.decision.Container, deadline)
+		} else {
+			file, status = waitForSegment(r.Context(), job, n, h.decision.Container, deadline)
+		}
 		if status == 0 {
-			if strings.HasSuffix(name, ".ts") {
-				w.Header().Set("Content-Type", "video/mp2t")
+			if ct := segmentContentType(file); ct != "" {
+				w.Header().Set("Content-Type", ct)
 			}
 			http.ServeFile(w, r, file)
 			return
@@ -596,7 +627,42 @@ func waitForSegment(ctx context.Context, job *transcode.Job, n int, ext string, 
 	}
 }
 
-// planVideoCodec is the codec a TranscodingUrl's VideoCodec list resolves to:
+// segmentContentType is the type of a segment file, read from the extension
+// the playlist named: an fMP4 segment and its initialization segment are
+// video/mp4, an MPEG-TS one video/mp2t, whatever case the extension carries
+// (the reference takes the container name as given, so "MP4" is a real
+// request). Everything else is left to the file's own extension.
+func segmentContentType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".ts":
+		return "video/mp2t"
+	case ".mp4":
+		return "video/mp4"
+	}
+	return ""
+}
+
+// waitForInitSegment waits for the initialization segment of an fMP4 job,
+// which ffmpeg writes before the first media segment.
+func waitForInitSegment(ctx context.Context, job *transcode.Job, ext string, deadline time.Time) (string, int) {
+	file := filepath.Join(job.Dir(), transcode.InitFileName(ext))
+	for {
+		if _, err := os.Stat(file); err == nil {
+			return file, 0
+		}
+		if job.Done() {
+			if job.Err() != nil {
+				return "", http.StatusInternalServerError
+			}
+			return "", http.StatusNotFound
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return "", http.StatusServiceUnavailable
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // "copy" when the picture can pass through (its codec is on the list and it
 // fits every limit the request names), else the first codec on the list
 // ("h264" when it is there or the list names none).

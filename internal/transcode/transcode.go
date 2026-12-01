@@ -106,7 +106,7 @@ type Request struct {
 	InputPath    string // source media file, read-only
 	VideoCodec   string // target video codec, or "copy" for Direct Stream/Remux
 	AudioCodec   string // target audio codec, or "copy" for Remux
-	Container    string // target segment container, e.g. "ts"
+	Container    string // target segment container, e.g. "ts"; "mp4" (any case) is fragmented MP4
 	VideoBitrate int    // bits/sec, 0 = unset/unbounded
 	AudioBitrate int    // bits/sec, 0 = unset/unbounded
 	MaxHeight    int    // 0 = no scaling

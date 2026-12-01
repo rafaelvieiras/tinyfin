@@ -668,11 +668,25 @@ func subtitleLanguage(st storage.MediaStreamRef) string {
 }
 
 // buildMediaPlaylist writes the VOD media playlist (playback.hls.R3):
-// durations are the lengths of the segments in seconds.
-func buildMediaPlaylist(durations []float64, target int, ext, rawQuery string) string {
+// durations are the lengths of the segments in seconds. Fragmented MP4
+// ("/"mp4"/" as the container, playback.hls.R22) is version 7 and names the
+// initialization segment, which is segment -1 of the same scheme, before the
+// first entry.
+func buildMediaPlaylist(durations []float64, target int, ext, rawQuery string, fmp4 bool) string {
 	var b strings.Builder
-	b.WriteString("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n")
+	version := 3
+	if fmp4 {
+		version = 7
+	}
+	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:%d\n", version)
 	fmt.Fprintf(&b, "#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n", target)
+	if fmp4 {
+		fmt.Fprintf(&b, "#EXT-X-MAP:URI=\"hls1/main/-1.%s?", ext)
+		if rawQuery != "" {
+			b.WriteString(rawQuery + "&")
+		}
+		b.WriteString("runtimeTicks=0&actualSegmentLengthTicks=0\"\n")
+	}
 	var start int64
 	for i, d := range durations {
 		ticks := int64(math.Round(d * float64(ticksPerSecond)))

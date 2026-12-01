@@ -77,6 +77,14 @@ acceleration flags for the vendor available on that worker (NVENC/VAAPI/QSV/AMF/
 the accelerators `jellyfin-ffmpeg` itself supports) — and manages the subprocess: starting it,
 streaming output as HLS segments, and tearing it down when the client disconnects or finishes.
 
+**The segment container.** The client's `SegmentContainer` names the segment file extension, and the value
+`mp4` (any letter case) selects fragmented MP4: the HLS muxer gets `-hls_segment_type fmp4` and an
+initialization segment (`-hls_fmp4_init_filename`), the segments carry `-hls_segment_options
+movflags=+frag_discont+skip_sidx`, and the media playlist is version 7 with an `#EXT-X-MAP` line naming entry
+`-1` (`playback.hls.R22`). MPEG-TS stays the default and every other value is only an extension change, as it
+is on the reference. An fMP4 job always uses the HLS muxer, including for a copied picture, because the
+segment muxer the TS path uses for a copied Matroska picture writes no initialization segment.
+
 **The encoding settings.** The Transcoding page (`GET|POST /System/Configuration/encoding`)
 decides the encoder part of the command line, member by member, each flag measured on the
 reference (issue #75):
