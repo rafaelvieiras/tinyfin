@@ -55,6 +55,9 @@ func buildArgs(req Request) []string {
 // mapping and codecs as an HLS job, then the muxer.
 func ProgressiveArgs(req Request, format string) []string {
 	args := append([]string{"-v", "error", "-nostdin"}, encodeArgs(req)...)
+	if n := req.Encoding.MaxMuxingQueueSize; n > 0 {
+		args = append(args, "-max_muxing_queue_size", strconv.Itoa(n))
+	}
 	if format == "mp4" {
 		// a non-seekable output: fragments instead of a trailing index
 		args = append(args, "-movflags", "frag_keyframe+empty_moov+default_base_moof")
@@ -96,6 +99,12 @@ func encodeArgs(req Request) []string {
 	// no tags, language names or chapters in the output: the transport stream's
 	// stream table carries no language descriptor
 	args = append(args, "-map_metadata", "-1", "-map_chapters", "-1")
+	if n := req.Encoding.Threads; n > 0 {
+		// the reference writes -threads for the automatic case too (-1 -> 0,
+		// which is ffmpeg's own default); writing none keeps a deployment that
+		// never touched the page on the command line it has always had
+		args = append(args, "-threads", strconv.Itoa(n))
+	}
 	// Burn-in (docs/contract/specs/subtitles.md, "Burned-in subtitles") is a
 	// filter on the video, so it needs a re-encode: a copied video stream
 	// cannot be filtered (the caller promotes the mode, see
@@ -164,17 +173,110 @@ func encodeArgs(req Request) []string {
 		if ch <= 0 {
 			ch = 2
 		}
-		args = append(args, "-ac", strconv.Itoa(ch))
-		if req.AudioBitrate > 0 {
+		// A fold-down to stereo can name the matrix that mixes it
+		// (DownMixStereoAlgorithm): the pan filter then replaces -ac, because
+		// it writes the two channels itself.
+		matrix := ""
+		if req.AudioBoost {
+			matrix = downMixMatrix(req.Encoding.DownMixAlgorithm)
+		}
+		if matrix == "" {
+			args = append(args, "-ac", strconv.Itoa(ch))
+		}
+		// A quality mode is a property of the encoder, not of the codec: the
+		// reference asks libfdk_aac for a VBR level and libmp3lame for average
+		// bit rate at the same target rate, and leaves the encoders without one
+		// on the bit rate.
+		if req.Encoding.AudioVBR {
+			switch enc {
+			case "libfdk_aac":
+				args = append(args, "-vbr:a", strconv.Itoa(aacVBRLevel))
+			case "libmp3lame":
+				args = append(args, "-abr:a", "1")
+				if req.AudioBitrate > 0 {
+					args = append(args, "-b:a", strconv.Itoa(req.AudioBitrate))
+				}
+			default:
+				if req.AudioBitrate > 0 {
+					args = append(args, "-b:a", strconv.Itoa(req.AudioBitrate))
+				}
+			}
+		} else if req.AudioBitrate > 0 {
 			args = append(args, "-b:a", strconv.Itoa(req.AudioBitrate))
+		}
+		var filters []string
+		if matrix != "" {
+			filters = append(filters, matrix)
 		}
 		if req.AudioBoost {
 			// a surround mix folded down to stereo comes out quieter
-			args = append(args, "-af", "volume=2")
+			filters = append(filters, "volume="+strconv.FormatFloat(downMixBoost(req.Encoding.DownMixBoost), 'f', -1, 64))
+		}
+		if len(filters) > 0 {
+			args = append(args, "-af", strings.Join(filters, ","))
 		}
 	}
 
 	return args
+}
+
+const (
+	// defaultH264Crf and defaultH265Crf are the constant qualities of a
+	// re-encode the reference ships with (H264Crf/H265Crf).
+	defaultH264Crf = 23
+	defaultH265Crf = 28
+	// defaultEncoderPreset is what EncoderPreset's "auto" resolves to.
+	defaultEncoderPreset = "veryfast"
+	// defaultDownMixBoost is DownMixAudioBoost's default: the gain that puts
+	// the level a fold-down loses back.
+	defaultDownMixBoost = 2
+	// aacVBRLevel is the quality libfdk_aac is asked for when EnableAudioVbr
+	// is on (the reference's -vbr:a 5).
+	aacVBRLevel = 5
+)
+
+// crf is the constant quality of an encode: the configured value, or the
+// shipped default when the settings say nothing (0).
+func crf(configured, fallback int) int {
+	if configured > 0 {
+		return configured
+	}
+	return fallback
+}
+
+// encoderPreset is EncoderPreset as the encoder takes it: "auto" (and an
+// empty value) keeps the cheap preset this server has always written.
+func encoderPreset(req Request) string {
+	p := strings.TrimSpace(req.Encoding.Preset)
+	if p == "" || strings.EqualFold(p, "auto") {
+		return defaultEncoderPreset
+	}
+	return p
+}
+
+// downMixBoost is the gain applied to a folded-down mix: the configured value,
+// or the shipped default when the settings say nothing (nil).
+func downMixBoost(configured *float64) float64 {
+	if configured == nil {
+		return defaultDownMixBoost
+	}
+	return *configured
+}
+
+// downMixMatrix is the pan filter of a named DownMixStereoAlgorithm, the way
+// the reference writes it for a 5.1 source: the coefficient of every source
+// channel in each of the two output ones. "None" (and the Ac4 algorithm,
+// which has no 5.1 matrix) leave the plain stereo downmix.
+func downMixMatrix(algorithm string) string {
+	switch algorithm {
+	case "Dave750":
+		return "pan=stereo|c0=0.5*c2+0.707*c0+0.707*c4+0.5*c3|c1=0.5*c2+0.707*c1+0.707*c5+0.5*c3"
+	case "NightmodeDialogue":
+		return "pan=stereo|c0=c2+0.30*c0+0.30*c4|c1=c2+0.30*c1+0.30*c5"
+	case "Rfc7845":
+		return "pan=stereo|c0=0.374107*c2+0.529067*c0+0.458186*c4+0.264534*c5+0.374107*c3|c1=0.374107*c2+0.529067*c1+0.458186*c5+0.264534*c4+0.374107*c3"
+	}
+	return ""
 }
 
 // hlsTimestampOffset is the shift (seconds) the segments' timestamps carry
@@ -244,6 +346,9 @@ func hlsOutputArgs(req Request) []string {
 		)
 	}
 
+	if n := req.Encoding.MaxMuxingQueueSize; n > 0 {
+		args = append(args, "-max_muxing_queue_size", strconv.Itoa(n))
+	}
 	args = append(args,
 		"-f", "hls",
 		"-hls_time", strconv.Itoa(segmentSeconds),
@@ -301,11 +406,35 @@ func videoFilter(req Request, burn bool) string {
 		return ""
 	}
 	chain := []string{"setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"}
+	if d := deinterlaceFilter(req); d != "" {
+		chain = append(chain, d)
+	}
 	if sc := scaleFilter(req); sc != "" {
 		chain = append(chain, sc)
 	}
 	chain = append(chain, "format=yuv420p")
 	return strings.Join(chain, ",")
+}
+
+// deinterlaceFilter is the filter that deinterlaces an interlaced source
+// before it is scaled and encoded, written the way the reference writes it:
+// the method (yadif by default, bwdif on request) with all the defaults and
+// the doubled-rate flag as its first argument (yadif=0:-1:0 / yadif=1:-1:0).
+// A progressive source is left alone — the reference only deinterlaces what
+// its media info reports as interlaced.
+func deinterlaceFilter(req Request) string {
+	if !req.Interlaced {
+		return ""
+	}
+	method := req.Encoding.DeinterlaceMethod
+	if method == "" {
+		method = "yadif"
+	}
+	rate := 0
+	if req.Encoding.DeinterlaceDoubleRate {
+		rate = 1
+	}
+	return fmt.Sprintf("%s=%d:-1:0", method, rate)
 }
 
 // scaleFilter is the scale of a re-encoded picture, written the way the
@@ -351,7 +480,7 @@ func videoEncodeArgs(req Request) []string {
 	rate := []string{"-maxrate", strconv.Itoa(maxrate), "-bufsize", strconv.Itoa(bufSize(maxrate))}
 	switch req.VideoCodec {
 	case "h264":
-		args := []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "23"}
+		args := []string{"-c:v", "libx264", "-preset", encoderPreset(req), "-crf", strconv.Itoa(crf(req.Encoding.H264Crf, defaultH264Crf))}
 		args = append(args, rate...)
 		if req.H264Profile != "" {
 			args = append(args, "-profile:v", req.H264Profile)
@@ -361,7 +490,7 @@ func videoEncodeArgs(req Request) []string {
 		}
 		return append(args, "-x264opts", "subme=0:me_range=16:rc_lookahead=10:me=hex:open_gop=0")
 	case "hevc":
-		args := []string{"-c:v", "libx265", "-tag:v", "hvc1", "-preset", "veryfast", "-crf", "28"}
+		args := []string{"-c:v", "libx265", "-tag:v", "hvc1", "-preset", encoderPreset(req), "-crf", strconv.Itoa(crf(req.Encoding.H265Crf, defaultH265Crf))}
 		args = append(args, rate...)
 		if req.H264Profile != "" {
 			args = append(args, "-profile:v", req.H264Profile)

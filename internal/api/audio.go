@@ -304,6 +304,7 @@ func (s *Server) ensureAudioJob(r *http.Request, item storage.Item, t audioTarge
 	}
 	return s.transcode.Start(r.Context(), key, transcode.Request{
 		InputPath: item.Path, VideoCodec: "none", AudioCodec: t.encoder, AudioBitrate: br, Container: seg,
+		Encoding: s.encoderSettings(r.Context()),
 	})
 }
 

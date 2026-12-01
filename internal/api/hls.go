@@ -103,6 +103,7 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 		AudioBitrate: numParam(q, "audiobitrate"),
 
 		SegmentSeconds: hlsSegmentSeconds(q),
+		Encoding:       s.encoderSettings(r.Context()),
 	}
 	if dec.VideoCodec != "copy" && dec.VideoCodec != "none" {
 		out.req.MaxWidth, out.req.MaxHeight = effectiveMaxSize(q)
@@ -114,6 +115,7 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 				out.req.VideoSourceBitrate = int(*v.BitRate)
 			}
 			out.req.VideoSourceCodec = v.Codec
+			out.req.Interlaced = v.IsInterlaced
 			if v.BitDepth != nil {
 				out.req.VideoSourceBitDepth = *v.BitDepth
 			}

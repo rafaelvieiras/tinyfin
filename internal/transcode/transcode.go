@@ -155,6 +155,51 @@ type Request struct {
 	// fills them for a picture subtitle burn-in, which needs the size of the
 	// picture it overlays.
 	SourceWidth, SourceHeight int
+	// Interlaced marks a source whose picture is interlaced (the media
+	// info's IsInterlaced): a re-encode of it is deinterlaced first, with the
+	// method Encoding names.
+	Interlaced bool
+	// Encoding is the server's encoding configuration (the Transcoding page,
+	// GET|POST /System/Configuration/encoding) as far as it decides this
+	// command line. Its zero value writes the flags this server has always
+	// written, so a Request built without it keeps its old output.
+	Encoding EncodingSettings
+}
+
+// EncodingSettings is the part of the server's encoding configuration that
+// decides the ffmpeg command line. Every field measures the reference server
+// (jellyfin/jellyfin 12.2): the comments carry the flag it writes and the
+// default of a fresh install.
+type EncodingSettings struct {
+	// H264Crf and H265Crf are the constant quality of a re-encode (23 and 28;
+	// -crf).
+	H264Crf, H265Crf int
+	// Preset is the encoder preset (-preset): "auto" leaves the encoder on
+	// the cheap preset this server writes, anything else is passed through.
+	Preset string
+	// Threads is the encoder thread count (-threads); 0 lets ffmpeg decide,
+	// which is what the reference's -1 (auto) amounts to.
+	Threads int
+	// MaxMuxingQueueSize is how many packets may queue per output stream
+	// (-max_muxing_queue_size, 2048). ffmpeg's own default is 128, which is
+	// too small for a high-bitrate source; 0 writes no flag.
+	MaxMuxingQueueSize int
+	// AudioVBR encodes the sound at a quality instead of a bit rate (-vbr:a,
+	// only the encoders that have it: libfdk_aac).
+	AudioVBR bool
+	// DownMixBoost is the gain applied when a surround mix is folded down to
+	// stereo (volume=); nil keeps the value this server has always written
+	// (2, the reference's default).
+	DownMixBoost *float64
+	// DownMixAlgorithm is the matrix used for that fold-down
+	// (DownMixStereoAlgorithm): "None" (and an empty value) writes a plain
+	// stereo downmix, the named matrices write a pan filter instead.
+	DownMixAlgorithm string
+	// DeinterlaceMethod ("yadif" or "bwdif") and DeinterlaceDoubleRate (the
+	// frame rate doubled, the filter's first argument) decide the deinterlacing
+	// of a re-encoded interlaced source.
+	DeinterlaceMethod     string
+	DeinterlaceDoubleRate bool
 }
 
 // Subtitle describes the track to burn in.

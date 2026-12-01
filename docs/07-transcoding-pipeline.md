@@ -77,6 +77,35 @@ acceleration flags for the vendor available on that worker (NVENC/VAAPI/QSV/AMF/
 the accelerators `jellyfin-ffmpeg` itself supports) — and manages the subprocess: starting it,
 streaming output as HLS segments, and tearing it down when the client disconnects or finishes.
 
+**The encoding settings.** The Transcoding page (`GET|POST /System/Configuration/encoding`)
+decides the encoder part of the command line, member by member, each flag measured on the
+reference (issue #75):
+
+| Member | Default | Flag |
+|---|---|---|
+| `H264Crf` / `H265Crf` | 23 / 28 | `-crf N` on the H.264 / HEVC encoder |
+| `EncoderPreset` | `auto` | `-preset N`; `auto` keeps `veryfast` |
+| `EncodingThreadCount` | -1 | `-threads N` when positive; -1/0 writes nothing (ffmpeg decides, which is what the reference's `-threads 0` amounts to) |
+| `MaxMuxingQueueSize` | 2048 | `-max_muxing_queue_size N` |
+| `EnableAudioVbr` | false | a quality mode in place of the plain rate, per encoder: `-vbr:a 5` for `libfdk_aac`, `-abr:a 1` with the rate kept for `libmp3lame`, the bit rate alone for encoders without one |
+| `DownMixAudioBoost` | 2 | `volume=N`, applied when a mix is folded down to stereo |
+| `DownMixStereoAlgorithm` | `None` | `Dave750` / `NightmodeDialogue` / `Rfc7845` write their `pan=stereo|…` matrix instead of `-ac 2` |
+| `DeinterlaceMethod` / `DeinterlaceDoubleRate` | `yadif` / false | `yadif=0:-1:0` (or `bwdif=1:-1:0`) in the filter chain of a re-encoded **interlaced** source, before the scale |
+
+The command line of a deployment that never opened the page is the one it always had, with one
+exception worth its own sentence: `-max_muxing_queue_size 2048` is now always written, where this
+server used to leave ffmpeg's own default of 128 packets — the queue size that makes a high-bitrate
+source fail with "Too many packets buffered for output stream".
+
+Still inert, each with the job that will read it: the hardware members
+(`HardwareAccelerationType`, `EnableHardwareEncoding`, `VaapiDevice`, `QsvDevice`, the decoder
+depth switches) are issues #83/#84, the tone-mapping ones #85, `EnableThrottling` /
+`ThrottleDelaySeconds` / `EnableSegmentDeletion` / `SegmentKeepSeconds` #78. `AllowHevcEncoding` and
+`AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec the client names in the
+URL: the reference still encodes a requested `hevc` or `av1` target with both switches off
+(measured), so the gate belongs to the device-profile decision (issue #76). `HlsAudioSeekStrategy`
+was measured to write the same arguments for both of its values.
+
 **Track selection and burn-in.** The selected audio stream is mapped by its index in the file
 (`-map 0:N`; external subtitle files are listed first in a media source, so the file index is the
 source index minus their count). A subtitle delivered by `Encode` needs a re-encoded picture and
