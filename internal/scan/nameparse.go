@@ -46,6 +46,12 @@ var seasonFolder = regexp.MustCompile(`(?i)^\s*(?:(?:season|series|staffel|tempo
 // pureSeason matches a folder name that is only a season ("Season 3", "S04", "12").
 var pureSeason = regexp.MustCompile(`(?i)^\s*(?:(?:season|series|staffel|temporada|saison|stagione|seizoen)[\s._-]*\d{1,5}|s\d{1,4}|\d{1,4})\s*$`)
 
+// rootSeasonFolder matches the folder names that make a tvshows root a series
+// directory: the season spellings of seasonFolder, without the "Series 5" and
+// bare-number spellings, which name series at the root (measured on the
+// reference, items.names.R14).
+var rootSeasonFolder = regexp.MustCompile(`(?i)^\s*(?:(?:season|staffel|temporada|saison|stagione|seizoen)[\s._-]*\d{1,5}(?:[^\p{L}\d].*)?|s\d{1,4}(?:[\s._-].*)?|specials)\s*$`)
+
 // specialsFolder matches the folder name that stands for season 0.
 var specialsFolder = regexp.MustCompile(`(?i)^\s*Specials\s*$`)
 

@@ -1,6 +1,6 @@
 {
   "counts": {
-    "pass": 971
+    "pass": 972
   },
   "scenarios": {
     "admin.auth.providers": "pass",
@@ -260,6 +260,7 @@
     "items.names.nfo-trims-surrounding-whitespace": "pass",
     "items.names.parent-chain": "pass",
     "items.names.series-folder-and-season-folder": "pass",
+    "items.names.series-library-root": "pass",
     "items.names.series-nfo-and-named-season": "pass",
     "items.paging.limit": "pass",
     "items.paging.limit-zero": "pass",
