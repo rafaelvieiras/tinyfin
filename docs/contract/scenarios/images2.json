@@ -42,7 +42,8 @@
         },
         "capture": {
           "tag": "$.ImageTags.Primary"
-        }
+        },
+        "retryMs": 30000
       },
       {
         "name": "the picture is a JPEG of the video's size",
@@ -136,7 +137,8 @@
         },
         "capture": {
           "tag": "$.ImageTags.Primary"
-        }
+        },
+        "retryMs": 30000
       },
       {
         "name": "the picture is a JPEG of the video's size",
