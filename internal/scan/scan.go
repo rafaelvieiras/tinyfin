@@ -1040,6 +1040,15 @@ func (s *Scanner) walkSeries(ctx context.Context, pool *jobPool, lib storage.Lib
 		log.Printf("scan: reading tvshows root %s: %v", root, err)
 		return
 	}
+	// A library may point at the series directory itself, which is the natural
+	// layout for a library holding a single course. The seasons are then direct
+	// children of the root, so the series is the root and is named after it --
+	// the directory holding the seasons, as the reference names it
+	// (items.names.R14).
+	if holdsSeasonFolders(entries) {
+		s.walkSeriesFolder(ctx, pool, lib, filepath.Dir(root), filepath.Base(root), rootRow)
+		return
+	}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -1049,6 +1058,22 @@ func (s *Scanner) walkSeries(ctx context.Context, pool *jobPool, lib storage.Lib
 		}
 		s.walkSeriesFolder(ctx, pool, lib, root, e.Name(), rootRow)
 	}
+}
+
+// holdsSeasonFolders reports whether a directory is a series directory: it
+// holds a season folder directly inside it. An episode file alone does not
+// make one -- the reference catalogs a root that only holds episodes as a plain
+// folder, without a series or a season.
+func holdsSeasonFolders(entries []os.DirEntry) bool {
+	for _, e := range entries {
+		if !e.IsDir() || SkippedFolder(e.Name()) {
+			continue
+		}
+		if _, ok := ParseSeasonFolder(e.Name()); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // walkSeriesFolder catalogs one series folder of a tvshows root: the series,

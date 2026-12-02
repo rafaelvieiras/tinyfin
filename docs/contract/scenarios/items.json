@@ -19075,5 +19075,116 @@
    }
   ],
   "cleanup": []
+ },
+ {
+  "id": "items.names.series-library-root",
+  "endpoint": "GET /Items/{itemId}",
+  "spec": "items.md#names",
+  "scope": "modern",
+  "tags": [
+   "items",
+   "scan"
+  ],
+  "covers": [
+   "items.names.R14"
+  ],
+  "requires": [
+   "library:seriesroot",
+   "item:sr-series",
+   "item:sr-season"
+  ],
+  "steps": [
+   {
+    "name": "the series is named after the directory the library points at",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.sr-series.id}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Name",
+       "op": "eq",
+       "value": "Course Show"
+      },
+      {
+       "path": "$.Type",
+       "op": "eq",
+       "value": "Series"
+      },
+      {
+       "path": "$.Path",
+       "op": "eq",
+       "value": "{{server.mediaroot}}/SeriesRoot/Course Show"
+      }
+     ]
+    },
+    "capture": {
+     "seriesId": "$.Id",
+     "seriesParent": "$.ParentId"
+    }
+   },
+   {
+    "name": "its parent is the row of that directory, and that row has none",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.seriesParent}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Name",
+       "op": "eq",
+       "value": "Course Show"
+      },
+      {
+       "path": "$.Type",
+       "op": "eq",
+       "value": "Folder"
+      },
+      {
+       "path": "$.ParentId",
+       "op": "absent",
+       "value": ""
+      }
+     ]
+    }
+   },
+   {
+    "name": "the season sits under the series, named from its folder",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.sr-season.id}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Name",
+       "op": "eq",
+       "value": "Season 1"
+      },
+      {
+       "path": "$.Type",
+       "op": "eq",
+       "value": "Season"
+      },
+      {
+       "path": "$.ParentId",
+       "op": "eq",
+       "value": "{{capture.seriesId}}"
+      }
+     ]
+    }
+   }
+  ],
+  "divergence": {
+   "reason": "The reference reports the season directory as the Path of a Series whose library root is the series directory (`/course/Curso Series/Season 01` for a season at `/course/Curso Series/Season 01`); Tinyfin reports the series directory (docs/13-divergences.md, DIV-52). Everything else -- the name taken from the directory holding the season, the parent chain and the seasons below -- matches."
+  }
  }
 ]

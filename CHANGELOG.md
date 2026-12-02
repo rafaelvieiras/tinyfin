@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (issue #107, `items.views.R8`). Measured on the reference: hiding a library through `MyMediaExcludes` takes it
   out of the views list and leaves it inside the folder view.
 ### Changed
+- A `tvshows` library that points at the series directory itself — the layout of a library holding a single
+  course — names the `Series` after that directory instead of after the season folder inside it, and the seasons
+  and their episodes sit under it as they do anywhere else (issue #105, `items.names.R14`). The `Path` reported
+  for that series is the series directory, not the season directory the reference reports there (`DIV-52`).
 - Every scanned item points at the row of the directory it was found in: `Folder` items, the movie a one-movie
   folder collapses into, and `Series` rows now carry the `ParentId` the reference gives them, so a client can walk up
   from any item to the library without reading a path (issue #104, `items.names.R13`). The row of the library's own

@@ -379,6 +379,12 @@ vid "$ROOT/SeasonDirs/Dirs Show (2003)/Extras/Extra One.mp4"
 vid "$ROOT/SeasonDirs/Dirs Show (2003)/Behind The Scenes/BTS One.mp4"
 vid "$ROOT/SeasonDirs/Dirs Show (2003)/Season 01/Subs/Skipped.mp4"
 vid "$ROOT/SeasonDirs/Dirs Show (2003)/Loose Root.mp4"
+
+# A series directory that is the library root itself (issue #105): the library
+# "SeriesRoot" points at "Course Show", so the seasons sit directly inside the
+# root and the series is named after it.
+vid "$ROOT/SeriesRoot/Course Show/Season 01/Course Show S01E01 - One.mp4"
+vid "$ROOT/SeriesRoot/Course Show/Season 01/Course Show S01E02 - Two.mp4"
 vid "$ROOT/NfoMulti/Multi Show (2004)/Season 01/Multi S01E01E02.mp4"
 nfo "$ROOT/NfoMulti/Multi Show (2004)/Season 01/Multi S01E01E02.nfo" '<episodedetails><title>Alpha</title><plot>PlotA</plot><season>1</season><episode>1</episode></episodedetails>
 <episodedetails><title>Beta</title><plot>PlotB</plot><season>1</season><episode>3</episode></episodedetails>'
