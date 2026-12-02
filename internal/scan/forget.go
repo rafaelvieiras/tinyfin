@@ -213,7 +213,8 @@ func (s *Scanner) RescanFolder(ctx context.Context, itemID storage.ItemID) (bool
 	if exists {
 		switch {
 		case seriesID != nil:
-			s.walkSeriesFolder(ctx, pool, lib, parentDir, filepath.Base(dir))
+			rootRow := rootRowID(lib.ID, parentDir)
+			s.walkSeriesFolder(ctx, pool, lib, parentDir, filepath.Base(dir), &rootRow)
 		case lib.CollectionType == storage.CollectionTypeHomeVideos:
 			noteSeen(ctx, item.ID)
 			s.walkHomeVideos(ctx, pool, lib, dir, &item.ID)
@@ -270,15 +271,16 @@ func (s *Scanner) RescanPath(ctx context.Context, lib storage.Library, root, top
 	}
 	ctx = withOnly(withLibOptions(withPassState(withDirCache(ctx)), lib), root, top)
 	pool := newJobPool(s.concurrency)
+	rootRow := rootRowID(lib.ID, root)
 	switch lib.CollectionType {
 	case storage.CollectionTypeMovies:
-		s.walkMovies(ctx, pool, lib, root)
+		s.walkMovies(ctx, pool, lib, root, &rootRow)
 	case storage.CollectionTypeTVShows:
-		s.walkSeries(ctx, pool, lib, root)
+		s.walkSeries(ctx, pool, lib, root, &rootRow)
 	case storage.CollectionTypeHomeVideos:
-		s.walkHomeVideos(ctx, pool, lib, root, nil)
+		s.walkHomeVideos(ctx, pool, lib, root, &rootRow)
 	case storage.CollectionTypeMusicVideos:
-		s.walkMusicVideos(ctx, pool, lib, root, nil)
+		s.walkMusicVideos(ctx, pool, lib, root, &rootRow)
 	}
 	pool.wait()
 	if pool.failed > 0 || ctx.Err() != nil {

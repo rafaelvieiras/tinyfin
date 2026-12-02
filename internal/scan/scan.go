@@ -330,20 +330,20 @@ func (s *Scanner) ScanLibraryWithProgress(ctx context.Context, lib storage.Libra
 		}
 		switch lib.CollectionType {
 		case storage.CollectionTypeMovies:
-			s.recordRootFolder(ctx, lib, root)
-			s.walkMovies(ctx, pool, lib, root)
+			rootRow := s.recordRootFolder(ctx, lib, root)
+			s.walkMovies(ctx, pool, lib, root, &rootRow)
 		case storage.CollectionTypeTVShows:
-			s.recordRootFolder(ctx, lib, root)
-			s.walkSeries(ctx, pool, lib, root)
+			rootRow := s.recordRootFolder(ctx, lib, root)
+			s.walkSeries(ctx, pool, lib, root, &rootRow)
 		case storage.CollectionTypeHomeVideos:
-			s.recordRootFolder(ctx, lib, root)
-			s.walkHomeVideos(ctx, pool, lib, root, nil)
+			rootRow := s.recordRootFolder(ctx, lib, root)
+			s.walkHomeVideos(ctx, pool, lib, root, &rootRow)
 		case storage.CollectionTypeMusicVideos:
-			s.recordRootFolder(ctx, lib, root)
-			s.walkMusicVideos(ctx, pool, lib, root, nil)
+			rootRow := s.recordRootFolder(ctx, lib, root)
+			s.walkMusicVideos(ctx, pool, lib, root, &rootRow)
 		case storage.CollectionTypeMusic:
-			s.recordRootFolder(ctx, lib, root)
-			s.walkMusic(ctx, pool, lib, root, nil, 0)
+			rootRow := s.recordRootFolder(ctx, lib, root)
+			s.walkMusic(ctx, pool, lib, root, &rootRow, 0)
 		case storage.CollectionTypePlaylists:
 			// Playlists are made through the API; nothing to walk.
 		case storage.CollectionTypeBoxSets:
@@ -407,13 +407,17 @@ func skipCollections(ctx context.Context) bool {
 }
 
 // recordRootFolder catalogs a library path as a plain Folder item named
-// after its directory. It has no parent: a library's direct children are
-// the parentless items that are not Folders, while a recursive listing of
-// the library includes the folder (items.list.R7).
-func (s *Scanner) recordRootFolder(ctx context.Context, lib storage.Library, root string) {
+// after its directory, and returns its ID. Everything the library holds under
+// that directory is parented to this row, which is how the reference links a
+// directory to its contents: the row for the library's own directory has no
+// parent here (the reference parents it to the directory above the library,
+// which this server does not catalog — items.names.R13), while every folder,
+// movie and series below it points at the row of the directory it was found
+// in.
+func (s *Scanner) recordRootFolder(ctx context.Context, lib storage.Library, root string) storage.ItemID {
 	name := filepath.Base(filepath.Clean(root))
 	item := storage.Item{
-		ID:          storage.ItemID(deterministicID("item-folder-" + string(lib.ID) + "-" + root)),
+		ID:          rootRowID(lib.ID, root),
 		Type:        storage.ItemTypeFolder,
 		LibraryID:   lib.ID,
 		Name:        name,
@@ -423,9 +427,17 @@ func (s *Scanner) recordRootFolder(ctx context.Context, lib storage.Library, roo
 	}
 	if err := s.upsertItem(ctx, item); err != nil {
 		log.Printf("scan: recording root folder %s: %v", root, err)
-		return
+		return item.ID
 	}
 	s.seedFolderArtwork(ctx, item.ID, root)
+	return item.ID
+}
+
+// rootRowID is the ID recordRootFolder gives a library path. It is a pure
+// hash of the library and the path, so a rescan can name the row without
+// looking it up.
+func rootRowID(libID storage.LibraryID, root string) storage.ItemID {
+	return storage.ItemID(deterministicID("item-folder-" + string(libID) + "-" + root))
 }
 
 // walkHomeVideos handles a CollectionTypeHomeVideos path: every folder under
@@ -800,12 +812,12 @@ func movieDirContent(ctx context.Context, dir string, versionsOfFolder bool) (gr
 // movie (a file, its parts or its versions) is that movie, named after the
 // folder; every other folder is a Folder item holding what is in it, and its
 // video files are movies named after the file (items.names.R9).
-func (s *Scanner) walkMovies(ctx context.Context, pool *jobPool, lib storage.Library, root string) {
+func (s *Scanner) walkMovies(ctx context.Context, pool *jobPool, lib storage.Library, root string, rootRow *storage.ItemID) {
 	if _, err := readScanDir(ctx, root); err != nil {
 		log.Printf("scan: reading movies root %s: %v", root, err)
 		return
 	}
-	s.walkMovieDir(ctx, pool, lib, root, nil, true)
+	s.walkMovieDir(ctx, pool, lib, root, rootRow, true)
 }
 
 func (s *Scanner) walkMovieDir(ctx context.Context, pool *jobPool, lib storage.Library, dir string, parent *storage.ItemID, isRoot bool) {
@@ -1022,7 +1034,7 @@ func (s *Scanner) processMovie(ctx context.Context, pool *jobPool, lib storage.L
 // Inside it, a folder named like a season is that season, any other folder
 // is a season named after it, and the episode files of the series folder
 // fall into the season of their number (nameparse.go, episodeparse.go).
-func (s *Scanner) walkSeries(ctx context.Context, pool *jobPool, lib storage.Library, root string) {
+func (s *Scanner) walkSeries(ctx context.Context, pool *jobPool, lib storage.Library, root string, rootRow *storage.ItemID) {
 	entries, err := readScanDir(ctx, root)
 	if err != nil {
 		log.Printf("scan: reading tvshows root %s: %v", root, err)
@@ -1035,19 +1047,19 @@ func (s *Scanner) walkSeries(ctx context.Context, pool *jobPool, lib storage.Lib
 		if SkippedFolder(e.Name()) {
 			continue
 		}
-		s.walkSeriesFolder(ctx, pool, lib, root, e.Name())
+		s.walkSeriesFolder(ctx, pool, lib, root, e.Name(), rootRow)
 	}
 }
 
 // walkSeriesFolder catalogs one series folder of a tvshows root: the series,
 // its seasons, its episodes and its extras.
-func (s *Scanner) walkSeriesFolder(ctx context.Context, pool *jobPool, lib storage.Library, root, seriesFolder string) {
+func (s *Scanner) walkSeriesFolder(ctx context.Context, pool *jobPool, lib storage.Library, root, seriesFolder string, rootRow *storage.ItemID) {
 	seriesPath := filepath.Join(root, seriesFolder)
 	seriesTitle, seriesYear := ParseSeriesTitleYear(seriesFolder)
 	seriesID := storage.ItemID(deterministicID("item-series-" + string(lib.ID) + "-" + seriesPath))
 
 	seriesItem := storage.Item{
-		ID: seriesID, Type: storage.ItemTypeSeries, LibraryID: lib.ID,
+		ID: seriesID, Type: storage.ItemTypeSeries, LibraryID: lib.ID, ParentID: rootRow,
 		Name: seriesTitle, SortName: seriesTitle, DateCreated: fileDateAdded(seriesPath),
 		Path: seriesPath, // the series directory, as the reference server reports it
 	}
