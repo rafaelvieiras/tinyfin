@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A plain folder view, for clients whose library page is a flat grid of media items: with the dashboard's
+  "Display a folder view to show plain media folders" on (`EnableFolderView`), both view routes list a `Folders`
+  view whose listing answers the libraries the caller may read plus the playlists folder, and `Recursive`
+  changes nothing there because the view is a container of the media roots, not a walk of the catalog. The
+  identifier survives the setting being switched off and on and the server restarting, as the reference's does
+  (issue #107, `items.views.R8`). Measured on the reference: hiding a library through `MyMediaExcludes` takes it
+  out of the views list and leaves it inside the folder view.
 ### Changed
 - Every scanned item points at the row of the directory it was found in: `Folder` items, the movie a one-movie
   folder collapses into, and `Series` rows now carry the `ParentId` the reference gives them, so a client can walk up

@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
 
@@ -143,6 +144,12 @@ func (s *Server) writeUserViews(w http.ResponseWriter, r *http.Request, u storag
 	if s.userHasPlaylists(r.Context(), scope) {
 		items = append(items, s.playlistsViewDto(r.Context()))
 	}
+	// The plain folder view is listed only while the administrator keeps
+	// EnableFolderView on, and the reference sorts it among the libraries by
+	// its lower-case sort name (items.views.R8).
+	if s.loadServerConfiguration(r.Context()).EnableFolderView {
+		items = append(items, s.foldersViewDto(r.Context()))
+	}
 	sortLibraryItems(items)
 	if !hidden {
 		items = dropExcludedViews(items, cfg.MyMediaExcludes)
@@ -154,6 +161,34 @@ func (s *Server) writeUserViews(w http.ResponseWriter, r *http.Request, u storag
 		TotalRecordCount: len(items),
 		StartIndex:       0,
 	})
+}
+
+// foldersViewID is the identifier of the plain folder view (items.views.R8).
+// It is derived from a fixed string, so it survives a restart and a setting
+// switched off and on again, as the reference's identifier does.
+var foldersViewID = string(guid.Derive("tinyfin-folders-view"))
+
+// foldersViewDto is the plain folder view: the entry of the views listing
+// that opens the library roots as folders, for clients whose library page is
+// a flat grid of media items. The reference keeps its metadata path here; a
+// view has no directory of its own on either server.
+func (s *Server) foldersViewDto(ctx context.Context) baseItemDto {
+	dto := baseItemDto{
+		Name:           "Folders",
+		ServerID:       s.cfg.ServerID,
+		ID:             foldersViewID,
+		SortName:       "folders",
+		IsFolder:       true,
+		Type:           string(storage.ItemTypeUserView),
+		CollectionType: string(storage.CollectionTypeFolders),
+		MediaType:      "Unknown",
+		LocationType:   "FileSystem",
+		Path:           filepath.Join(s.cfg.DataDir, "metadata", "views", "folders"),
+	}
+	if ac, ok := AuthFromContext(ctx); ok && ac != nil {
+		dto.UserData = s.userDataFor(ctx, ac.User.ID, storage.Item{ID: storage.ItemID(foldersViewID), Type: storage.ItemTypeUserView})
+	}
+	return dto
 }
 
 // sortByValues maps the wire-level ItemSortBy strings (docs/04) this

@@ -317,5 +317,235 @@
       }
     ],
     "cleanup": []
+  },
+  {
+    "id": "items.views.folders",
+    "endpoint": "GET /UserViews",
+    "spec": "items.md#views",
+    "scope": "modern",
+    "tags": [
+      "items"
+    ],
+    "covers": [
+      "items.views.R8"
+    ],
+    "requires": [
+      "user:alice"
+    ],
+    "steps": [
+      {
+        "name": "off on a fresh install: no folder view",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/UserViews"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Items[?CollectionType=folders].Name",
+              "op": "absent",
+              "value": ""
+            }
+          ]
+        }
+      },
+      {
+        "name": "the dashboard's folder view is switched on",
+        "config": {
+          "set": {
+            "EnableFolderView": true
+          }
+        }
+      },
+      {
+        "name": "the legacy route lists it among the libraries",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Users/{{user.admin.id}}/Views"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Items[?CollectionType=folders].Name",
+              "op": "eq",
+              "value": "Folders"
+            },
+            {
+              "path": "$.Items[?CollectionType=folders].SortName",
+              "op": "eq",
+              "value": "folders"
+            },
+            {
+              "path": "$.Items[?CollectionType=folders].Type",
+              "op": "eq",
+              "value": "UserView"
+            },
+            {
+              "path": "$.Items[?CollectionType=folders].IsFolder",
+              "op": "eq",
+              "value": true
+            },
+            {
+              "path": "$.Items[?CollectionType=folders].Id",
+              "op": "matches",
+              "value": "^[0-9a-f]{32}$"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the caller's own list carries the same view",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/UserViews"
+        },
+        "capture": {
+          "foldersView": "$.Items[?CollectionType=folders].Id"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Items[?CollectionType=folders].Name",
+              "op": "eq",
+              "value": "Folders"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the view itself answers its own identifier",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{capture.foldersView}}"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Name",
+              "op": "eq",
+              "value": "Folders"
+            },
+            {
+              "path": "$.CollectionType",
+              "op": "eq",
+              "value": "folders"
+            },
+            {
+              "path": "$.Type",
+              "op": "eq",
+              "value": "UserView"
+            },
+            {
+              "path": "$.IsFolder",
+              "op": "eq",
+              "value": true
+            }
+          ]
+        }
+      },
+      {
+        "name": "its listing answers the media roots and the playlists folder",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items",
+          "query": {
+            "ParentId": "{{capture.foldersView}}",
+            "Recursive": "false",
+            "Limit": "50"
+          }
+        },
+        "capture": {
+          "roots": "$.TotalRecordCount"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.TotalRecordCount",
+              "op": "gte",
+              "value": 2
+            },
+            {
+              "path": "$.Items[?Type=CollectionFolder].Id",
+              "op": "exists",
+              "value": ""
+            },
+            {
+              "path": "$.Items[?Type=ManualPlaylistsFolder].Name",
+              "op": "eq",
+              "value": "Playlists"
+            },
+            {
+              "path": "$.Items[?Type=ManualPlaylistsFolder].CollectionType",
+              "op": "eq",
+              "value": "playlists"
+            }
+          ]
+        }
+      },
+      {
+        "name": "recursive asks for the same roots: the view is not a walk of the catalog",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items",
+          "query": {
+            "ParentId": "{{capture.foldersView}}",
+            "Recursive": "true",
+            "Limit": "50"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.TotalRecordCount",
+              "op": "eq",
+              "value": "{{capture.roots}}"
+            },
+            {
+              "path": "$.Items[?Type=ManualPlaylistsFolder].Name",
+              "op": "eq",
+              "value": "Playlists"
+            }
+          ]
+        }
+      },
+      {
+        "name": "switched back off, the view is gone again",
+        "config": {
+          "set": {
+            "EnableFolderView": false
+          }
+        }
+      },
+      {
+        "name": "no folder view without the setting",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/UserViews"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Items[?CollectionType=folders].Name",
+              "op": "absent",
+              "value": ""
+            }
+          ]
+        }
+      }
+    ]
   }
 ]

@@ -2008,6 +2008,7 @@
     "items.user.unknown-user",
     "items.userdata.folder-unplayed-count",
     "items.userdata.reflected-in-listing",
+    "items.views.folders",
     "music.album.tracks",
     "music.artist.detail",
     "music.artists.list",
@@ -2242,6 +2243,7 @@
     "items.seasons.episode-folder",
     "items.seasons.folder-without-videos",
     "items.seasons.merged-folders",
+    "items.views.folders",
     "music.album.detail",
     "music.artist.detail",
     "music.artists.list",
@@ -6423,6 +6425,7 @@
     "items.scope.parent-library-forbidden",
     "items.search.scoped",
     "items.views.alias",
+    "items.views.folders",
     "musicvideos.views",
     "playlists.view",
     "users.preferences.save"

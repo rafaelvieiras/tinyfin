@@ -848,6 +848,12 @@ func (s *Server) handleItemsList(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case norm == userRootItemID:
 			views = true
+		case norm == foldersViewID:
+			// The plain folder view is a container of the media roots, not a
+			// walk of the catalog: the reference answers the libraries and
+			// the playlists folder whether or not Recursive is set
+			// (items.views.R8).
+			views, withPlaylists = true, true
 		case norm == playlistsFolderItemID || norm == playlistsViewID:
 			// The playlists the user may read, listed like the children of
 			// any folder.
@@ -1293,6 +1299,9 @@ func (s *Server) handleItemGet(w http.ResponseWriter, r *http.Request) {
 		return
 	case playlistsFolderItemID:
 		writeJSON(w, http.StatusOK, s.playlistsFolderDto())
+		return
+	case foldersViewID:
+		writeJSON(w, http.StatusOK, s.foldersViewDto(ctx))
 		return
 	case playlistsViewID:
 		if s.userHasPlaylists(ctx, scope) {
