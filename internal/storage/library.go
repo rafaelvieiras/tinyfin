@@ -16,6 +16,10 @@ const (
 	CollectionTypeTVShows CollectionType = "tvshows"
 	CollectionTypeMusic   CollectionType = "music"
 	CollectionTypeBoxSets CollectionType = "boxsets"
+	// CollectionTypeFolders is the plain folder view the reference adds to the
+	// view routes when EnableFolderView is set (items.views.R8). It is not a
+	// library: no scan writes it and no path backs it.
+	CollectionTypeFolders CollectionType = "folders"
 	// CollectionTypePlaylists is the hidden library that holds playlists.
 	CollectionTypePlaylists CollectionType = "playlists"
 	CollectionTypeMixed     CollectionType = "mixed"

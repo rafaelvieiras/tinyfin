@@ -1,6 +1,6 @@
 {
   "counts": {
-    "pass": 970
+    "pass": 971
   },
   "scenarios": {
     "admin.auth.providers": "pass",
@@ -331,6 +331,7 @@
     "items.userdata.post-played": "pass",
     "items.userdata.reflected-in-listing": "pass",
     "items.views.alias": "pass",
+    "items.views.folders": "pass",
     "misc.client-log.upload": "pass",
     "misc.home.recommended-programs": "pass",
     "misc.home.syncplay-list": "pass",
