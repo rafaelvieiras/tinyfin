@@ -164,3 +164,27 @@ func scanRowKeys(items map[string]storage.Item) []string {
 	sort.Strings(out)
 	return out
 }
+
+// A root whose folders are spelled "Series 1", "Series 2" is not a series
+// directory: the reference reads those as series names, not as seasons.
+func TestScanSeriesDoesNotTakeARootOfSeriesNumberedFoldersAsASeries(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{"Series 01/S01E01 - One.mp4", "Series 02/S02E01 - Two.mp4"} {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), "x")
+	}
+	items, _, _ := scanAll(t, root, storage.CollectionTypeTVShows)
+	for _, it := range items {
+		if it.Type != storage.ItemTypeSeries {
+			continue
+		}
+		if it.Path != filepath.Join(root, "Series 01") && it.Path != filepath.Join(root, "Series 02") {
+			t.Errorf("series %q came from %q, want one per folder of the root", it.Name, it.Path)
+		}
+	}
+	if _, ok := items["Series 01"]; !ok {
+		t.Errorf("the folder Series 01 is not cataloged as a series")
+	}
+	if _, ok := items["Series 02"]; !ok {
+		t.Errorf("the folder Series 02 is not cataloged as a series")
+	}
+}

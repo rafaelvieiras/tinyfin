@@ -1045,7 +1045,7 @@ func (s *Scanner) walkSeries(ctx context.Context, pool *jobPool, lib storage.Lib
 	// children of the root, so the series is the root and is named after it --
 	// the directory holding the seasons, as the reference names it
 	// (items.names.R14).
-	if holdsSeasonFolders(entries) {
+	if isSeriesDirectory(entries) {
 		s.walkSeriesFolder(ctx, pool, lib, filepath.Dir(root), filepath.Base(root), rootRow)
 		return
 	}
@@ -1060,20 +1060,25 @@ func (s *Scanner) walkSeries(ctx context.Context, pool *jobPool, lib storage.Lib
 	}
 }
 
-// holdsSeasonFolders reports whether a directory is a series directory: it
-// holds a season folder directly inside it. An episode file alone does not
-// make one -- the reference catalogs a root that only holds episodes as a plain
-// folder, without a series or a season.
-func holdsSeasonFolders(entries []os.DirEntry) bool {
+// isSeriesDirectory reports whether the entries of a tvshows root say that the
+// root is a series directory: every folder inside it is a season folder, and at
+// least one is spelled the way a season is spelled and not the way a series is
+// ("Series 5", the spelling ParseSeasonFolder also takes for a season inside a
+// series, is a series name at the root). A root holding only episode files is
+// not one -- the reference catalogs it as a plain folder, with no series and no
+// season (items.names.R14).
+func isSeriesDirectory(entries []os.DirEntry) bool {
+	found := false
 	for _, e := range entries {
 		if !e.IsDir() || SkippedFolder(e.Name()) {
 			continue
 		}
-		if _, ok := ParseSeasonFolder(e.Name()); ok {
-			return true
+		if !rootSeasonFolder.MatchString(e.Name()) {
+			return false
 		}
+		found = true
 	}
-	return false
+	return found
 }
 
 // walkSeriesFolder catalogs one series folder of a tvshows root: the series,
