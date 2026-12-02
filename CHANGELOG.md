@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+- Every scanned item points at the row of the directory it was found in: `Folder` items, the movie a one-movie
+  folder collapses into, and `Series` rows now carry the `ParentId` the reference gives them, so a client can walk up
+  from any item to the library without reading a path (issue #104, `items.names.R13`). The row of the library's own
+  directory is the parent of everything at the top level and has none itself — the reference parents that row to the
+  directory above the library, which this server does not catalog (`DIV-51`).
 - Embedded subtitle conversion honours `SubtitleExtractionTimeoutMinutes` from the Transcoding page (30 minutes
   as shipped, the shipped value again when the stored one is zero or less) instead of a fixed two minutes
   (issue #82). `EnableSubtitleExtraction` and `EnableFallbackFont` are measured and documented as changing

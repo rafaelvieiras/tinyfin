@@ -55,8 +55,12 @@ func TestScanMusicStructure(t *testing.T) {
 			t.Errorf("%s: got %s %q, want %s %q", key, it.Type, it.Name, w.typ, w.name)
 		}
 		switch {
-		case w.parent == "" && it.ParentID != nil:
-			t.Errorf("%s: has a parent, want none", key)
+		case w.parent == "":
+			// A first-level entry hangs off the row of the library's own
+			// directory (items.names.R13).
+			if row := rootRowID("lib-1", root); it.ParentID == nil || *it.ParentID != row {
+				t.Errorf("%s: parent is not the library root row", key)
+			}
 		case w.parent != "":
 			if it.ParentID == nil || *it.ParentID != items[w.parent].ID {
 				t.Errorf("%s: parent is not %s", key, w.parent)

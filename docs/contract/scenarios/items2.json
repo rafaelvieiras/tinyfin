@@ -174,5 +174,148 @@
         }
       }
     ]
+  },
+  {
+    "id": "items.names.parent-chain",
+    "endpoint": "GET /Items/{itemId}",
+    "spec": "items.md#get",
+    "scope": "modern",
+    "tags": [
+      "items"
+    ],
+    "covers": [
+      "items.names.R13"
+    ],
+    "requires": [
+      "item:mv-coll",
+      "item:mv-inner1",
+      "library:names"
+    ],
+    "steps": [
+      {
+        "name": "a top-level folder of a movies library points at the row of the library's own directory",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.mv-coll.id}}"
+        },
+        "capture": {
+          "namesRoot": "$.ParentId"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Type",
+              "op": "eq",
+              "value": "Folder"
+            },
+            {
+              "path": "$.ParentId",
+              "op": "matches",
+              "value": "^[0-9a-f]{32}$"
+            }
+          ]
+        }
+      },
+      {
+        "name": "that row is the plain Folder item of the library path",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{capture.namesRoot}}"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Type",
+              "op": "eq",
+              "value": "Folder"
+            },
+            {
+              "path": "$.Path",
+              "op": "eq",
+              "value": "{{server.mediaroot}}/Names"
+            }
+          ]
+        }
+      },
+      {
+        "name": "every direct child of the library hangs off that row",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items?ParentId={{capture.namesRoot}}&Recursive=false&Limit=200"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Items[*].ParentId",
+              "op": "allmatch",
+              "value": "{{capture.namesRoot}}"
+            },
+            {
+              "path": "$.TotalRecordCount",
+              "op": "gte",
+              "value": 2
+            }
+          ]
+        }
+      },
+      {
+        "name": "the movie a one-movie folder collapses into is parented like a movie in a folder of several",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items/{{item.mv-inner1.id}}"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Type",
+              "op": "eq",
+              "value": "Movie"
+            },
+            {
+              "path": "$.Name",
+              "op": "eq",
+              "value": "Inner One (2012)"
+            },
+            {
+              "path": "$.ParentId",
+              "op": "eq",
+              "value": "{{item.mv-coll.id}}"
+            }
+          ]
+        }
+      },
+      {
+        "name": "the folder listing agrees with that parent",
+        "as": "admin",
+        "request": {
+          "method": "GET",
+          "path": "/Items?ParentId={{item.mv-coll.id}}&Recursive=false"
+        },
+        "expect": {
+          "status": 200,
+          "json": [
+            {
+              "path": "$.Items[*].ParentId",
+              "op": "allmatch",
+              "value": "{{item.mv-coll.id}}"
+            },
+            {
+              "path": "$.Items[0].Name",
+              "op": "eq",
+              "value": "Inner One (2012)"
+            }
+          ]
+        }
+      }
+    ],
+    "cleanup": []
   }
 ]

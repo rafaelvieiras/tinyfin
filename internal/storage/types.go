@@ -106,14 +106,16 @@ type ItemFilter struct {
 	RestrictToLibraries bool
 	LibraryIDs          []LibraryID
 
-	// TopLevelOnly keeps only the direct children of a library root:
-	// items with no parent, excluding the library's own root Folder item.
+	// TopLevelOnly keeps only the direct children of a library root: the
+	// items parented to the root Folder item of a library path, or the
+	// items with no parent at all for a library whose root row has not been
+	// written yet (items.names.R13).
 	TopLevelOnly bool
 	// RootFolderPaths are the paths of the library's own root Folder items.
-	// With TopLevelOnly they are the only parentless Folder items left out;
-	// a parentless Folder anywhere else (a first-level folder of a
-	// home-videos library) is a direct child. Empty: every parentless
-	// Folder is left out.
+	// With TopLevelOnly those rows are never returned as children of
+	// themselves, and an item parented to one of them counts as a direct
+	// child. Empty: any Folder row that has no parent is taken as a
+	// library's own directory, and parentless items count too.
 	RootFolderPaths []string
 
 	// IDs selects specific items; OrderByIDs returns them in that order

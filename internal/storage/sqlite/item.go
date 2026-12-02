@@ -641,9 +641,21 @@ func buildItemParts(filter storage.ItemFilter) (itemParts, bool) {
 			for i, p := range filter.RootFolderPaths {
 				args[i] = p
 			}
-			addWhere("items.parent_id IS NULL AND NOT (items.type = 'Folder' AND items.path IN ("+sqlPlaceholders(len(args))+"))", args...)
+			placeholders := sqlPlaceholders(len(args))
+			// A direct child is parented to the row of the library's own
+			// directory, or has no parent at all when that row is missing.
+			addWhere("(items.parent_id IS NULL OR items.parent_id IN ("+
+				"SELECT root_row.id FROM items root_row WHERE root_row.type = 'Folder' AND root_row.path IN ("+placeholders+")))"+
+				" AND NOT (items.type = 'Folder' AND items.path IN ("+placeholders+"))", append(append([]any{}, args...), args...)...)
 		} else {
-			addWhere("items.parent_id IS NULL AND items.type <> 'Folder'")
+			// Without the paths: the rows of the libraries' own
+			// directories are the Folder items that have no parent, and
+			// what hangs off them is a direct child. Items with no parent
+			// at all still count, for a library whose root row is not
+			// written yet.
+			addWhere("(items.parent_id IS NULL OR items.parent_id IN (" +
+				"SELECT root_row.id FROM items root_row WHERE root_row.type = 'Folder' AND root_row.parent_id IS NULL))" +
+				" AND items.type <> 'Folder'")
 		}
 	}
 

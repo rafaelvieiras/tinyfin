@@ -81,8 +81,10 @@ func TestScanHomeVideos(t *testing.T) {
 		}
 		switch parent := w.parent; {
 		case parent == "":
-			if it.ParentID != nil {
-				t.Errorf("%s: ParentID = %v, want none", key, *it.ParentID)
+			// A first-level entry hangs off the row of the library's own
+			// directory (items.names.R13).
+			if row := rootRowID("lib-1", root); it.ParentID == nil || *it.ParentID != row {
+				t.Errorf("%s: ParentID = %v, want the library root row", key, it.ParentID)
 			}
 		case it.ParentID == nil || *it.ParentID != items[parent].ID:
 			t.Errorf("%s: not under %q", key, parent)
