@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A transcode job whose client went away ends by itself: the job counts every playlist, initialization-segment
+  and segment request, and 60 seconds after the last one — the reference's window, measured — it resumes a
+  throttled encoder, kills it and removes its directory, so a closed tab no longer leaves an encoder running
+  to the end of a film or a suspended encode filling a directory forever (issue #99,
+  `playback.encodings.R3`). A paused client is treated like a gone one, as the reference does: the next
+  request starts a new job at that position. The reference re-arms the same timer while its throttler holds
+  the encoder, so a suspended abandoned job dies there about eight and a half minutes after the last request
+  and here at 60 seconds.
 ### Added
 - A plain folder view, for clients whose library page is a flat grid of media items: with the dashboard's
   "Display a folder view to show plain media folders" on (`EnableFolderView`), both view routes list a `Folders`

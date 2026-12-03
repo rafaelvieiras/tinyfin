@@ -344,6 +344,7 @@ func (s *Server) handleHLSPlaylist(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
+		job.Touch()
 		if !waitForFinished(job, 2*hlsPlaylistWaitTimeout) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -591,8 +592,10 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 			file, status = waitForSegment(r.Context(), job, n, h.decision.Container, deadline)
 		}
 		if status == 0 {
-			// the client is playing from here on: the throttler compares the
-			// encoder against this position (internal/transcode/throttle.go)
+			// the client is alive and playing from here on: the idle watchdog
+			// of the job counts from this request, and the throttler compares
+			// the encoder against this position (internal/transcode)
+			job.Touch()
 			job.WatchClientPosition(startTicks)
 			if ct := segmentContentType(file); ct != "" {
 				w.Header().Set("Content-Type", ct)

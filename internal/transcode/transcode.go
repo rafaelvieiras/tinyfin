@@ -49,6 +49,12 @@ const jobDirName = "tinyfin-transcode"
 // overhead.
 const defaultSegmentSeconds = 6
 
+// defaultIdleKillSeconds is how long a job survives without the client asking
+// for anything, measured on the reference: a 60000 ms timer that every served
+// segment restarts, after which the encoder is stopped and its directory
+// removed (playback.encodings.R3).
+const defaultIdleKillSeconds = 60
+
 // Config is process-wide transcode configuration, constructed once at
 // server startup and passed to New.
 type Config struct {
@@ -72,6 +78,11 @@ type Config struct {
 	// (libass' fontsdir). Empty means fontconfig's system fonts, which is
 	// what a container with fonts installed (e.g. fonts-dejavu) wants.
 	FontsDir string
+	// IdleKillAfter is how long a job survives without the client asking for
+	// anything (playback.encodings.R3). Zero means the reference's 60
+	// seconds; a negative value keeps abandoned jobs running, which only a
+	// test wants.
+	IdleKillAfter time.Duration
 }
 
 // ffmpegPath returns the binary to invoke, applying the FFmpegPath-empty
@@ -91,6 +102,14 @@ func (c Config) baseDir() string {
 		dir = os.TempDir()
 	}
 	return filepath.Join(dir, jobDirName)
+}
+
+// idleKillAfter applies the IdleKillAfter-empty default described on Config.
+func (c Config) idleKillAfter() time.Duration {
+	if c.IdleKillAfter == 0 {
+		return defaultIdleKillSeconds * time.Second
+	}
+	return c.IdleKillAfter
 }
 
 // Request describes one Direct-Stream/Remux/Transcode job — the parameters
@@ -356,6 +375,7 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 		// by a seek must not read as 240 seconds ahead of a client that is
 		// sitting at 240 seconds, or the throttler stops it on sight
 		clientTicks: req.StartTimeTicks,
+		lastRequest: time.Now(),
 		ctx:         jobCtx,
 		sessionID:   sessionID,
 		dir:         jobDir,
@@ -380,6 +400,11 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	m.mu.Lock()
 	m.jobs[sessionID] = job
 	m.mu.Unlock()
+
+	// a client that goes away without saying so (a closed tab, a dropped
+	// connection, a pause nobody comes back from) leaves this job encoding or
+	// suspended with no reader: the watchdog ends it after the idle window
+	go m.killIdle(job)
 
 	// Run the wait in the background: Start must return the Job
 	// immediately so the caller (the API layer) can begin polling for the
@@ -462,18 +487,68 @@ func (m *Manager) Stop(sessionID string) {
 		return
 	}
 
-	// Canceling the job's context runs exec.CommandContext's default
-	// Cancel behavior (Process.Kill), which is immediate — this does not
-	// wait for the subprocess to actually exit before removing the
-	// directory below. That's deliberate: waiting would make Stop's
-	// latency depend on how promptly a killed ffmpeg process tears down,
-	// which is exactly the kind of per-job dependency docs/03 says this
-	// role shouldn't have. Removing files a still-exiting process has open
-	// is safe on the filesystems this project targets (Linux unlink
-	// semantics); the background goroutine from Start still runs cmd.Wait
-	// and closes the log file independently.
-	// a suspended encoder is resumed first: a job that was throttled when its
-	// session ended must not leave a stopped process behind
+	teardown(job)
+}
+
+// killIdle ends the job once the client has not asked for anything for the
+// idle window (playback.encodings.R3), and returns when the job ends for any
+// other reason first. A job the client keeps asking from is touched on every
+// request and never reaches the window; a throttled one is resumed before it
+// is killed, so no stopped process is left behind.
+func (m *Manager) killIdle(job *Job) {
+	after := m.cfg.idleKillAfter()
+	if after <= 0 {
+		return
+	}
+	for {
+		// poll fine enough that the client's own request cadence (a segment
+		// every few seconds) never reads as idle, and coarse enough not to
+		// busy-wait on a job that is simply encoding
+		wait := min(max(after/10, 100*time.Millisecond), time.Second)
+		select {
+		case <-job.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if job.Idle() < after {
+			continue
+		}
+		m.stopIfCurrent(job)
+		return
+	}
+}
+
+// stopIfCurrent tears job down if it is still the one registered under its
+// session ID — a job replaced by a later request under the same key must not
+// be killed by the watchdog of the job it replaced.
+func (m *Manager) stopIfCurrent(job *Job) {
+	m.mu.Lock()
+	cur, ok := m.jobs[job.sessionID]
+	if ok && cur == job {
+		delete(m.jobs, job.sessionID)
+	} else {
+		ok = false
+	}
+	m.mu.Unlock()
+	if ok {
+		teardown(job)
+	}
+}
+
+// teardown kills job's subprocess and removes its output directory.
+//
+// Canceling the job's context runs exec.CommandContext's default Cancel
+// behavior (Process.Kill), which is immediate — this does not wait for the
+// subprocess to actually exit before removing the directory. That's
+// deliberate: waiting would make teardown's latency depend on how promptly a
+// killed ffmpeg process tears down, which is exactly the kind of per-job
+// dependency docs/03 says this role shouldn't have. Removing files a
+// still-exiting process has open is safe on the filesystems this project
+// targets (Linux unlink semantics); the background goroutine from Start still
+// runs cmd.Wait and closes the log file independently.
+func teardown(job *Job) {
+	// a suspended encoder is resumed first: a job that was throttled when it
+	// was killed must not leave a stopped process behind
 	job.resume()
 	job.cancel()
 	os.RemoveAll(job.dir)
