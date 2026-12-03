@@ -91,8 +91,7 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 	scope.ItemTypes = nil
 	scope.NameContains = ""
 	for _, kind := range q.Kinds {
-		c, ok := carrierFor(kind)
-		if !ok || kind == storage.NamedYear {
+		if _, ok := carrierFor(kind); !ok || kind == storage.NamedYear {
 			continue
 		}
 		// A guard: when no name of this kind matches at all, the pass over
@@ -110,7 +109,7 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 		if !any {
 			continue
 		}
-		from, fargs, empty := namedFromClause(c, scope, nil, nil)
+		parts, empty := buildItemParts(scope)
 		if empty {
 			continue
 		}
@@ -129,10 +128,34 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 		// The answer is unchanged: MIN() still picks the spelling the catalog
 		// reports among the items the caller may see, and the group key is
 		// still the lower-cased name.
+		where := ""
+		if parts.whereSQL != "" {
+			where = " AND " + strings.TrimPrefix(parts.whereSQL, "WHERE ")
+		}
+		// The carriers come from item_names, whose primary key answers "which
+		// visible items carry this name" directly: the names that match are
+		// found in named_items (a dozen candidates out of 62 123 for a word
+		// like "sil") and only their rows are visited. Grouping every name in
+		// the catalog on every request is what the union did before
+		// (migration 0068).
+		//
+		// CROSS JOIN keeps that order of evaluation. The answer is unchanged:
+		// the group key is still lower(name), the reported spelling is still
+		// the smallest one among the visible items, and the person case rule
+		// is the same.
 		selects = append(selects, "SELECT '"+string(kind)+"' AS src, nm AS ref, "+rank+" AS rk, "+sk+" AS sk "+
-			"FROM (SELECT MIN("+c.name+") AS nm "+from+" GROUP BY lower("+c.name+")) WHERE instr(search_key(nm), ?) > 0")
+			"FROM (SELECT MIN(inm.name) AS nm "+
+			"FROM (SELECT lower(name) AS k FROM named_items WHERE kind = ? AND instr(search_key, ?) > 0) m "+
+			"CROSS JOIN item_names inm "+
+			"JOIN items ON items.id = inm.item_id "+parts.joinSQL+" "+
+			"WHERE inm.kind = ? AND inm.name_lower = m.k"+where+" GROUP BY m.k) "+
+			"WHERE instr(search_key(nm), ?) > 0")
 		args = append(args, rankArgs...)
-		args = append(args, fargs...)
+		// order of the placeholders in the statement: the ranking first (it
+		// is in the select list), then the derived table, then the carrier
+		// kind, then the scope's joins and where, then the outer test
+		args = append(args, string(kind), term, string(kind))
+		args = append(args, parts.args...)
 		args = append(args, term)
 	}
 	if len(selects) == 0 {
