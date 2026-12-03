@@ -79,8 +79,9 @@ func searchScaleFixture(t *testing.T, n int) (*Store, *countingDB) {
 // TestSearchHintsRunsOneStatementPerSide pins the property issue #18 broke: the
 // name aggregation and the item scan used to be executed twice (a COUNT over
 // the union, then the page) and every returned media hit cost its own GetItem,
-// so a page of 10 hits issued 12 statements. A page is now the union plus one
-// statement for its media rows, whatever its length.
+// so a page of 10 hits issued 12 statements. A page is now the union, one
+// statement for its media rows and one guard per named kind (which decides
+// whether that kind's pass over the catalog runs at all), whatever its length.
 func TestSearchHintsRunsOneStatementPerSide(t *testing.T) {
 	st, counter := searchScaleFixture(t, 40)
 	ctx := context.Background()
@@ -97,9 +98,9 @@ func TestSearchHintsRunsOneStatementPerSide(t *testing.T) {
 	if len(page.Hits) != 10 {
 		t.Fatalf("hits = %d, want 10", len(page.Hits))
 	}
-	// the union and one query for the media rows of the page
-	if got := counter.total(); got > 2 {
-		t.Fatalf("SearchHints issued %d statements for a 10-hit page, want at most 2", got)
+	// the union, one query for the media rows of the page, one guard
+	if got := counter.total(); got > 3 {
+		t.Fatalf("SearchHints issued %d statements for a 10-hit page, want at most 3", got)
 	}
 
 	// The count must not follow the page either: a smaller page is the same
@@ -111,8 +112,8 @@ func TestSearchHintsRunsOneStatementPerSide(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := counter.total(); got > 2 {
-		t.Fatalf("SearchHints issued %d statements for a 1-hit page, want at most 2", got)
+	if got := counter.total(); got > 3 {
+		t.Fatalf("SearchHints issued %d statements for a 1-hit page, want at most 3", got)
 	}
 }
 

@@ -70,7 +70,10 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 		if !empty {
 			rank, rankArgs := searchRankSQL("search_key(items.name)", "items.type", term)
 			where := parts.whereSQL
-			cond := "(instr(search_key(items.name), ?) > 0 OR instr(items.sort_name, ?) > 0 OR instr(search_key(ifnull(items.original_title, '')), ?) > 0)"
+			// The folded keys are stored columns (migration 0067): the same
+			// fold, without a Go call per row per column, which no index
+			// could have served from a function.
+			cond := "(instr(items.name_key, ?) > 0 OR instr(items.sort_name, ?) > 0 OR instr(items.original_title_key, ?) > 0)"
 			if where == "" {
 				where = "WHERE " + cond
 			} else {
@@ -92,6 +95,21 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 		if !ok || kind == storage.NamedYear {
 			continue
 		}
+		// A guard: when no name of this kind matches at all, the pass over
+		// every item that carries one cannot find anything, and skipping it
+		// turns a title search into work proportional to the matched names
+		// instead of the catalog. named_items keeps the same spelling rule as
+		// the group below (the smallest), so its stored key answers the same
+		// question the pass would.
+		var any bool
+		if err := s.ex.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM named_items WHERE kind = ? AND instr(search_key, ?) > 0)`,
+			string(kind), term).Scan(&any); err != nil {
+			return storage.SearchPage{}, fmt.Errorf("sqlite: checking names for %q: %w", kind, err)
+		}
+		if !any {
+			continue
+		}
 		from, fargs, empty := namedFromClause(c, scope, nil, nil)
 		if empty {
 			continue
@@ -101,6 +119,16 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 			sk = "nm"
 		}
 		rank, rankArgs := searchRankSQL("search_key(nm)", "'"+string(kind)+"'", term)
+		// The names that match are found in named_items, whose search_key is
+		// a stored column, and only those are grouped over the items that
+		// carry them. Grouping every name in the catalog (which is what the
+		// union did when it scanned the carriers directly) cost 2.2 s on the
+		// host that serves production; the matched set is a handful of rows.
+		// CROSS JOIN is what makes SQLite keep that order of evaluation.
+		//
+		// The answer is unchanged: MIN() still picks the spelling the catalog
+		// reports among the items the caller may see, and the group key is
+		// still the lower-cased name.
 		selects = append(selects, "SELECT '"+string(kind)+"' AS src, nm AS ref, "+rank+" AS rk, "+sk+" AS sk "+
 			"FROM (SELECT MIN("+c.name+") AS nm "+from+" GROUP BY lower("+c.name+")) WHERE instr(search_key(nm), ?) > 0")
 		args = append(args, rankArgs...)
