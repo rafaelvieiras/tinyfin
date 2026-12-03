@@ -1,11 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
 
 func (e *plEnv) hints(tok, q string) (names []string, total int, code int) {
@@ -135,6 +139,48 @@ func TestSmallRoutes(t *testing.T) {
 	} {
 		if code, _ := e.do(tc.tok, tc.method, tc.path, nil); code != tc.want {
 			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, code, tc.want)
+		}
+	}
+}
+
+// TestSearchHintsDefaultsToOneHundred covers search.hints.R9: a request with no
+// Limit answers with the first hundred hints and a total of a hundred, while an
+// explicit Limit above that is honored — the default is not a ceiling.
+func TestSearchHintsDefaultsToOneHundred(t *testing.T) {
+	e := newPlEnv(t)
+	lib := createTestLibrary(t, e.st, "Bulk", storage.CollectionTypeMovies)
+	ticks := int64(6000000000)
+	for i := 0; i < 130; i++ {
+		name := fmt.Sprintf("Bulk Search %03d", i)
+		it := storage.Item{
+			Type:         storage.ItemTypeMovie,
+			LibraryID:    lib,
+			Name:         name,
+			SortName:     name,
+			Path:         fmt.Sprintf("/m/%s.mp4", name),
+			RunTimeTicks: &ticks,
+		}
+		if err := e.st.UpsertItem(context.Background(), it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		q      string
+		hits   int
+		total  int
+		detail string
+	}{
+		{"searchTerm=bulk", 100, 100, "no limit"},
+		{"searchTerm=bulk&limit=50", 50, 50, "limit below the default"},
+		{"searchTerm=bulk&limit=130", 130, 130, "limit above the default is honored"},
+		{"searchTerm=bulk&startIndex=95", 5, 100, "start index skips inside the default"},
+		{"searchTerm=bulk&startIndex=120", 0, 100, "start index past the default"},
+		{"searchTerm=bulk&limit=0", 0, 0, "limit zero"},
+	} {
+		names, total, code := e.hints(e.alice, tc.q)
+		if code != 200 || len(names) != tc.hits || total != tc.total {
+			t.Errorf("%s (%s): %d, %d hits, total %d, want 200, %d hits, total %d",
+				tc.q, tc.detail, code, len(names), total, tc.hits, tc.total)
 		}
 	}
 }

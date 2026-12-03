@@ -68,7 +68,10 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 	if !q.NoMedia {
 		parts, empty := buildItemParts(q.Items)
 		if !empty {
-			rank, rankArgs := searchRankSQL("search_key(items.name)", "items.type", term)
+			// The rank folds the name; that fold is the stored column the
+			// predicate already reads (migration 0067), so it costs the same
+			// as reading the column instead of a Go call per row.
+			rank, rankArgs := searchRankSQL("items.name_key", "items.type", term)
 			where := parts.whereSQL
 			// The folded keys are stored columns (migration 0067): the same
 			// fold, without a Go call per row per column, which no index
@@ -120,29 +123,19 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 		rank, rankArgs := searchRankSQL("search_key(nm)", "'"+string(kind)+"'", term)
 		// The names that match are found in named_items, whose search_key is
 		// a stored column, and only those are grouped over the items that
-		// carry them. Grouping every name in the catalog (which is what the
-		// union did when it scanned the carriers directly) cost 2.2 s on the
-		// host that serves production; the matched set is a handful of rows.
-		// CROSS JOIN is what makes SQLite keep that order of evaluation.
-		//
-		// The answer is unchanged: MIN() still picks the spelling the catalog
-		// reports among the items the caller may see, and the group key is
-		// still the lower-cased name.
-		where := ""
-		if parts.whereSQL != "" {
-			where = " AND " + strings.TrimPrefix(parts.whereSQL, "WHERE ")
-		}
-		// The carriers come from item_names, whose primary key answers "which
-		// visible items carry this name" directly: the names that match are
-		// found in named_items (a dozen candidates out of 62 123 for a word
-		// like "sil") and only their rows are visited. Grouping every name in
-		// the catalog on every request is what the union did before
-		// (migration 0068).
+		// carry them: the names that match are a dozen candidates out of
+		// 62 123 for a word like "sil", and their carriers come from
+		// item_names, whose primary key answers "which visible items carry
+		// this name" (migration 0068).
 		//
 		// CROSS JOIN keeps that order of evaluation. The answer is unchanged:
 		// the group key is still lower(name), the reported spelling is still
 		// the smallest one among the visible items, and the person case rule
 		// is the same.
+		where := ""
+		if parts.whereSQL != "" {
+			where = " AND " + strings.TrimPrefix(parts.whereSQL, "WHERE ")
+		}
 		selects = append(selects, "SELECT '"+string(kind)+"' AS src, nm AS ref, "+rank+" AS rk, "+sk+" AS sk "+
 			"FROM (SELECT MIN(inm.name) AS nm "+
 			"FROM (SELECT lower(name) AS k FROM named_items WHERE kind = ? AND instr(search_key, ?) > 0) m "+
