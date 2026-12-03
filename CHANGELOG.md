@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `GET /Search/Hints` no longer pays for its answer twice or asks a question per result (issue #18): the ranked
+  union is executed once instead of a `COUNT(*)` over it followed by the page, the media rows of a page are
+  loaded in one statement instead of one `GetItem` per hit, and with a `Limit` the count is the number the
+  limit kept (`search.hints.R9`), so nothing beyond the page is computed. A page of 10 hints went from 12
+  statements to 2, and the client's own request (`includeItemTypes` of media types) went from 134 ms to 69 ms
+  on a 22 545-item catalog. The name half of the union — a `GROUP BY lower(name)` over every name in the
+  catalog — is unchanged by this and stays the expensive part: 2.2 s on a slow host, tracked separately.
 - A transcode job whose client went away ends by itself: the job counts every playlist, initialization-segment
   and segment request, and 60 seconds after the last one — the reference's window, measured — it resumes a
   throttled encoder, kills it and removes its directory, so a closed tab no longer leaves an encoder running
