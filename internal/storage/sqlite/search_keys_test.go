@@ -84,6 +84,10 @@ func TestEnsureSearchKeysFillsARowWrittenWithoutThem(t *testing.T) {
 	if _, err := st.db.Exec(`UPDATE named_items SET search_key = ''`); err != nil {
 		t.Fatal(err)
 	}
+	// the marker is what a database that predates the columns does not have
+	if _, err := st.db.Exec(`DELETE FROM store_state`); err != nil {
+		t.Fatal(err)
+	}
 	genres := func(term string) []string {
 		page, err := st.SearchHints(ctx, storage.SearchQuery{
 			Items: storage.ItemFilter{}, Term: term,
@@ -268,5 +272,43 @@ func TestItemNamesFollowAnItemThroughRenameAndDelete(t *testing.T) {
 	}
 	if rows != 0 {
 		t.Fatalf("item_names rows after the delete = %d, want 0", rows)
+	}
+}
+
+// TestEnsureSearchKeysRemembersThatItRan covers migration 0069: the fill is
+// recorded rather than inferred, because a name made only of punctuation folds
+// to an empty key and "no row is empty" would never be true — the catalog would
+// be walked on every start.
+func TestEnsureSearchKeysRemembersThatItRan(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	if err := st.UpsertLibrary(ctx, storage.Library{ID: "lib", Name: "Movies", CollectionType: storage.CollectionTypeMovies}); err != nil {
+		t.Fatal(err)
+	}
+	// a name that folds to nothing, like the album "<|°_°|>" in a real catalog
+	if err := st.UpsertItem(ctx, storage.Item{ID: "m1", Type: storage.ItemTypeMusicAlbum, LibraryID: "lib", Name: "<|°_°|>"}); err != nil {
+		t.Fatal(err)
+	}
+	var marker int
+	if err := st.db.QueryRow(`SELECT count(*) FROM store_state WHERE key = 'search_keys_filled'`).Scan(&marker); err != nil {
+		t.Fatal(err)
+	}
+	if marker != 1 {
+		t.Fatalf("store_state rows = %d, want the fill to be recorded", marker)
+	}
+	// a row whose key an older binary never wrote, after the marker exists:
+	// the fill does not run again, which is the point of the marker
+	if _, err := st.db.Exec(`UPDATE items SET name_key = ''`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ensureSearchKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	if err := st.db.QueryRow(`SELECT name_key FROM items WHERE id = 'm1'`).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	if key != "" {
+		t.Fatalf("name_key = %q, want the fill to be skipped once recorded", key)
 	}
 }

@@ -2,7 +2,10 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
@@ -17,15 +20,23 @@ import (
 // where the existence checks below answer false and cost one scan of a
 // single small column.
 func (s *Store) ensureSearchKeys(ctx context.Context) error {
+	// The fill is recorded, not inferred: a name made only of punctuation
+	// folds to an empty key, so "no row has an empty key" is never true and
+	// asking it would re-walk the catalog on every start (migration 0069).
+	var done string
+	err := s.ex.QueryRowContext(ctx, `SELECT value FROM store_state WHERE key = ?`, searchKeysFilledKey).Scan(&done)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("sqlite: reading the search-key state: %w", err)
+	}
 	var needItems, needNames bool
 	if err := s.ex.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM items WHERE name_key = '' AND name <> '')`).Scan(&needItems); err != nil {
 		return fmt.Errorf("sqlite: checking item search keys: %w", err)
 	}
 	if err := s.ex.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM named_items WHERE search_key = '' AND name <> '')`).Scan(&needNames); err != nil {
 		return fmt.Errorf("sqlite: checking name search keys: %w", err)
-	}
-	if !needItems && !needNames {
-		return nil
 	}
 	return s.withTx(ctx, func(ex dbtx) error {
 		if needItems {
@@ -38,9 +49,21 @@ func (s *Store) ensureSearchKeys(ctx context.Context) error {
 				return err
 			}
 		}
+		// recorded inside the same transaction as the rows it describes: a
+		// process killed before the commit leaves no marker and the next
+		// start fills again
+		if _, err := ex.ExecContext(ctx,
+			`INSERT INTO store_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+			searchKeysFilledKey, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return fmt.Errorf("sqlite: recording the search-key fill: %w", err)
+		}
 		return nil
 	})
 }
+
+// searchKeysFilledKey is the store_state row that says the folded search keys
+// of this database have been filled (migration 0069).
+const searchKeysFilledKey = "search_keys_filled"
 
 // fillItemSearchKeys rewrites name_key and original_title_key of every item
 // that has none.
