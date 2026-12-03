@@ -117,6 +117,11 @@ func parseBoolParam(w http.ResponseWriter, vals map[string][]string, key, wire s
 	return false, false, false
 }
 
+// defaultHintsLimit is the Limit the reference applies to GET /Search/Hints
+// when the request carries none (search.hints.R9). It is a default, not a
+// ceiling: an explicit Limit above it is honored.
+const defaultHintsLimit = 100
+
 // handleSearchHints is GET /Search/Hints.
 func (s *Server) handleSearchHints(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -186,7 +191,15 @@ func (s *Server) handleSearchHints(w http.ResponseWriter, r *http.Request) {
 
 	hints := searchHintResult{SearchHints: []searchHintDto{}}
 	done := func() { writeJSON(w, http.StatusOK, hints) }
-	if emptyFlags || (limit != nil && *limit <= 0) {
+	if limit == nil {
+		// The reference answers a request with no Limit with its first 100
+		// hints, and with a total of 100 when it has more matches than that
+		// (search.hints.R9). It is a default, not a ceiling: an explicit
+		// Limit above it is honored.
+		defaulted := defaultHintsLimit
+		limit = &defaulted
+	}
+	if emptyFlags || *limit <= 0 {
 		done()
 		return
 	}
@@ -314,19 +327,14 @@ func (s *Server) handleSearchHints(w http.ResponseWriter, r *http.Request) {
 	if start != nil && *start > 0 {
 		skip = *start
 	}
-	if limit != nil {
-		sq.Limit = *limit
-	} else {
-		sq.Offset = skip
-		skip = 0
-	}
+	sq.Limit = *limit
 	page, err := s.store.SearchHints(ctx, sq)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	hints.TotalRecordCount = page.Total
-	if limit != nil && page.Total > *limit {
+	if page.Total > *limit {
 		hints.TotalRecordCount = *limit
 	}
 	if skip > len(page.Hits) {

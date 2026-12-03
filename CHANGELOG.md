@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `GET /Search/Hints` answers a request with no `Limit` with its first hundred hints, like the reference, instead of
+  every match (issue #116): a one-letter term on a production catalog returned 51 908 hints — 11.9 MB of JSON and
+  13.4 s of CPU per request, from a query any client can repeat. An explicit `Limit` above 100 is still honored;
+  the default is not a ceiling. Ranking also reads the stored folded name (`items.name_key`) instead of folding it
+  per row with a Go call.
 - The one-time fill of the stored search keys is recorded (`store_state`, migration 0069) instead of being
   inferred from empty keys. A name made only of punctuation — a music album called `<|°_°|>`, an episode called
   `/` — folds to an empty key, so "no row is missing its key" would never be true and every start would walk the
