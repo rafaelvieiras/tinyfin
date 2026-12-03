@@ -2,15 +2,37 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
 
-// searchRef is one row of the search union: its source ("i" for a media item,
-// the named kind otherwise) and what the source refers to.
-type searchRef struct{ src, ref string }
+// searchRow is one ranked row of one side of the search-hints answer: its
+// source ("i" for a media item, the named kind otherwise), what the source
+// refers to, and the two keys the two sides are merged by — the relevance rank
+// (searchRankSQL) and the sort name, compared byte-wise (search.hints.R5).
+type searchRow struct {
+	src, ref, sk string
+	rk           int
+}
+
+// sortSearchRows orders rows the way search.hints.R5 does, then by reference so
+// the order is total: no two rows of a page share a rank and a sort name.
+func sortSearchRows(rows []searchRow) {
+	sort.Slice(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.rk != b.rk {
+			return a.rk < b.rk
+		}
+		if a.sk != b.sk {
+			return a.sk < b.sk
+		}
+		return a.ref < b.ref
+	})
+}
 
 // searchItemsByID resolves the media references of a page in one statement per
 // chunk of ids. One GetItem per hit made the cost of a page follow its length
@@ -55,185 +77,357 @@ func (s *Store) searchItemsByID(ctx context.Context, ids []storage.ItemID) (map[
 // kind, the distinct names carried by the items of q.Items (item types
 // cleared) that match, ordered by relevance (searchRankSQL), then by sort
 // name (binary comparison).
+//
+// The two sides are ranked apart and merged here, and with a Limit each side is
+// cut to it before the merge: a row past position Limit of one side's ordering
+// cannot be among the first Limit of the union, so neither side has to rank
+// what the page cannot show. That is where the cost of a term that matches most
+// of the catalog went — searching `a` on a 22 545-item, 62 123-name snapshot
+// spent ~880 ms aggregating every matched name over its carriers for a page of
+// twenty. The names side cannot be cut before its carriers are resolved (a name
+// only visible items do not carry is not a hit), so it is cut by walking the
+// candidate names in order and resolving a window of them: searchNamedHints.
 func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage.SearchPage, error) {
 	term := storage.SearchKey(q.Term)
 	if term == "" {
 		return storage.SearchPage{}, nil
 	}
 	sortTerm := storage.SortSearchKey(q.Term)
+	mediaSQL, mediaArgs, hasMedia := searchMediaSQL(q, term, sortTerm)
 
-	var selects []string
-	var args []any
-
-	if !q.NoMedia {
-		parts, empty := buildItemParts(q.Items)
-		if !empty {
-			// The rank folds the name; that fold is the stored column the
-			// predicate already reads (migration 0067), so it costs the same
-			// as reading the column instead of a Go call per row.
-			rank, rankArgs := searchRankSQL("items.name_key", "items.type", term)
-			where := parts.whereSQL
-			// The folded keys are stored columns (migration 0067): the same
-			// fold, without a Go call per row per column, which no index
-			// could have served from a function.
-			cond := "(instr(items.name_key, ?) > 0 OR instr(items.sort_name, ?) > 0 OR instr(items.original_title_key, ?) > 0)"
-			if where == "" {
-				where = "WHERE " + cond
-			} else {
-				where += " AND " + cond
-			}
-			selects = append(selects, "SELECT 'i' AS src, items.id AS ref, "+rank+" AS rk, items.sort_name AS sk "+
-				"FROM items "+parts.joinSQL+" "+where)
-			args = append(args, rankArgs...)
-			args = append(args, parts.args...)
-			args = append(args, term, sortTerm, term)
-		}
-	}
-
-	scope := q.Items
-	scope.ItemTypes = nil
-	scope.NameContains = ""
-	for _, kind := range q.Kinds {
-		if _, ok := carrierFor(kind); !ok || kind == storage.NamedYear {
-			continue
-		}
-		// A guard: when no name of this kind matches at all, the pass over
-		// every item that carries one cannot find anything, and skipping it
-		// turns a title search into work proportional to the matched names
-		// instead of the catalog. named_items keeps the same spelling rule as
-		// the group below (the smallest), so its stored key answers the same
-		// question the pass would.
-		var any bool
-		if err := s.ex.QueryRowContext(ctx,
-			`SELECT EXISTS(SELECT 1 FROM named_items WHERE kind = ? AND instr(search_key, ?) > 0)`,
-			string(kind), term).Scan(&any); err != nil {
-			return storage.SearchPage{}, fmt.Errorf("sqlite: checking names for %q: %w", kind, err)
-		}
-		if !any {
-			continue
-		}
-		parts, empty := buildItemParts(scope)
-		if empty {
-			continue
-		}
-		sk := "lower(nm)"
-		if kind == storage.NamedPerson && q.KeepPersonCase {
-			sk = "nm"
-		}
-		rank, rankArgs := searchRankSQL("search_key(nm)", "'"+string(kind)+"'", term)
-		// The names that match are found in named_items, whose search_key is
-		// a stored column, and only those are grouped over the items that
-		// carry them: the names that match are a dozen candidates out of
-		// 62 123 for a word like "sil", and their carriers come from
-		// item_names, whose primary key answers "which visible items carry
-		// this name" (migration 0068).
-		//
-		// CROSS JOIN keeps that order of evaluation. The answer is unchanged:
-		// the group key is still lower(name), the reported spelling is still
-		// the smallest one among the visible items, and the person case rule
-		// is the same.
-		where := ""
-		if parts.whereSQL != "" {
-			where = " AND " + strings.TrimPrefix(parts.whereSQL, "WHERE ")
-		}
-		selects = append(selects, "SELECT '"+string(kind)+"' AS src, nm AS ref, "+rank+" AS rk, "+sk+" AS sk "+
-			"FROM (SELECT MIN(inm.name) AS nm "+
-			"FROM (SELECT lower(name) AS k FROM named_items WHERE kind = ? AND instr(search_key, ?) > 0) m "+
-			"CROSS JOIN item_names inm "+
-			"JOIN items ON items.id = inm.item_id "+parts.joinSQL+" "+
-			"WHERE inm.kind = ? AND inm.name_lower = m.k"+where+" GROUP BY m.k) "+
-			"WHERE instr(search_key(nm), ?) > 0")
-		args = append(args, rankArgs...)
-		// order of the placeholders in the statement: the ranking first (it
-		// is in the select list), then the derived table, then the carrier
-		// kind, then the scope's joins and where, then the outer test
-		args = append(args, string(kind), term, string(kind))
-		args = append(args, parts.args...)
-		args = append(args, term)
-	}
-	if len(selects) == 0 {
-		return storage.SearchPage{}, nil
-	}
-	union := strings.Join(selects, " UNION ALL ")
-
-	page := storage.SearchPage{}
 	if q.Limit < 0 {
 		// the documented "count without returning rows" form (storage.SearchQuery)
-		if err := s.ex.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+union+")", args...).Scan(&page.Total); err != nil {
-			return storage.SearchPage{}, fmt.Errorf("sqlite: counting search hits: %w", err)
+		page := storage.SearchPage{}
+		if hasMedia {
+			n, err := s.countSearchRows(ctx, "SELECT COUNT(*) FROM ("+mediaSQL+")", mediaArgs)
+			if err != nil {
+				return storage.SearchPage{}, err
+			}
+			page.Total += n
+		}
+		if namedSQL, namedArgs := searchNamedSQL(q, term, -1, 0); namedSQL != "" {
+			// A candidate whose every carrier is out of scope resolves to no
+			// name, and it is not a hit.
+			n, err := s.countSearchRows(ctx, "SELECT COUNT(*) FROM ("+namedSQL+") WHERE ref IS NOT NULL", namedArgs)
+			if err != nil {
+				return storage.SearchPage{}, err
+			}
+			page.Total += n
 		}
 		return page, nil
 	}
-	// One execution, not two: the union is ranked once and its rows answer both
-	// the page and the total. Running SELECT COUNT(*) over the same union first,
-	// as this used to, paid for the whole scan (and the whole name aggregation)
-	// twice per request — 237 ms against 2.2 s of name work on a 22 545-item
-	// catalog, and the count was thrown away whenever a Limit was given
-	// (search.hints.R9: the total counts what the limit kept).
-	//
-	// With a Limit the caller wants the first Limit results and counts those
-	// (the handler then applies StartIndex to the kept rows), so the statement
-	// stops at Limit and the total is what came back. Without one, the total is
-	// every match, so the statement reads them all and the offset skips in Go.
-	query := "SELECT src, ref FROM (" + union + ") ORDER BY rk, sk, ref"
-	qargs := append([]any{}, args...)
-	if q.Limit > 0 {
-		query += " LIMIT ?"
-		qargs = append(qargs, q.Limit)
-	}
-	rows, err := s.ex.QueryContext(ctx, query, qargs...)
-	if err != nil {
-		return storage.SearchPage{}, fmt.Errorf("sqlite: querying search hits: %w", err)
-	}
-	var hits []searchRef
-	for rows.Next() {
-		var h searchRef
-		if err := rows.Scan(&h.src, &h.ref); err != nil {
-			rows.Close()
+
+	var rows []searchRow
+	if hasMedia {
+		args := mediaArgs
+		if q.Limit > 0 {
+			mediaSQL += " LIMIT ?"
+			args = append(append([]any{}, mediaArgs...), q.Limit)
+		}
+		media, err := s.searchRows(ctx, mediaSQL, args)
+		if err != nil {
 			return storage.SearchPage{}, err
 		}
-		hits = append(hits, h)
+		rows = append(rows, media...)
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	named, err := s.searchNamedHints(ctx, q, term, q.Limit)
+	if err != nil {
 		return storage.SearchPage{}, err
 	}
-	rows.Close()
+	rows = append(rows, named...)
+	sortSearchRows(rows)
+
+	page := storage.SearchPage{}
+	if q.Limit > 0 && len(rows) > q.Limit {
+		rows = rows[:q.Limit]
+	}
+	page.Total = len(rows)
 	if q.Limit <= 0 {
-		page.Total = len(hits)
+		// Without a Limit the total is every match, so the offset skips from
+		// all of them; with one the caller skips from the rows the limit kept.
 		if q.Offset > 0 {
-			if q.Offset > len(hits) {
-				hits = nil
+			if q.Offset > len(rows) {
+				rows = nil
 			} else {
-				hits = hits[q.Offset:]
+				rows = rows[q.Offset:]
 			}
 		}
-	} else {
-		page.Total = len(hits)
 	}
 	// The media hits are resolved in one statement: one GetItem per returned
 	// hit made the cost of a page follow its length for no reason.
-	mediaIDs := make([]storage.ItemID, 0, len(hits))
-	for _, h := range hits {
-		if h.src == "i" {
-			mediaIDs = append(mediaIDs, storage.ItemID(h.ref))
+	mediaIDs := make([]storage.ItemID, 0, len(rows))
+	for _, r := range rows {
+		if r.src == "i" {
+			mediaIDs = append(mediaIDs, storage.ItemID(r.ref))
 		}
 	}
 	items, err := s.searchItemsByID(ctx, mediaIDs)
 	if err != nil {
 		return storage.SearchPage{}, err
 	}
-	for _, h := range hits {
-		if h.src == "i" {
-			it, ok := items[storage.ItemID(h.ref)]
+	for _, r := range rows {
+		if r.src == "i" {
+			it, ok := items[storage.ItemID(r.ref)]
 			if !ok {
 				continue
 			}
 			page.Hits = append(page.Hits, storage.SearchHit{Item: &it})
 			continue
 		}
-		kind := storage.NamedKind(h.src)
-		page.Hits = append(page.Hits, storage.SearchHit{Named: &storage.NamedRef{Kind: kind, Name: h.ref, ID: storage.NamedID(kind, h.ref)}})
+		kind := storage.NamedKind(r.src)
+		page.Hits = append(page.Hits, storage.SearchHit{Named: &storage.NamedRef{Kind: kind, Name: r.ref, ID: storage.NamedID(kind, r.ref)}})
 	}
 	return page, nil
+}
+
+// countSearchRows answers how many rows a side's ranked query returns.
+func (s *Store) countSearchRows(ctx context.Context, query string, args []any) (int, error) {
+	var n int
+	if err := s.ex.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("sqlite: counting search hits: %w", err)
+	}
+	return n, nil
+}
+
+// searchRows runs one side's ranked query and reads its rows.
+func (s *Store) searchRows(ctx context.Context, query string, args []any) ([]searchRow, error) {
+	rows, err := s.ex.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: querying search hits: %w", err)
+	}
+	defer rows.Close()
+	var out []searchRow
+	for rows.Next() {
+		var r searchRow
+		if err := rows.Scan(&r.src, &r.ref, &r.rk, &r.sk); err != nil {
+			return nil, fmt.Errorf("sqlite: querying search hits: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: querying search hits: %w", err)
+	}
+	return out, nil
+}
+
+// searchMediaSQL builds the media side of the hints answer: the items of
+// q.Items that match the term, ranked and ordered. Both ordering keys come from
+// the item row itself — the rank folds a stored key (migration 0067), the sort
+// name is a column — so SQLite can order and cut this side in one pass, before
+// anything is resolved.
+//
+// ok is false when the request leaves media out or the filter matches nothing,
+// which is not an error: the names side still answers.
+func searchMediaSQL(q storage.SearchQuery, term, sortTerm string) (query string, args []any, ok bool) {
+	if q.NoMedia {
+		return "", nil, false
+	}
+	parts, empty := buildItemParts(q.Items)
+	if empty {
+		return "", nil, false
+	}
+	// The rank folds the name; that fold is the stored column the predicate
+	// already reads (migration 0067), so it costs the same as reading the
+	// column instead of a Go call per row.
+	rank, rankArgs := searchRankSQL("items.name_key", "items.type", term)
+	where := parts.whereSQL
+	cond := "(instr(items.name_key, ?) > 0 OR instr(items.sort_name, ?) > 0 OR instr(items.original_title_key, ?) > 0)"
+	if where == "" {
+		where = "WHERE " + cond
+	} else {
+		where += " AND " + cond
+	}
+	query = "SELECT 'i' AS src, items.id AS ref, " + rank + " AS rk, items.sort_name AS sk " +
+		"FROM items " + parts.joinSQL + " " + where + " ORDER BY rk, sk, ref"
+	args = append(args, rankArgs...)
+	args = append(args, parts.args...)
+	args = append(args, term, sortTerm, term)
+	return query, args, true
+}
+
+// searchNamedSQL builds the names side of the hints answer: one row per
+// spelling of each requested kind that matches the term, with the spelling the
+// caller may see of that name (NULL when no visible item carries it) and the
+// two ordering keys. limit < 0 reads every candidate; limit 0 reads none.
+//
+// The order is what makes a window exact: (rank, sort key, spelling, kind),
+// where a row's sort key is the sort name its kind reports — the lower-cased
+// name for genres and studios, the name as written for a person when the caller
+// keeps the case. A name's reported sort key is never smaller than the sort key
+// of any spelling of it, so a spelling past the window sorts no earlier than
+// the window's last row, and no name the window did not reach can rank ahead of
+// a page the last row already ranks behind.
+func searchNamedSQL(q storage.SearchQuery, term string, limit, offset int) (query string, args []any) {
+	var kinds []any
+	var inKinds []string
+	for _, kind := range q.Kinds {
+		if _, ok := carrierFor(kind); !ok || kind == storage.NamedYear {
+			continue
+		}
+		kinds = append(kinds, string(kind))
+		inKinds = append(inKinds, "?")
+	}
+	if len(kinds) == 0 {
+		return "", nil
+	}
+	scope := q.Items
+	scope.ItemTypes = nil
+	scope.NameContains = ""
+	// The carriers are the visible items of q.Items with its item types
+	// cleared: the type list narrows the media side, never a name
+	// (search.hints.R4).
+	parts, empty := buildItemParts(scope)
+	if empty {
+		return "", nil
+	}
+	sortKeyRow := "lower(name)"
+	sortKeyRef := "lower(ref)"
+	if q.KeepPersonCase {
+		// A person's sort name is the name as written (search.hints.R5).
+		sortKeyRow = "CASE WHEN kind = 'Person' THEN name ELSE lower(name) END"
+		sortKeyRef = "CASE WHEN kind = 'Person' THEN ref ELSE lower(ref) END"
+	}
+	// The rank's type test is dead for a name — no name is a season or an
+	// episode — so it is passed NULL and the ranking stays in one place.
+	rank, rankArgs := searchRankSQL("search_key", "NULL", term)
+	where := ""
+	if parts.whereSQL != "" {
+		where = " AND " + strings.TrimPrefix(parts.whereSQL, "WHERE ")
+	}
+	query = "WITH w AS (" +
+		"SELECT kind AS kind, lower(name) AS k, name AS name, " + sortKeyRow + " AS skr, " + rank + " AS rk " +
+		"FROM named_items WHERE instr(search_key, ?) > 0 AND +kind IN (" + strings.Join(inKinds, ",") + ") " +
+		"ORDER BY rk, skr, name, kind LIMIT ? OFFSET ?" +
+		"), r AS (" +
+		"SELECT kind, k, name, skr, rk, (SELECT MIN(v.name) FROM (SELECT inm.name AS name FROM item_names inm " +
+		"JOIN items ON items.id = inm.item_id " + parts.joinSQL + " " +
+		"WHERE inm.kind = w.kind AND inm.name_lower = w.k" + where + ") v) AS ref " +
+		"FROM w" +
+		") " +
+		"SELECT kind, k, name, skr, rk, ref, " + sortKeyRef + " AS sk FROM r"
+	// the placeholders in the order they appear in the statement: the rank (in
+	// the window's select list), the name test, the kinds, the window, then the
+	// carriers' joins and where (inside the scalar subquery)
+	args = append(args, rankArgs...)
+	args = append(args, term)
+	args = append(args, kinds...)
+	args = append(args, limit, offset)
+	args = append(args, parts.args...)
+	return query, args
+}
+
+// namedWindowRow is one row of the names walk: a spelling of a name of a kind,
+// the key that name is grouped by (its lower-cased form), the ones the answer
+// is ranked by, and the spelling the caller may see of that name.
+type namedWindowRow struct {
+	kind, k, name, skr string
+	rk                 int
+	ref, sk            sql.NullString
+}
+
+// searchNamedHints returns the names side of a page: the distinct names of
+// every requested kind carried by an item the caller may see, ranked.
+//
+// With a limit the names are walked in their ranking order and only a window of
+// the candidate names is resolved against the carriers at a time, because a
+// name is a hit only if a visible item carries it — the page cannot be cut
+// before that join, but a window of candidates can. The window holds twice the
+// page so the handful of names only invisible items carry does not force a
+// second walk; it doubles when one is needed, and when a window yields nothing
+// at all the pass runs untruncated, because it is then visibility and not the
+// window that decides the page.
+func (s *Store) searchNamedHints(ctx context.Context, q storage.SearchQuery, term string, want int) ([]searchRow, error) {
+	window := -1
+	if want > 0 {
+		window = 2*want + 8
+	}
+	offset := 0
+	seen := make(map[string]bool)
+	var kept []searchRow
+	for {
+		query, args := searchNamedSQL(q, term, window, offset)
+		if query == "" {
+			return nil, nil
+		}
+		rows, err := s.searchNamedWindow(ctx, query, args)
+		if err != nil {
+			return nil, err
+		}
+		added := 0
+		for _, r := range rows {
+			key := r.kind + "\x00" + r.k
+			if seen[key] {
+				// the window is walked in an order where the first spelling
+				// of a name seen is the one the catalog spells it with
+				continue
+			}
+			seen[key] = true
+			if !r.ref.Valid {
+				continue
+			}
+			added++
+			kept = append(kept, searchRow{src: r.kind, ref: r.ref.String, sk: r.sk.String, rk: r.rk})
+		}
+		if window < 0 || len(rows) < window {
+			break
+		}
+		if len(kept) >= want {
+			sortSearchRows(kept)
+			// Every name past the window sorts no earlier than the window's
+			// last row, so once that row ranks behind the page, the page is
+			// decided.
+			last, cut := rows[len(rows)-1], kept[want-1]
+			if last.rk > cut.rk || (last.rk == cut.rk && last.skr > cut.sk) {
+				break
+			}
+		}
+		if added == 0 {
+			window, offset = -1, 0
+			continue
+		}
+		offset += window
+		window *= 2
+	}
+	sortSearchRows(kept)
+	if want > 0 && len(kept) > want {
+		kept = kept[:want]
+	}
+	return kept, nil
+}
+
+// searchNamedWindow runs one window of the names walk. The rows are put back in
+// the window's order here: the statement's outer query only adds the reported
+// spelling and the sort key, and SQLite does not promise to keep the order of a
+// subquery once it is not the only source of the answer.
+func (s *Store) searchNamedWindow(ctx context.Context, query string, args []any) ([]namedWindowRow, error) {
+	rows, err := s.ex.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: querying search hints: %w", err)
+	}
+	defer rows.Close()
+	var out []namedWindowRow
+	for rows.Next() {
+		var r namedWindowRow
+		if err := rows.Scan(&r.kind, &r.k, &r.name, &r.skr, &r.rk, &r.ref, &r.sk); err != nil {
+			return nil, fmt.Errorf("sqlite: querying search hints: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: querying search hints: %w", err)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.rk != b.rk {
+			return a.rk < b.rk
+		}
+		if a.skr != b.skr {
+			return a.skr < b.skr
+		}
+		if a.name != b.name {
+			return a.name < b.name
+		}
+		return a.kind < b.kind
+	})
+	return out, nil
 }
