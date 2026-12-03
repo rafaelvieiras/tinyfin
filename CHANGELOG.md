@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The one-time fill of the stored search keys is recorded (`store_state`, migration 0069) instead of being
+  inferred from empty keys. A name made only of punctuation — a music album called `<|°_°|>`, an episode called
+  `/` — folds to an empty key, so "no row is missing its key" would never be true and every start would walk the
+  catalog again. Found on the production catalog, which has exactly those two rows.
 - `GET /Search/Hints` got much cheaper to ask (issues #18, #113). The ranked union is executed once instead of a
   `COUNT(*)` over it followed by the page, with a `Limit` the count is what the limit kept (`search.hints.R9`) so
   nothing beyond the page is computed, and the media rows of a page are loaded in one statement instead of one
