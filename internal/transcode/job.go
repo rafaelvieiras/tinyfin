@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // Job is one running (or finished) transcode job with its own output
@@ -30,8 +31,9 @@ type Job struct {
 	mu          sync.Mutex
 	done        bool
 	exitErr     error
-	paused      bool  // suspended by the throttler (internal/transcode/throttle.go)
-	clientTicks int64 // how far the client has played (WatchClientPosition)
+	paused      bool      // suspended by the throttler (internal/transcode/throttle.go)
+	clientTicks int64     // how far the client has played (WatchClientPosition)
+	lastRequest time.Time // when the client last asked for anything (Touch)
 }
 
 // Dir returns the absolute path to the job's output directory. The HLS
@@ -78,6 +80,24 @@ func (j *Job) Written(ext string) int {
 		}
 		last = n
 	}
+}
+
+// Touch records that the client asked for something from this job. The idle
+// watchdog (Manager.killIdle) ends a job no request has touched for its idle
+// window, so a client that closes the tab, loses the network or pauses forever
+// does not leave an encoder and a segment directory behind.
+func (j *Job) Touch() {
+	j.mu.Lock()
+	j.lastRequest = time.Now()
+	j.mu.Unlock()
+}
+
+// Idle is how long it has been since the client last asked for something from
+// this job (its start, for a job nobody asked anything from yet).
+func (j *Job) Idle() time.Duration {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return time.Since(j.lastRequest)
 }
 
 // SessionID returns the session ID this job was started under.
