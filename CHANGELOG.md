@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `GET /Search/Hints` ranks each side of its answer apart and cuts it to the page before merging them, so the cost of
+  a page stops following the size of the catalog (issue #116): twenty hints for a one-letter term on a production
+  catalog went from 939 ms to 107 ms, a hundred hints from 932 ms to 115 ms, and the names-only form from 845 ms to
+  39 ms. The answer is unchanged — same rows, same order. The names side cannot be cut before its visibility join,
+  because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
+  time and the window grows only when the page is not yet decided.
 ### Fixed
 - `GET /Search/Hints` answers a request with no `Limit` with its first hundred hints, like the reference, instead of
   every match (issue #116): a one-letter term on a production catalog returned 51 908 hints — 11.9 MB of JSON and
