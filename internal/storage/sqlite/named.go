@@ -286,6 +286,36 @@ func registerNamed(ctx context.Context, ex dbtx, item storage.Item) error {
 	if item.ProductionYear != nil {
 		add(storage.NamedYear, strconv.Itoa(*item.ProductionYear))
 	}
+	// The reverse index of the same names (migration 0068): the item's rows
+	// are rewritten, never appended to, so a renamed genre or a recast person
+	// cannot leave a stale carrier behind. Only genres, studios and people
+	// take part — a year is not a name the search covers.
+	if _, err := ex.ExecContext(ctx, `DELETE FROM item_names WHERE item_id = ?`, string(item.ID)); err != nil {
+		return err
+	}
+	var carriers []row
+	for _, r := range rows {
+		if storage.NamedKind(r.kind) != storage.NamedYear {
+			carriers = append(carriers, r)
+		}
+	}
+	for len(carriers) > 0 {
+		n := len(carriers)
+		if n > 100 {
+			n = 100
+		}
+		ph := make([]string, n)
+		args := make([]any, 0, n*4)
+		for i, r := range carriers[:n] {
+			ph[i] = "(?,?,?,?)"
+			args = append(args, r.kind, strings.ToLower(r.name), r.name, string(item.ID))
+		}
+		if _, err := ex.ExecContext(ctx, "INSERT INTO item_names (kind, name_lower, name, item_id) VALUES "+
+			strings.Join(ph, ",")+" ON CONFLICT DO NOTHING", args...); err != nil {
+			return err
+		}
+		carriers = carriers[n:]
+	}
 	for len(rows) > 0 {
 		n := len(rows)
 		if n > 100 {
