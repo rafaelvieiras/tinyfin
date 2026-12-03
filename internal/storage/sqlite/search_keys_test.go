@@ -207,3 +207,66 @@ func TestSearchHintsKeepsTheCatalogSpellingOfAName(t *testing.T) {
 		t.Fatalf("genre hints = %v, want one hint spelled ACTION (the smallest of the three)", names)
 	}
 }
+
+// TestItemNamesFollowAnItemThroughRenameAndDelete covers the reverse index
+// (migration 0068): the carriers of a name are rewritten when an item's names
+// change, so a search cannot find a genre the item no longer carries, and they
+// go with the item when it is deleted.
+func TestItemNamesFollowAnItemThroughRenameAndDelete(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	if err := st.UpsertLibrary(ctx, storage.Library{ID: "lib", Name: "Movies", CollectionType: storage.CollectionTypeMovies}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertItem(ctx, storage.Item{ID: "m1", Type: storage.ItemTypeMovie, LibraryID: "lib",
+		Name: "Film", Genres: []string{"Drama"}}); err != nil {
+		t.Fatal(err)
+	}
+	genres := func(term string) []string {
+		page, err := st.SearchHints(ctx, storage.SearchQuery{
+			Items: storage.ItemFilter{}, Term: term,
+			Kinds: []storage.NamedKind{storage.NamedGenre}, NoMedia: true, KeepPersonCase: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, h := range page.Hits {
+			if h.Named != nil {
+				out = append(out, h.Named.Name)
+			}
+		}
+		return out
+	}
+	if got := genres("drama"); len(got) != 1 {
+		t.Fatalf("searching the genre = %v, want it", got)
+	}
+	// the item drops Drama and picks up Comedy
+	if err := st.UpsertItem(ctx, storage.Item{ID: "m1", Type: storage.ItemTypeMovie, LibraryID: "lib",
+		Name: "Film", Genres: []string{"Comedy"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := genres("drama"); len(got) != 0 {
+		t.Fatalf("searching a genre the item no longer carries = %v, want nothing", got)
+	}
+	if got := genres("comedy"); len(got) != 1 {
+		t.Fatalf("searching the new genre = %v, want it", got)
+	}
+	// and the rows go with the item
+	var rows int
+	if err := st.db.QueryRow(`SELECT count(*) FROM item_names WHERE item_id = 'm1'`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("item_names rows for the item = %d, want 1", rows)
+	}
+	if err := st.DeleteItem(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.QueryRow(`SELECT count(*) FROM item_names WHERE item_id = 'm1'`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("item_names rows after the delete = %d, want 0", rows)
+	}
+}

@@ -10,17 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- `GET /Search/Hints` got cheaper to ask and cheaper to answer (issue #18). The ranked union is executed once
-  instead of a `COUNT(*)` over it followed by the page, with a `Limit` the count is what the limit kept
-  (`search.hints.R9`) so nothing beyond the page is computed, and the media rows of a page are loaded in one
-  statement instead of one `GetItem` per hit — a page of ten hints went from 12 statements to 3. The folded
-  search keys are now stored columns (`items.name_key`, `items.original_title_key`,
-  `named_items.search_key`, filled once at startup for a database that predates them) instead of a Go call
-  per row per column, and a named kind whose names do not match the term is skipped before the pass over
-  every item that carries one. On a copy of the production catalog (22 545 items, 62 123 names): the client's
-  request 128 ms → 60 ms, the names-only request 1 418 ms → 628 ms, a term that matches no name 711 ms →
-  66 ms. What is left is the `GROUP BY` over every name a kind carries, which needs a reverse index of the
-  names an item carries — tracked in #113.
+- `GET /Search/Hints` got much cheaper to ask (issues #18, #113). The ranked union is executed once instead of a
+  `COUNT(*)` over it followed by the page, with a `Limit` the count is what the limit kept (`search.hints.R9`) so
+  nothing beyond the page is computed, and the media rows of a page are loaded in one statement instead of one
+  `GetItem` per hit — a page of ten hints went from 12 statements to 3. The folded search keys are stored
+  columns (`items.name_key`, `items.original_title_key`, `named_items.search_key`) instead of a Go call per row
+  per column, and the names half reads `item_names` — one row per name an item carries — so a search visits the
+  carriers of the names it matched instead of grouping every name in the catalog: on a copy of the production
+  catalog (22 545 items, 62 123 names) the local desktop went from 1 401 ms to 83 ms for a names-only search,
+  from 1 589 ms to 162 ms for an unscoped one, and from 131 ms to 61 ms for the request the client makes. A
+  database that predates these columns and this table is filled once at startup, in one transaction, which adds
+  a few seconds to the first start after the upgrade.
 - A transcode job whose client went away ends by itself: the job counts every playlist, initialization-segment
   and segment request, and 60 seconds after the last one — the reference's window, measured — it resumes a
   throttled encoder, kills it and removes its directory, so a closed tab no longer leaves an encoder running
