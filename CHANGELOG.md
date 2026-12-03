@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `GET /Search/Hints` got cheaper to ask and cheaper to answer (issue #18). The ranked union is executed once
+  instead of a `COUNT(*)` over it followed by the page, with a `Limit` the count is what the limit kept
+  (`search.hints.R9`) so nothing beyond the page is computed, and the media rows of a page are loaded in one
+  statement instead of one `GetItem` per hit — a page of ten hints went from 12 statements to 3. The folded
+  search keys are now stored columns (`items.name_key`, `items.original_title_key`,
+  `named_items.search_key`, filled once at startup for a database that predates them) instead of a Go call
+  per row per column, and a named kind whose names do not match the term is skipped before the pass over
+  every item that carries one. On a copy of the production catalog (22 545 items, 62 123 names): the client's
+  request 128 ms → 60 ms, the names-only request 1 418 ms → 628 ms, a term that matches no name 711 ms →
+  66 ms. What is left is the `GROUP BY` over every name a kind carries, which needs a reverse index of the
+  names an item carries — tracked in #113.
 - A transcode job whose client went away ends by itself: the job counts every playlist, initialization-segment
   and segment request, and 60 seconds after the last one — the reference's window, measured — it resumes a
   throttled encoder, kills it and removes its directory, so a closed tab no longer leaves an encoder running

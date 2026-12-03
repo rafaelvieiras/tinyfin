@@ -311,11 +311,13 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 		people,
 		set_name,
 		search_text,
+		name_key,
+		original_title_key,
 		date_created,
 		extra_type, owner_id,
 		video_type, iso_type, remote_url, bit_rate,
 		format, ts_timestamp
-	) VALUES (?,?,?,?,?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?, ?,?,?, ?,?, ?,?,?, ?, ?,?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?,?,?,?,?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?, ?,?,?, ?,?, ?,?,?, ?, ?,?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		type=excluded.type, library_id=excluded.library_id, parent_id=excluded.parent_id, name=excluded.name,
 		original_title=excluded.original_title, sort_name=excluded.sort_name, overview=excluded.overview,
@@ -333,6 +335,7 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 		people=excluded.people,
 		set_name=excluded.set_name,
 		search_text=excluded.search_text,
+		name_key=excluded.name_key, original_title_key=excluded.original_title_key,
 		extra_type=excluded.extra_type, owner_id=excluded.owner_id,
 		video_type=excluded.video_type, iso_type=excluded.iso_type, remote_url=excluded.remote_url, bit_rate=excluded.bit_rate,
 		format=excluded.format, ts_timestamp=excluded.ts_timestamp`
@@ -341,6 +344,11 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 	// title (items.sort.R8). Search text still sees the title as given.
 	searchText := itemSearchText(item)
 	sortKey := item.SortKey()
+	// The folded keys the search-hints predicate compares against
+	// (migration 0067): stored, because the fold is a Go function that no
+	// index can serve from a call per row.
+	nameKey := storage.SearchKey(item.Name)
+	originalTitleKey := storage.SearchKey(item.OriginalTitle)
 
 	err = s.withTx(ctx, func(ex dbtx) error {
 		if _, err := ex.ExecContext(ctx, query,
@@ -358,6 +366,7 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 			peopleJSON,
 			item.SetName,
 			searchText,
+			nameKey, originalTitleKey,
 			item.DateCreated,
 			item.ExtraType, idPtrToAny(item.OwnerID),
 			item.VideoType, item.IsoType, item.RemoteURL, ptrToAny(item.BitRate),

@@ -291,13 +291,16 @@ func registerNamed(ctx context.Context, ex dbtx, item storage.Item) error {
 		if n > 100 {
 			n = 100
 		}
-		args := make([]any, 0, n*3)
+		args := make([]any, 0, n*4)
 		ph := make([]string, n)
 		for i, r := range rows[:n] {
-			ph[i] = "(?,?,?)"
-			args = append(args, r.id, r.kind, r.name)
+			ph[i] = "(?,?,?,?)"
+			// search_key is the stored fold the names half of the search
+			// filters on (migration 0067); it follows the winning spelling,
+			// so it is rewritten together with the name below.
+			args = append(args, r.id, r.kind, r.name, storage.SearchKey(r.name))
 		}
-		if _, err := ex.ExecContext(ctx, "INSERT INTO named_items (id, kind, name) VALUES "+strings.Join(ph, ",")+" ON CONFLICT(id) DO UPDATE SET name = excluded.name WHERE excluded.name < named_items.name", args...); err != nil {
+		if _, err := ex.ExecContext(ctx, "INSERT INTO named_items (id, kind, name, search_key) VALUES "+strings.Join(ph, ",")+" ON CONFLICT(id) DO UPDATE SET name = excluded.name, search_key = excluded.search_key WHERE excluded.name < named_items.name", args...); err != nil {
 			return err
 		}
 		rows = rows[n:]
@@ -368,8 +371,8 @@ func (s *Store) backfillNamed(ctx context.Context) error {
 			}
 			rows.Close()
 			for _, n := range names {
-				if _, err := ex.ExecContext(ctx, `INSERT OR IGNORE INTO named_items (id, kind, name) VALUES (?,?,?)`,
-					string(storage.NamedID(q.kind, n)), string(q.kind), n); err != nil {
+				if _, err := ex.ExecContext(ctx, `INSERT OR IGNORE INTO named_items (id, kind, name, search_key) VALUES (?,?,?,?)`,
+					string(storage.NamedID(q.kind, n)), string(q.kind), n, storage.SearchKey(n)); err != nil {
 					return err
 				}
 			}

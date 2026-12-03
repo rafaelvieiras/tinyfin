@@ -110,7 +110,10 @@ type SearchQuery struct {
 	// initial then sorts ahead of the lower-case sort names of everything
 	// else of equal rank); otherwise every name folds to lower case.
 	KeepPersonCase bool
-	// Limit < 0 counts without returning rows.
+	// Limit < 0 counts without returning rows; Limit > 0 keeps the first
+	// Limit results and Total counts those kept (search.hints.R9), leaving
+	// Offset for the caller, which skips from the kept rows; Offset without a
+	// Limit skips from the whole match set, which Total then counts.
 	Limit  int
 	Offset int
 }
@@ -121,7 +124,8 @@ type SearchHit struct {
 	Named *NamedRef
 }
 
-// SearchPage is a page of hits; Total counts the matches before paging.
+// SearchPage is a page of hits; Total counts the matches before paging, or,
+// with a Limit, what the Limit kept (search.hints.R9).
 type SearchPage struct {
 	Hits  []SearchHit
 	Total int

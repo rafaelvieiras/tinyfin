@@ -89,7 +89,14 @@ func New(path string) (*Store, error) {
 		return nil, err
 	}
 
-	return &Store{db: db, ex: db, namedFilled: new(atomic.Bool)}, nil
+	st := &Store{db: db, ex: db, namedFilled: new(atomic.Bool)}
+	// Folded search keys are a Go function's output, so a database that
+	// predates them is filled here, once, before anything can search it.
+	if err := st.ensureSearchKeys(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return st, nil
 }
 
 // withTx runs fn against a single transaction, reusing s.ex's existing
