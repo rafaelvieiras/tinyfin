@@ -1,6 +1,6 @@
 {
   "counts": {
-    "pass": 972
+    "pass": 973
   },
   "scenarios": {
     "admin.auth.providers": "pass",
@@ -208,6 +208,7 @@
     "items.filter.resumable": "pass",
     "items.filter.years": "pass",
     "items.get.anonymous": "pass",
+    "items.get.date-last-media-added": "pass",
     "items.get.full-dto-ignores-list-options": "pass",
     "items.get.hidden-from-user": "pass",
     "items.get.movie": "pass",

@@ -1137,7 +1137,7 @@ func (s *Server) collectionVisible(ctx context.Context, sc itemsScope, box stora
 // playlistsFolderDto is the user's Playlists folder, listed after the
 // libraries in the library-views form.
 func (s *Server) playlistsFolderDto() baseItemDto {
-	return baseItemDto{
+	dto := baseItemDto{
 		Name:           "Playlists",
 		ServerID:       s.cfg.ServerID,
 		ID:             playlistsFolderItemID,
@@ -1145,17 +1145,27 @@ func (s *Server) playlistsFolderDto() baseItemDto {
 		Type:           "ManualPlaylistsFolder",
 		CollectionType: "playlists",
 	}
+	// Folder-shaped answers publish the member without being asked
+	// (items.get.R11); the reference reports the zero time on its Playlists
+	// view, which is the item this one stands in for.
+	setFolderDateLastMediaAdded(&dto)
+	return dto
 }
 
 // userRootDto is the user's root folder (the all-zero item id).
 func (s *Server) userRootDto() baseItemDto {
-	return baseItemDto{
+	dto := baseItemDto{
 		Name:     "Media Folders",
 		ServerID: s.cfg.ServerID,
 		ID:       userRootItemID,
 		IsFolder: true,
 		Type:     "UserRootFolder",
 	}
+	// Both callers are reads rather than listings (GET /Items/Root and
+	// GET /Items/{itemId} with the all-zero id), and the reference publishes
+	// the member on both (items.get.R11).
+	setFolderDateLastMediaAdded(&dto)
+	return dto
 }
 
 // shapeListItem applies the list-shaping options (Fields, EnableUserData,
@@ -1295,6 +1305,8 @@ func (s *Server) handleItemGet(w http.ResponseWriter, r *http.Request) {
 
 	switch norm {
 	case zeroGUID, userRootItemID:
+		// The user's root folder answers the member too: the reference reports
+		// the zero time there (items.get.R11), and userRootDto carries it.
 		writeJSON(w, http.StatusOK, s.userRootDto())
 		return
 	case playlistsFolderItemID:
@@ -1312,7 +1324,12 @@ func (s *Server) handleItemGet(w http.ResponseWriter, r *http.Request) {
 	item, err := s.store.GetItem(ctx, storage.ItemID(norm))
 	if err != nil {
 		if lib, libErr := s.store.GetLibrary(ctx, storage.LibraryID(norm)); libErr == nil && scope.libIDs[lib.ID] {
-			writeJSON(w, http.StatusOK, s.libraryBaseItemDto(ctx, lib))
+			// A library root read through this route is a folder-shaped answer
+			// like any other: the reference reports the zero time here
+			// (items.get.R11).
+			dto := s.libraryBaseItemDto(ctx, lib)
+			setFolderDateLastMediaAdded(&dto)
+			writeJSON(w, http.StatusOK, dto)
 			return
 		}
 		if dto, ok := s.namedItemByID(ctx, scope, norm); ok {
@@ -1329,6 +1346,10 @@ func (s *Server) handleItemGet(w http.ResponseWriter, r *http.Request) {
 	dto := s.baseItemDto(ctx, item)
 	s.applyExtraInfo(ctx, &dto, item)
 	s.applyTrickplay(ctx, &dto, item)
+	// A read publishes the member without being asked, which is the one place
+	// a listing and a read of the same item differ (items.get.R11): the
+	// listing gates it through Fields (items.latest.R6).
+	s.setDateLastMediaAdded(ctx, &dto, item)
 	if item.Type == storage.ItemTypePlaylist {
 		s.applyPlaylistDetail(ctx, &dto, item)
 	}

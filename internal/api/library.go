@@ -136,7 +136,11 @@ func (s *Server) writeUserViews(w http.ResponseWriter, r *http.Request, u storag
 	libs := s.viewLibraries(r.Context(), scope)
 	items := make([]baseItemDto, 0, len(libs)+1)
 	for _, lib := range libs {
-		items = append(items, s.libraryBaseItemDto(r.Context(), lib))
+		dto := s.libraryBaseItemDto(r.Context(), lib)
+		// A view is not a listing entry: the reference publishes the member
+		// on this route whether Fields names it or not (items.get.R11).
+		setFolderDateLastMediaAdded(&dto)
+		items = append(items, dto)
 	}
 	// The Playlists view is listed once the user can read a playlist, and it
 	// takes its place among the libraries like any other view
@@ -188,6 +192,10 @@ func (s *Server) foldersViewDto(ctx context.Context) baseItemDto {
 	if ac, ok := AuthFromContext(ctx); ok && ac != nil {
 		dto.UserData = s.userDataFor(ctx, ac.User.ID, storage.Item{ID: storage.ItemID(foldersViewID), Type: storage.ItemTypeUserView})
 	}
+	// A view publishes the member whether Fields names it or not
+	// (items.get.R11); every view the reference has reports the zero time, and
+	// this one answers the same way rather than standing out.
+	setFolderDateLastMediaAdded(&dto)
 	return dto
 }
 

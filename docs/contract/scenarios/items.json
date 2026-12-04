@@ -10326,6 +10326,206 @@
   ]
  },
  {
+  "id": "items.get.date-last-media-added",
+  "endpoint": "GET /Items/{itemId}",
+  "spec": "items.md#get",
+  "scope": "modern",
+  "tags": [
+   "items"
+  ],
+  "covers": [
+   "items.get.R11"
+  ],
+  "requires": [
+   "item:alpha",
+   "item:show",
+   "item:s01e01",
+   "item:s02e01",
+   "library:movies",
+   "library:shows",
+   "user:alice"
+  ],
+  "steps": [
+   {
+    "name": "the date the listing reports for the series, and its first season",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items",
+     "query": {
+      "ParentId": "{{library.shows.id}}",
+      "Recursive": "true",
+      "IncludeItemTypes": "Series",
+      "Fields": "DateLastMediaAdded"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Items[?Id={{item.show.id}}].DateLastMediaAdded",
+       "op": "exists"
+      }
+     ]
+    },
+    "capture": {
+     "seriesDate": "$.Items[?Id={{item.show.id}}].DateLastMediaAdded"
+    }
+   },
+   {
+    "name": "a single read of the series reports the same date without being asked",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.show.id}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Type",
+       "op": "eq",
+       "value": "Series"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.seriesDate}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "listing options do not gate the member on a single read",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.show.id}}",
+     "query": {
+      "Fields": "Overview"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.seriesDate}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "the per-user alias answers the same date",
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/Users/{{user.alice.id}}/Items/{{item.show.id}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.seriesDate}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "capture the seasons",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items",
+     "query": {
+      "ParentId": "{{item.show.id}}",
+      "Recursive": "true",
+      "IncludeItemTypes": "Season",
+      "SortBy": "IndexNumber"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 2
+      }
+     ]
+    },
+    "capture": {
+     "season1": "$.Items[0].Id"
+    }
+   },
+   {
+    "name": "a season reports the zero time",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.season1}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Type",
+       "op": "eq",
+       "value": "Season"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "0001-01-01T00:00:00.0000000Z"
+      }
+     ]
+    }
+   },
+   {
+    "name": "an episode has no such member",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.s01e01.id}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "absent"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a movie has no such member",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{item.alpha.id}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Type",
+       "op": "eq",
+       "value": "Movie"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "absent"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
   "id": "items.legacy.items-alias",
   "endpoint": "GET /Users/{userId}/Items",
   "spec": "items.md#legacy",
