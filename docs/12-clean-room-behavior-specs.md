@@ -168,6 +168,28 @@ confirmed live: omitted or anything but exactly `false` groups; `groupItems=fals
 flat list. `docs/11`'s prior note that jellyfin-web's own bundle always requests grouped results
 still holds — `groupItems` was not observed absent from a real jellyfin-web call.
 
+### An item that holds no media is never a card (implemented)
+
+The scan writes a `Series` row for a series folder even when nothing inside it is playable, and a `Season` row for
+a season folder that holds no episode — and the reference lists both (`GET /Items`, `GET /Shows/{id}/Seasons`,
+search). That part is shared behavior, verified on a probe library built for this question: a series folder with no
+files, one holding only a `poster.jpg`, one holding only an empty `Season 01/`, and an empty `Season 02/` beside a
+populated one all answered rows in `/Items`, and none of them ever answered a card in `/Items/Latest` — grouped,
+with `IncludeItemTypes=Series`, with `IncludeItemTypes=Season`, or on a request that names no library. Deleting a
+series' only episode and rescanning dropped its card from the row while its `Series` and `Season` rows survived;
+deleting the series folder removed all three.
+
+So the row here ranks on episodes, never on the `Season` rows that share the type list with them: a series with no
+episode at all does not rank into the pool, and a season that holds none is not chosen as the representative even
+when its folder was created after the newest episode. What this replaced was a ranking that took `MAX(date_created)`
+over `Episode` and `Season` rows alike, which let a leftover folder put a card with no picture, `ChildCount` 0 and
+no playstate in the middle of "recently added". The two tallies the bulk rule already reads decide the season case,
+so the guard costs no extra query.
+
+The same measurement settled `DateLastMediaAdded` for that shape: a `Series` with no episode reports the zero time
+(`0001-01-01T00:00:00.0000000Z`), not an omitted member, and a `Season` always reports the zero time — so the field
+that dates the card and the card itself agree on what "nothing was added" looks like.
+
 ### Fully watched series are excluded (implemented)
 
 Confirmed live against the reference server, black-box only (no reference source read for

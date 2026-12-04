@@ -210,6 +210,15 @@ func representativeOf(g *seriesGroup, episodeTotalOf, seasonTotalOf func(storage
 			}
 		}
 
+		// A season that holds no episode is never the card: the reference
+		// answers the series instead, which is where the media is
+		// (items.latest.R7). Reachable only from malformed data — a window
+		// item carrying no SeasonID next to a Season row — since the window
+		// is anchored on an episode, which normally names its own season.
+		if episodeTotalOf(seasonID) == 0 {
+			return g.seriesID
+		}
+
 		// docs/12: "more than one episode landed in the window, or the count
 		// landed in the window happens to equal that season's total episode
 		// count (i.e. even a single episode counts as bulk when it's the
@@ -266,8 +275,14 @@ func fullyWatched(state storage.SeriesWatchState) bool {
 // 6,187-item library, which is why a 16-card row cost 565 ms while the ranking
 // query itself took 16 ms (docs/15-response-cache-analysis.md).
 func (s *Server) tvShowsLatestGrouped(ctx context.Context, libID storage.LibraryID, limit int, userID storage.UserID) ([]latestCard, error) {
+	// The ranking is over episodes only, never over the Season rows: activity in
+	// this row is media arriving, and a Season row is written by the scan even
+	// when its folder holds nothing (measured on the reference — see
+	// items.latest.R7). Ranking on Season rows let a series that has no episode
+	// at all queue behind nothing but its own empty season, which then came out
+	// as a card with no picture and no children.
 	ranked, err := s.store.QuerySeriesLatestActivity(ctx, libID,
-		[]storage.ItemType{storage.ItemTypeEpisode, storage.ItemTypeSeason},
+		[]storage.ItemType{storage.ItemTypeEpisode},
 		latestSeriesPoolSize(limit))
 	if err != nil {
 		return nil, err

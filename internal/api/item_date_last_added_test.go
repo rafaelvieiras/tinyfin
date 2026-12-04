@@ -46,6 +46,20 @@ func TestDateLastMediaAddedMatchesTheNewestAddition(t *testing.T) {
 		t.Fatalf("a Season's DateLastMediaAdded = %+v, want the zero time", season.DateLastMediaAdded)
 	}
 
+	// A series folder that holds no media at all still gets a Series row from
+	// the scan (measured on the reference: it is listed in /Items, search and
+	// /Shows/{id}/Seasons) and it still answers DateLastMediaAdded — the zero
+	// time, not an omitted member (items.latest.R6).
+	silentSeriesID := upsertSeries(t, st, showsLib, "Silent Show", now.Add(-90*time.Hour))
+	upsertSeason(t, st, showsLib, silentSeriesID, "Silent Season 1", 1, now.Add(-90*time.Hour))
+	silent := itemByID(t, get, "/Items?parentId="+string(showsLib)+"&recursive=true&includeItemTypes=Series&fields=DateLastMediaAdded", string(silentSeriesID))
+	if silent.DateLastMediaAdded == nil {
+		t.Fatalf("DateLastMediaAdded missing from a Series that holds no episode: %+v", silent)
+	}
+	if !silent.DateLastMediaAdded.Time.IsZero() {
+		t.Fatalf("a Series that holds no episode must report the zero time, got %v", silent.DateLastMediaAdded.Time)
+	}
+
 	moviesLib := createTestLibrary(t, st, "Movies", storage.CollectionTypeMovies)
 	movieID := upsertMovie(t, st, moviesLib, "Plain Movie", now.Add(-time.Hour))
 	if movie := itemByID(t, get, "/Items?parentId="+string(moviesLib)+"&recursive=true&includeItemTypes=Movie&fields=DateLastMediaAdded", string(movieID)); movie.DateLastMediaAdded != nil {

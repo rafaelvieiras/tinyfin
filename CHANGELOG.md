@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- `GET /Items/Latest` no longer cards a folder that holds no media (issue #122). The scan keeps the `Series` and
+  `Season` rows of a folder whose files are gone — the reference does the same, and lists them in `/Items` and in
+  `/Shows/{id}/Seasons` — but the row that dates a card by the newest *episode* answers none for them, so a leftover
+  series folder no longer shows a season with no picture and `ChildCount` 0 in "recently added". The ranking reads
+  episodes only, and a season holding none is never the representative. `DateLastMediaAdded` for a series with no
+  episode is the zero time, like the reference, instead of an omitted member.
 - `GET /Search/Hints` answers a request with no `Limit` with its first hundred hints, like the reference, instead of
   every match (issue #116): a one-letter term on a production catalog returned 51 908 hints — 11.9 MB of JSON and
   13.4 s of CPU per request, from a query any client can repeat. An explicit `Limit` above 100 is still honored;

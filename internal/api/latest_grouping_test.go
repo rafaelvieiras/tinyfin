@@ -706,3 +706,55 @@ func rowNames(items []baseItemDto) []string {
 	}
 	return out
 }
+
+// TestItemsLatestNeverCardsAnItemWithNoMedia: a series folder that holds no
+// media still becomes a Series row (and an empty Season folder still becomes a
+// Season row) — measured on the reference, which lists both in /Items and in
+// /Shows/{id}/Seasons — but neither is a card in the row: activity here is
+// media arriving, and a row with nothing inside never answers one
+// (items.latest.R7). A season of a series that does have episodes is not carded
+// either while it holds none.
+func TestItemsLatestNeverCardsAnItemWithNoMedia(t *testing.T) {
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "gina", "ginapass")
+	token := loginToken(t, ts.URL, user.Name, "ginapass")
+	get := authedClient(t, ts.URL, token)
+
+	libID := createTestLibrary(t, st, "Legacy Shows", storage.CollectionTypeTVShows)
+	now := time.Now().UTC()
+
+	// A leftover folder: a series and a season, no episode anywhere.
+	emptySeriesID := upsertSeries(t, st, libID, "Empty Show", now.Add(-2*time.Hour))
+	emptySeasonID := upsertSeason(t, st, libID, emptySeriesID, "Season 1", 1, now.Add(-90*time.Minute))
+
+	if cards := latestGrouped(t, get, libID, "&limit=10"); len(cards) != 0 {
+		t.Fatalf("/Items/Latest carded a show that holds no episode: %v", rowNames(cards))
+	}
+
+	// The catalog still has both rows: this rule moves the row, not the items.
+	root := "/Items?parentId=" + string(libID) + "&recursive=true&includeItemTypes="
+	if series := itemByID(t, get, root+"Series", string(emptySeriesID)); series.Name != "Empty Show" {
+		t.Fatalf("the Series row must survive: %+v", series)
+	}
+	if season := itemByID(t, get, "/Items?parentId="+string(emptySeriesID)+"&includeItemTypes=Season", string(emptySeasonID)); season.Name != "Season 1" {
+		t.Fatalf("the Season row must survive: %+v", season)
+	}
+
+	// A series with media, and a second season folder that arrived later but
+	// holds nothing: the card belongs to the media, never to the empty season.
+	halfSeriesID := upsertSeries(t, st, libID, "Half Show", now.Add(-3*time.Hour))
+	halfSeasonID := upsertSeason(t, st, libID, halfSeriesID, "Season 1", 1, now.Add(-3*time.Hour))
+	episodeID := upsertEpisode(t, st, libID, halfSeriesID, halfSeasonID, "HS1E1", 1, now.Add(-1*time.Hour))
+	emptyLateSeasonID := upsertSeason(t, st, libID, halfSeriesID, "Season 2", 2, now.Add(-30*time.Minute))
+
+	cards := latestGrouped(t, get, libID, "&limit=10")
+	if len(cards) != 1 {
+		t.Fatalf("/Items/Latest = %v, want one card for the series that has an episode", rowNames(cards))
+	}
+	if cards[0].ID == string(emptyLateSeasonID) {
+		t.Fatalf("the card is the empty Season 2, want the series or its episode")
+	}
+	if cards[0].ID != string(episodeID) && cards[0].ID != string(halfSeriesID) {
+		t.Fatalf("card = %s:%s, want Half Show's episode or the series", cards[0].Type, cards[0].Name)
+	}
+}
