@@ -15,6 +15,9 @@ import (
 //     created — the two are different values and the home row is ordered by
 //     this one;
 //   - a Season and a library's root folder report the zero time;
+//   - a Series with no episode at all reports the zero time too, not an absent
+//     member: the scan writes a Series row for a folder that holds no media,
+//     and the reference still answers the member (items.latest.R6);
 //   - a Movie and an Episode do not report the member at all.
 //
 // The value is only produced when the request asks for it through Fields; the
@@ -25,14 +28,20 @@ func (s *Server) dateLastMediaAdded(ctx context.Context, item storage.Item) *wir
 		seriesID := item.ID
 		page, err := s.store.QueryItems(ctx, storage.ItemFilter{
 			SeriesID: &seriesID,
-			ItemTypes: []storage.ItemType{
-				storage.ItemTypeEpisode, storage.ItemTypeSeason,
-			},
-			SortBy: []storage.SortField{{By: storage.SortByDateCreated, Descending: true}},
-			Limit:  1,
+			// Episodes only: a Season row is written the day its folder
+			// appears, and the member is the newest *media*, so a series
+			// whose season folder arrived later than its last episode still
+			// reports the episode's date (items.latest.R6, measured).
+			ItemTypes: []storage.ItemType{storage.ItemTypeEpisode},
+			SortBy:    []storage.SortField{{By: storage.SortByDateCreated, Descending: true}},
+			Limit:     1,
 		})
 		if err != nil || len(page.Items) == 0 {
-			return nil
+			// No episode inside: the reference answers the zero time rather
+			// than omitting the member (measured on a series folder that holds
+			// no media) — items.latest.R6.
+			zero := wireTime{}
+			return &zero
 		}
 		latest := wireTime{page.Items[0].DateCreated}
 		return &latest
