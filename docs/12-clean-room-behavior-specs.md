@@ -189,9 +189,13 @@ so the guard costs no extra query.
 The same measurement settled `DateLastMediaAdded` for that shape: a `Series` with no episode reports the zero time
 (`0001-01-01T00:00:00.0000000Z`), not an omitted member, and a `Season` always reports the zero time — so the field
 that dates the card and the card itself agree on what "nothing was added" looks like — on the list route, which is
-the one that publishes the member as an option. The single-item route is a separate gap: the reference answers the
-member there for a `Series` and a `Season` without being asked, and this server answers it on neither form of that
-route (issue #124).
+the one that publishes the member as an option. The routes that are not listings publish it without being asked, and
+`Fields` gates it only in a listing (items.get.R11): measured on the read of a `Series`, a `Season`, a plain `Folder`,
+a `BoxSet` and a library root, on `GET /Items/Root`, on the all-zero item id and on every entry of
+`GET /Users/{userId}/Views` — while `GET /Library/MediaFolders` carries nothing. The probe also found the one folder
+whose value is not a constant: a playlist reports the instant media was last added to it, moving when an entry is
+added and staying put when one is removed or the playlist is renamed, so it stays without a member here until that
+instant is tracked (issue #125).
 
 ### Fully watched series are excluded (implemented)
 

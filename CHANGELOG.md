@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- `GET /Items/{id}` publishes `DateLastMediaAdded` (issue #124). The member was missing from every route that is not a
+  listing — the read, its per-user alias, `GET /Items/Root`, the all-zero item id and `GET /Users/{userId}/Views` —
+  while the reference answers it there without being asked and lets `Fields` gate it only in a listing. A `Series`
+  reports its newest episode's `DateCreated`, every other folder the zero time, and a `Movie`, an `Episode` or a named
+  item no member; a library root read through the route and each view of a user carry the zero time as well. A
+  `Playlist` stays without a member: its value is the instant of the last addition, which is not tracked yet
+  (issue #125).
 - `GET /Items/Latest` no longer cards a folder that holds no media (issue #122). The scan keeps the `Series` and
   `Season` rows of a folder whose files are gone — the reference does the same, and lists them in `/Items` and in
   `/Shows/{id}/Seasons` — but the row that dates a card by the newest *episode* answers none for them, so a leftover

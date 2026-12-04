@@ -136,7 +136,11 @@ func (s *Server) writeUserViews(w http.ResponseWriter, r *http.Request, u storag
 	libs := s.viewLibraries(r.Context(), scope)
 	items := make([]baseItemDto, 0, len(libs)+1)
 	for _, lib := range libs {
-		items = append(items, s.libraryBaseItemDto(r.Context(), lib))
+		dto := s.libraryBaseItemDto(r.Context(), lib)
+		// A view is not a listing entry: the reference publishes the member
+		// on this route whether Fields names it or not (items.get.R11).
+		setFolderDateLastMediaAdded(&dto)
+		items = append(items, dto)
 	}
 	// The Playlists view is listed once the user can read a playlist, and it
 	// takes its place among the libraries like any other view

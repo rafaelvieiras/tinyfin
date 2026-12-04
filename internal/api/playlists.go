@@ -944,6 +944,7 @@ func (s *Server) playlistsViewDto(ctx context.Context) baseItemDto {
 		MediaType:      "Unknown",
 		LocationType:   "FileSystem",
 	}
+	setFolderDateLastMediaAdded(&dto)
 	if ac, ok := AuthFromContext(ctx); ok && ac != nil {
 		dto.UserData = s.userDataFor(ctx, ac.User.ID, storage.Item{ID: storage.ItemID(playlistsViewID), Type: storage.ItemTypeUserView})
 	}
