@@ -192,6 +192,10 @@ func (s *Server) foldersViewDto(ctx context.Context) baseItemDto {
 	if ac, ok := AuthFromContext(ctx); ok && ac != nil {
 		dto.UserData = s.userDataFor(ctx, ac.User.ID, storage.Item{ID: storage.ItemID(foldersViewID), Type: storage.ItemTypeUserView})
 	}
+	// A view publishes the member whether Fields names it or not
+	// (items.get.R11); every view the reference has reports the zero time, and
+	// this one answers the same way rather than standing out.
+	setFolderDateLastMediaAdded(&dto)
 	return dto
 }
 

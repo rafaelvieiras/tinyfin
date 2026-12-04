@@ -98,6 +98,7 @@ func TestSingleReadPublishesDateLastMediaAdded(t *testing.T) {
 	wantZero("the user's root folder", single("/Items/Root").DateLastMediaAdded)
 	wantZero("the all-zero item id", single("/Items/"+zeroGUID).DateLastMediaAdded)
 	wantZero("the playlists folder", single("/Items/"+playlistsFolderItemID).DateLastMediaAdded)
+	wantZero("the plain folder view", single("/Items/"+foldersViewID).DateLastMediaAdded)
 
 	// Nothing playable and nothing named carries it.
 	wantAbsent("an Episode read", single("/Items/"+string(episodeID)).DateLastMediaAdded)
