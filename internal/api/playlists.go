@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/playlist"
@@ -446,6 +447,15 @@ func (s *Server) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
+		// Replacing the entries counts as an addition when the list it leaves
+		// is not empty: the reference moves DateLastMediaAdded forward for it,
+		// and leaves it alone for an empty replace (measured).
+		if len(entries) > 0 {
+			if err := s.recordPlaylistAddition(ctx, item.ID); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 	if body.Name != nil && strings.TrimSpace(*body.Name) != "" && *body.Name != item.Name {
 		item.Name, item.SortName = *body.Name, *body.Name
@@ -592,6 +602,14 @@ func (s *Server) handleAddToPlaylist(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	// An add that asked for no entry (an id the caller may not read, an empty
+	// ids parameter) is not an addition and does not move the member.
+	if len(add) > 0 {
+		if err := s.recordPlaylistAddition(ctx, item.ID); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -601,6 +619,13 @@ func (s *Server) writePlaylistEntries(ctx context.Context, id storage.ItemID, en
 	}
 	_, err := playlist.Refresh(ctx, s.store, id)
 	return err
+}
+
+// recordPlaylistAddition marks the playlist as having just received entries,
+// which is the instant its DateLastMediaAdded answers (playlists.item.R5).
+// Removing, reordering and renaming do not call it.
+func (s *Server) recordPlaylistAddition(ctx context.Context, id storage.ItemID) error {
+	return s.store.SetPlaylistLastAdded(ctx, id, time.Now().UTC())
 }
 
 // handleRemoveFromPlaylist is DELETE /Playlists/{playlistId}/Items: every

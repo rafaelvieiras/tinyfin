@@ -195,7 +195,7 @@ a `BoxSet` and a library root, on `GET /Items/Root`, on the all-zero item id and
 `GET /Users/{userId}/Views` — while `GET /Library/MediaFolders` carries nothing. The probe also found the one folder
 whose value is not a constant: a playlist reports the instant media was last added to it, moving when an entry is
 added and staying put when one is removed or the playlist is renamed, so it stays without a member here until that
-instant is tracked (issue #125).
+instant is tracked (issue #125, implemented in the section below).
 
 ### Fully watched series are excluded (implemented)
 
@@ -299,6 +299,45 @@ rather than chased further per the scope note above:
   than the reference server itself produces.
 
 ---
+
+## Playlists — `DateLastMediaAdded` is the instant of the last addition (implemented)
+
+A playlist is the one folder here whose `DateLastMediaAdded` is not a constant, and it is the one value nothing else
+in the server can produce: it is when entries were last **added**, not when the media they point at was scanned (an
+old movie added today has to report today) and not when the playlist was modified (a removal and a rename leave it
+alone). Probed on a throwaway `jellyfin/jellyfin:12.2`, reading `GET /Items/{id}` between steps:
+
+| what happened | `DateLastMediaAdded` | `DateCreated` |
+|---|---|---|
+| playlist created with two movies | `2026-12-05T18:56:10.813206Z` | `2026-12-05T18:56:10.0000000Z` |
+| one more movie added | `2026-12-05T18:56:12.0522088Z` — moved | unchanged |
+| one entry removed | unchanged | unchanged |
+| every entry removed | unchanged, member still present | unchanged |
+| the playlist renamed | unchanged | unchanged |
+| an entry moved to another index | unchanged | unchanged |
+| the entry list replaced by a non-empty `Ids` | moved forward | unchanged |
+| the entry list replaced by an empty `Ids` | unchanged | unchanged |
+| a repeated entry added again | moved forward | unchanged |
+| an add that answered `400` | unchanged | unchanged |
+| playlist created empty and never filled | **no member at all** | present |
+
+So the value is the instant of the last successful addition of at least one entry, kept at full wire precision — the
+sub-second fraction survives, unlike `DateCreated`, which the server truncates to the second. An empty playlist
+answers **no member** instead of the zero time, which is the opposite of what a `Season` or a library root does
+(`items.latest.R6`): the reference omits it there because it has nothing to report, and a zero would claim an
+addition at the beginning of time.
+
+It is published wherever a folder's value is published: the read routes answer it without being asked
+(`items.get.R11`), a listing only when `Fields=DateLastMediaAdded` asks for it (`items.latest.R6`, measured on a
+`GET /Items?includeItemTypes=Playlist`), and `GET /Playlists/{playlistId}` — the access and entry-ids document —
+carries it on neither server.
+
+Implemented as its own row (`playlist_last_added`, migration 0070) rather than a column of `items`: the item row is
+rewritten wholesale by every refresh that recomputes a playlist's genres and running time, so a column there would
+have to be carried through that write, while the row's **absence** is exactly the "nothing was ever added" answer
+that keeps the member absent. Three paths write it — creating with entries, `POST /Playlists/{id}/Items`, and an
+update whose `Ids` leaves entries behind — and nothing else does; removing, reordering and renaming cannot move it by
+construction (`playlists.item.R5`, scenario `playlists.item.date-last-media-added`).
 
 ## Movie detail page — image tags for Backdrop and Logo
 

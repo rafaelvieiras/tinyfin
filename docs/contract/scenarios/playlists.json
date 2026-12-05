@@ -5197,5 +5197,387 @@
     }
    }
   ]
+ },
+ {
+  "id": "playlists.item.date-last-media-added",
+  "endpoint": "GET /Items/{itemId}",
+  "spec": "playlists.md#item",
+  "scope": "modern",
+  "tags": [
+   "playlists"
+  ],
+  "covers": [
+   "playlists.item.R5"
+  ],
+  "requires": [
+   "item:szeta",
+   "item:syankee",
+   "item:sxray",
+   "library:search"
+  ],
+  "steps": [
+   {
+    "name": "creating a playlist with entries answers the instant of that addition",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Playlists",
+     "body": {
+      "Name": "Conf PL DLMA",
+      "Ids": [
+       "{{item.szeta.id}}",
+       "{{item.syankee.id}}"
+      ],
+      "IsPublic": true
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Id",
+       "op": "hex32"
+      }
+     ]
+    },
+    "capture": {
+     "pl": "$.Id"
+    }
+   },
+   {
+    "name": "the read carries the member, at wire precision, and not the item's own DateCreated",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "exists"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "matches",
+       "value": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d+Z$"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "ne",
+       "value": "0001-01-01T00:00:00.0000000Z"
+      }
+     ]
+    },
+    "capture": {
+     "v1": "$.DateLastMediaAdded",
+     "created": "$.DateCreated"
+    }
+   },
+   {
+    "name": "adding an entry moves it forward",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Playlists/{{capture.pl}}/Items",
+     "query": {
+      "ids": "{{item.sxray.id}}"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "the member moved",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "ne",
+       "value": "{{capture.v1}}"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "ne",
+       "value": "0001-01-01T00:00:00.0000000Z"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "ne",
+       "value": "{{capture.created}}"
+      }
+     ]
+    },
+    "capture": {
+     "v2": "$.DateLastMediaAdded"
+    }
+   },
+   {
+    "name": "removing an entry leaves it where it was",
+    "as": "admin",
+    "request": {
+     "method": "DELETE",
+     "path": "/Playlists/{{capture.pl}}/Items",
+     "query": {
+      "entryIds": "{{item.szeta.id}}"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "still the instant of the last addition",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.v2}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "renaming the playlist does not touch it",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Playlists/{{capture.pl}}",
+     "body": {
+      "Name": "Conf PL DLMA renamed"
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "the rename left the member alone",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Name",
+       "op": "eq",
+       "value": "Conf PL DLMA renamed"
+      },
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.v2}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "reordering an entry does not touch it either",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Playlists/{{capture.pl}}/Items/{{item.sxray.id}}/Move/0"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "the reorder left the member alone",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.v2}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "replacing the entries with an empty list is not an addition",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Playlists/{{capture.pl}}",
+     "body": {
+      "Ids": []
+     }
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "the emptied playlist still answers the last addition it ever had",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.v2}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a listing publishes the member only when Fields asks for it",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items",
+     "query": {
+      "includeItemTypes": "Playlist",
+      "recursive": "true",
+      "fields": "DateLastMediaAdded",
+      "searchTerm": "Conf PL DLMA renamed"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Items[0].DateLastMediaAdded",
+       "op": "eq",
+       "value": "{{capture.v2}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "without Fields the listing carries no member",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items",
+     "query": {
+      "includeItemTypes": "Playlist",
+      "recursive": "true",
+      "searchTerm": "Conf PL DLMA renamed"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Items[0].DateLastMediaAdded",
+       "op": "absent"
+      }
+     ]
+    }
+   },
+   {
+    "name": "the access document of the playlist does not carry it",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Playlists/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "absent"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a playlist nothing was ever added to publishes no member at all",
+    "as": "admin",
+    "request": {
+     "method": "POST",
+     "path": "/Playlists",
+     "body": {
+      "Name": "Conf PL DLMA empty",
+      "IsPublic": true
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Id",
+       "op": "hex32"
+      }
+     ]
+    },
+    "capture": {
+     "empty": "$.Id"
+    }
+   },
+   {
+    "name": "the empty playlist answers no member, not the zero time",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Items/{{capture.empty}}"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.DateLastMediaAdded",
+       "op": "absent"
+      }
+     ]
+    }
+   }
+  ],
+  "cleanup": [
+   {
+    "name": "delete the playlist",
+    "as": "admin",
+    "request": {
+     "method": "DELETE",
+     "path": "/Items/{{capture.pl}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   },
+   {
+    "name": "delete the empty playlist",
+    "as": "admin",
+    "request": {
+     "method": "DELETE",
+     "path": "/Items/{{capture.empty}}"
+    },
+    "expect": {
+     "status": 204
+    }
+   }
+  ]
  }
 ]

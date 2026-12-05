@@ -120,6 +120,16 @@ func Create(ctx context.Context, store storage.Store, dataDir string, spec Spec)
 	if err := store.SetPlaylistEntries(ctx, item.ID, spec.Entries); err != nil {
 		return item, err
 	}
+	// A playlist created with entries answers a DateLastMediaAdded: the
+	// instant of the last addition is this one, kept at full precision (the
+	// item's own DateCreated is truncated to the second). A playlist created
+	// empty answers no member at all, so nothing is written here
+	// (playlists.item.R5).
+	if len(spec.Entries) > 0 {
+		if err := store.SetPlaylistLastAdded(ctx, item.ID, time.Now().UTC()); err != nil {
+			return item, err
+		}
+	}
 	return Refresh(ctx, store, item.ID)
 }
 

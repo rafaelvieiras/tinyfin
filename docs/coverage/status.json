@@ -2040,6 +2040,7 @@
     "playlists.create.variants",
     "playlists.delete",
     "playlists.entries.visibility",
+    "playlists.item.date-last-media-added",
     "playlists.update.rename",
     "playlists.view",
     "playstate.percent.folder",
@@ -2279,6 +2280,7 @@
     "playlists.delete",
     "playlists.entries.mutate",
     "playlists.entries.visibility",
+    "playlists.item.date-last-media-added",
     "playlists.item.metadata",
     "playlists.item.metadata-refresh",
     "playlists.item.userdata",
@@ -3679,6 +3681,7 @@
     "playlists.entries.mutate",
     "playlists.entries.paging",
     "playlists.entries.visibility",
+    "playlists.item.date-last-media-added",
     "playlists.item.metadata",
     "playlists.item.metadata-refresh",
     "playlists.item.userdata",
@@ -3712,6 +3715,7 @@
     "playlists.delete",
     "playlists.entries.mutate",
     "playlists.entries.visibility",
+    "playlists.item.date-last-media-added",
     "playlists.update",
     "playlists.update.entries",
     "playlists.users.grant",
@@ -3729,6 +3733,7 @@
    "web": true,
    "scenarios": [
     "playlists.acl.matrix",
+    "playlists.item.date-last-media-added",
     "playlists.update",
     "playlists.update.entries",
     "playlists.update.rename"
@@ -3746,6 +3751,7 @@
    "scenarios": [
     "playlists.acl.matrix",
     "playlists.entries.mutate",
+    "playlists.item.date-last-media-added",
     "playlists.item.metadata-refresh"
    ]
   },
@@ -3781,6 +3787,7 @@
     "playlists.acl.matrix",
     "playlists.auth.anonymous",
     "playlists.entries.mutate",
+    "playlists.item.date-last-media-added",
     "playlists.item.metadata-refresh",
     "playlists.users.grant"
    ]
@@ -3796,7 +3803,8 @@
    "web": false,
    "scenarios": [
     "playlists.acl.matrix",
-    "playlists.entries.mutate"
+    "playlists.entries.mutate",
+    "playlists.item.date-last-media-added"
    ]
   },
   {

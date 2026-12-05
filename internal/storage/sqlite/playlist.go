@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
@@ -90,4 +91,28 @@ func (s *Store) SetPlaylistEntries(ctx context.Context, id storage.ItemID, entri
 		}
 		return nil
 	})
+}
+
+// PlaylistLastAdded implements storage.PlaylistStore's method of the same
+// name: the instant entries were last added, absent when none ever was.
+func (s *Store) PlaylistLastAdded(ctx context.Context, id storage.ItemID) (time.Time, bool, error) {
+	var at time.Time
+	err := s.ex.QueryRowContext(ctx, `SELECT last_added_at FROM playlist_last_added WHERE playlist_id = ?`, string(id)).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("sqlite: reading when a playlist was last added to: %w", err)
+	}
+	return at.UTC(), true, nil
+}
+
+// SetPlaylistLastAdded implements storage.PlaylistStore's method of the same
+// name.
+func (s *Store) SetPlaylistLastAdded(ctx context.Context, id storage.ItemID, t time.Time) error {
+	if _, err := s.exec(ctx, `INSERT INTO playlist_last_added (playlist_id, last_added_at) VALUES (?,?)
+		ON CONFLICT(playlist_id) DO UPDATE SET last_added_at=excluded.last_added_at`, string(id), t.UTC()); err != nil {
+		return fmt.Errorf("sqlite: recording when a playlist was last added to: %w", err)
+	}
+	return nil
 }
