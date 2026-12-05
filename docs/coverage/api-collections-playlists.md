@@ -34,13 +34,13 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 
 | Status | Route | Auth | Web | Tests | What Tinyfin does / notes |
 |---|---|---|---|---|---|
-| ✅ supported | `POST /Playlists` | DefaultAuthorization | yes | 24/24 |  |
-| ✅ supported | `GET /Playlists/{playlistId}` | DefaultAuthorization | yes | 13/13 |  |
-| ✅ supported | `POST /Playlists/{playlistId}` | DefaultAuthorization | yes | 4/4 |  |
-| ✅ supported | `DELETE /Playlists/{playlistId}/Items` | DefaultAuthorization | yes | 3/3 |  |
+| ✅ supported | `POST /Playlists` | DefaultAuthorization | yes | 25/25 |  |
+| ✅ supported | `GET /Playlists/{playlistId}` | DefaultAuthorization | yes | 14/14 |  |
+| ✅ supported | `POST /Playlists/{playlistId}` | DefaultAuthorization | yes | 5/5 |  |
+| ✅ supported | `DELETE /Playlists/{playlistId}/Items` | DefaultAuthorization | yes | 4/4 |  |
 | ✅ supported | `GET /Playlists/{playlistId}/Items` | DefaultAuthorization | yes | 7/7 |  |
-| ✅ supported | `POST /Playlists/{playlistId}/Items` | DefaultAuthorization | yes | 5/5 |  |
-| ✅ supported | `POST /Playlists/{playlistId}/Items/{itemId}/Move/{newIndex}` | DefaultAuthorization |  | 2/2 |  |
+| ✅ supported | `POST /Playlists/{playlistId}/Items` | DefaultAuthorization | yes | 6/6 |  |
+| ✅ supported | `POST /Playlists/{playlistId}/Items/{itemId}/Move/{newIndex}` | DefaultAuthorization |  | 3/3 |  |
 | ✅ supported | `GET /Playlists/{playlistId}/Users` | DefaultAuthorization |  | 4/4 |  |
 | ✅ supported | `DELETE /Playlists/{playlistId}/Users/{userId}` | DefaultAuthorization |  | 1/1 |  |
 | ✅ supported | `GET /Playlists/{playlistId}/Users/{userId}` | DefaultAuthorization |  | 2/2 |  |

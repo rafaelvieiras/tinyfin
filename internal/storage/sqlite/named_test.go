@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
@@ -155,6 +156,27 @@ func TestPlaylistAccessAndEntries(t *testing.T) {
 	if !reflect.DeepEqual(ents, []storage.ItemID{"m1", "m2", "m1"}) {
 		t.Fatalf("entries = %v", ents)
 	}
+	// When entries were last added is its own row: absent until something is
+	// added, and kept at the precision the wire format publishes (sub-second),
+	// which is the whole point of storing it (playlists.item.R5).
+	if at, ok, err := st.PlaylistLastAdded(ctx, "p1"); err != nil || ok {
+		t.Fatalf("last added before it was written = %v %v", at, err)
+	}
+	first := time.Date(2026, 12, 5, 18, 56, 10, 813206000, time.UTC)
+	if err := st.SetPlaylistLastAdded(ctx, "p1", first); err != nil {
+		t.Fatal(err)
+	}
+	at, ok, err := st.PlaylistLastAdded(ctx, "p1")
+	if err != nil || !ok || !at.Equal(first) || at.Nanosecond() == 0 {
+		t.Fatalf("last added = %v %v %v, want %v with fractions", at, ok, err, first)
+	}
+	second := first.Add(1500 * time.Millisecond)
+	if err := st.SetPlaylistLastAdded(ctx, "p1", second); err != nil {
+		t.Fatal(err)
+	}
+	if at, _, _ := st.PlaylistLastAdded(ctx, "p1"); !at.Equal(second) {
+		t.Fatalf("last added = %v, want the later instant %v", at, second)
+	}
 	// Only the readers see the playlist in a listing.
 	for _, tc := range []struct {
 		viewer storage.UserID
@@ -172,5 +194,8 @@ func TestPlaylistAccessAndEntries(t *testing.T) {
 	}
 	if _, err := st.GetPlaylistAccess(ctx, "p1"); err == nil {
 		t.Fatal("access survived the playlist")
+	}
+	if _, ok, err := st.PlaylistLastAdded(ctx, "p1"); err != nil || ok {
+		t.Fatalf("last added survived the playlist: %v %v", ok, err)
 	}
 }

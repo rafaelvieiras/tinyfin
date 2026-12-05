@@ -131,6 +131,7 @@ and `mediaType` in the query are the older form and take precedence over the bod
 - **playlists.item.R2** `Genres` and `Studios` are the distinct genres and studios of the entries in order of first appearance, `OfficialRating` the lowest rating of the entries (those with a rating), updated when the entries change. **Divergence:** the reference refreshes this metadata after an entry change only sometimes; the scenario that adds and removes entries is skipped on the reference (the metadata of a freshly created playlist is checked on both).
 - **playlists.item.R3** The genres and studios a playlist carries make it a carrier of those names: `GET /Genres?IncludeItemTypes=Playlist` lists them, and search finds the playlist by name for users who may read it.
 - **playlists.item.R4** `UserData` of a `Video` playlist has `UnplayedItemCount` (distinct entries not played), `PlayedPercentage` (share of distinct entries played) and `Played` true when all are.
+- **playlists.item.R5** `DateLastMediaAdded` of a playlist is the instant entries were last **added** to it, kept at wire precision (fractions of a second, unlike the item's `DateCreated`, which is truncated to the second). Measured on the reference: creating a playlist with entries answers that instant; `POST /Playlists/{playlistId}/Items` moves it forward; replacing the entry list with a non-empty `Ids` moves it (a repeated id counts as an addition); removing an entry, replacing with an empty `Ids`, reordering an entry and renaming the playlist leave it unchanged; an add that answers `4xx` does not move it. A playlist nothing was ever added to — created empty and never filled, or one whose entries were all removed before anything else happened — publishes **no member at all** rather than the zero time. It is published wherever a folder's value is published: on the read routes without being asked, and in a listing only when `Fields=DateLastMediaAdded` asks for it (`items.get.R11`, `items.latest.R6`). `GET /Playlists/{playlistId}` (the access + entry-ids document) does not carry it.
 
 ## Index of rules to scenarios
 
@@ -175,3 +176,4 @@ and `mediaType` in the query are the older form and take precedence over the bod
 | `playlists.item.R3` | `playlists.item.metadata` |
 | `playlists.item.R3` | `playlists.item.metadata-refresh` |
 | `playlists.item.R4` | `playlists.item.userdata` |
+| `playlists.item.R5` | `playlists.item.date-last-media-added` |

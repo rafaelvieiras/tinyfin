@@ -20,10 +20,10 @@ import (
 //   - every other folder reports the zero time — measured on a Season, a
 //     library's root folder, a plain Folder and a BoxSet;
 //   - a Playlist is the one folder whose value is not the zero time: the
-//     reference reports the last time its contents changed, so a playlist
-//     created a moment ago answers that instant and adding items moves it
-//     forward. Playlists report no member here instead of a wrong zero
-//     (issue #125);
+//     reference reports the instant entries were last added to it, so adding
+//     moves the value forward while removing an entry, reordering and renaming
+//     leave it alone, and a playlist nothing was ever added to publishes no
+//     member at all instead of the zero time (measured, playlists.item.R5);
 //   - a Movie, an Episode and the named items (Genre, Studio, Person) are not
 //     folders and do not report the member at all.
 //
@@ -54,10 +54,14 @@ func (s *Server) dateLastMediaAdded(ctx context.Context, item storage.Item) *wir
 		latest := wireTime{page.Items[0].DateCreated}
 		return &latest
 	case item.Type == storage.ItemTypePlaylist:
-		// The reference tracks when the contents of a playlist last changed;
-		// publishing the zero time here would be a wrong answer, so the member
-		// stays absent until that value is tracked (issue #125).
-		return nil
+		at, ok, err := s.store.PlaylistLastAdded(ctx, item.ID)
+		if err != nil || !ok {
+			// Nothing was ever added: the reference omits the member rather
+			// than answering the zero time (playlists.item.R5).
+			return nil
+		}
+		v := wireTime{at}
+		return &v
 	case isFolderType(item.Type):
 		return folderDateLastMediaAdded()
 	}

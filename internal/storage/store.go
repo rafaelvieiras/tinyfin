@@ -219,6 +219,15 @@ type PlaylistStore interface {
 	PlaylistEntries(ctx context.Context, id ItemID) ([]ItemID, error)
 	// SetPlaylistEntries replaces the entries of a playlist.
 	SetPlaylistEntries(ctx context.Context, id ItemID, entries []ItemID) error
+	// PlaylistLastAdded is the instant entries were last added to a
+	// playlist, and whether any ever was: a playlist that was created empty
+	// and never filled has no instant, which is not the same as one at the
+	// zero time (playlists.item.R5).
+	PlaylistLastAdded(ctx context.Context, id ItemID) (at time.Time, ok bool, err error)
+	// SetPlaylistLastAdded records that entries were added to a playlist at
+	// t. Only the add paths call it: removing, reordering and renaming leave
+	// the value alone.
+	SetPlaylistLastAdded(ctx context.Context, id ItemID, t time.Time) error
 }
 
 // UserStore covers accounts and auth tokens (the "Users, sessions,

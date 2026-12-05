@@ -1,6 +1,6 @@
 {
   "counts": {
-    "pass": 974
+    "pass": 975
   },
   "scenarios": {
     "admin.auth.providers": "pass",
@@ -477,6 +477,7 @@
     "playlists.entries.mutate": "pass",
     "playlists.entries.paging": "pass",
     "playlists.entries.visibility": "pass",
+    "playlists.item.date-last-media-added": "pass",
     "playlists.item.metadata": "pass",
     "playlists.item.metadata-refresh": "pass",
     "playlists.item.userdata": "pass",
