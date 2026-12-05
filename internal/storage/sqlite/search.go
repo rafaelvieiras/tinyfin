@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
@@ -88,6 +89,15 @@ func (s *Store) searchItemsByID(ctx context.Context, ids []storage.ItemID) (map[
 // only visible items do not carry is not a hit), so it is cut by walking the
 // candidate names in order and resolving a window of them: searchNamedHints.
 func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage.SearchPage, error) {
+	return s.searchHints(ctx, q, true)
+}
+
+// searchHints is SearchHints with the rank-class walk switchable: walk=false
+// evaluates the media and the names sides in one statement each, which is what
+// this answered before the classes were walked (issue #121). The differential
+// test asks both forms the same questions and compares the answers, so a cost
+// change cannot quietly change what a search returns.
+func (s *Store) searchHints(ctx context.Context, q storage.SearchQuery, walk bool) (storage.SearchPage, error) {
 	term := storage.SearchKey(q.Term)
 	if term == "" {
 		return storage.SearchPage{}, nil
@@ -105,7 +115,7 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 			}
 			page.Total += n
 		}
-		if namedSQL, namedArgs := searchNamedSQL(q, term, -1, 0); namedSQL != "" {
+		if namedSQL, namedArgs := searchNamedSQL(q, term, namedClassAll, "", "", -1, 0); namedSQL != "" {
 			// A candidate whose every carrier is out of scope resolves to no
 			// name, and it is not a hit.
 			n, err := s.countSearchRows(ctx, "SELECT COUNT(*) FROM ("+namedSQL+") WHERE ref IS NOT NULL", namedArgs)
@@ -119,18 +129,26 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 
 	var rows []searchRow
 	if hasMedia {
-		args := mediaArgs
-		if q.Limit > 0 {
-			mediaSQL += " LIMIT ?"
-			args = append(append([]any{}, mediaArgs...), q.Limit)
+		if walk && q.Limit > 0 {
+			media, err := s.searchMediaClassRows(ctx, q, term, q.Limit)
+			if err != nil {
+				return storage.SearchPage{}, err
+			}
+			rows = append(rows, media...)
+		} else {
+			args := mediaArgs
+			if q.Limit > 0 {
+				mediaSQL += " LIMIT ?"
+				args = append(append([]any{}, mediaArgs...), q.Limit)
+			}
+			media, err := s.searchRows(ctx, mediaSQL, args)
+			if err != nil {
+				return storage.SearchPage{}, err
+			}
+			rows = append(rows, media...)
 		}
-		media, err := s.searchRows(ctx, mediaSQL, args)
-		if err != nil {
-			return storage.SearchPage{}, err
-		}
-		rows = append(rows, media...)
 	}
-	named, err := s.searchNamedHints(ctx, q, term, q.Limit)
+	named, err := s.searchNamedHints(ctx, q, term, q.Limit, walk)
 	if err != nil {
 		return storage.SearchPage{}, err
 	}
@@ -180,6 +198,71 @@ func (s *Store) SearchHints(ctx context.Context, q storage.SearchQuery) (storage
 	return page, nil
 }
 
+// searchPrefixUpper answers the exclusive upper bound of the range of stored
+// keys that start with term, and false when there is none: term is a folded key
+// (storage.SearchKey), so it is valid UTF-8, and incrementing its last rune
+// gives the first key that sorts after every key term is a prefix of. A term
+// ending in the largest rune has no such key, and the walk falls back to the
+// substring test.
+func searchPrefixUpper(term string) (string, bool) {
+	r, size := utf8.DecodeLastRuneInString(term)
+	if r == utf8.MaxRune {
+		return "", false
+	}
+	return term[:len(term)-size] + string(r+1), true
+}
+
+// searchMediaClassRows answers the media side of a page by rank class: the two
+// classes an index can serve — exact and prefix, which are one range on the
+// stored name key — run first, and the substring classes run only if that range
+// did not fill the page (issue #121).
+//
+// The classes are the rank's own cases (searchRankSQL), so a row belongs to
+// exactly one of them and walking them in rank order produces the order the
+// single statement produced: what changes is that a term whose prefix already
+// fills the page never runs the substring test over the whole match set.
+func (s *Store) searchMediaClassRows(ctx context.Context, q storage.SearchQuery, term string, limit int) ([]searchRow, error) {
+	sortTerm := storage.SortSearchKey(q.Term)
+	upper, ok := searchPrefixUpper(term)
+	if !ok {
+		query, args, ok := searchMediaSQL(q, term, sortTerm)
+		if !ok {
+			return nil, nil
+		}
+		query += " LIMIT ?"
+		return s.searchRows(ctx, query, append(args, limit))
+	}
+	prefixSQL, prefixArgs, ok := searchMediaSQLWhere(q, term, "items.name_key >= ? AND items.name_key < ?", []any{term, upper})
+	if !ok {
+		return nil, nil
+	}
+	rows, err := s.searchRows(ctx, prefixSQL+" LIMIT ?", append(prefixArgs, limit))
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) >= limit {
+		return rows, nil
+	}
+	// Everything the range did not answer: the word-end class, the season and
+	// episode class and the rest, in one statement with the substring test it
+	// has always used.
+	restPred := searchMediaMatchSQL + " AND NOT (items.name_key >= ? AND items.name_key < ?)"
+	restSQL, restArgs, ok := searchMediaSQLWhere(q, term, restPred, []any{term, sortTerm, term, term, upper})
+	if !ok {
+		return rows, nil
+	}
+	rest, err := s.searchRows(ctx, restSQL+" LIMIT ?", append(restArgs, limit-len(rows)))
+	if err != nil {
+		return nil, err
+	}
+	return append(rows, rest...), nil
+}
+
+// searchMediaMatchSQL is the substring test that decides whether a media item
+// matches the term at all: the stored name key, the sort name and the stored
+// original title, the three the rank reads.
+const searchMediaMatchSQL = "(instr(items.name_key, ?) > 0 OR instr(items.sort_name, ?) > 0 OR instr(items.original_title_key, ?) > 0)"
+
 // countSearchRows answers how many rows a side's ranked query returns.
 func (s *Store) countSearchRows(ctx context.Context, query string, args []any) (int, error) {
 	var n int
@@ -219,6 +302,14 @@ func (s *Store) searchRows(ctx context.Context, query string, args []any) ([]sea
 // ok is false when the request leaves media out or the filter matches nothing,
 // which is not an error: the names side still answers.
 func searchMediaSQL(q storage.SearchQuery, term, sortTerm string) (query string, args []any, ok bool) {
+	return searchMediaSQLWhere(q, term, searchMediaMatchSQL, []any{term, sortTerm, term})
+}
+
+// searchMediaSQLWhere builds the media side of the hints answer for one class of
+// the rank: cond is the class's predicate, whose bind values are condArgs, and
+// the rows come back ordered and ranked exactly as the union is ordered, so a
+// walk over the classes concatenates into that order.
+func searchMediaSQLWhere(q storage.SearchQuery, term, cond string, condArgs []any) (query string, args []any, ok bool) {
 	if q.NoMedia {
 		return "", nil, false
 	}
@@ -231,7 +322,6 @@ func searchMediaSQL(q storage.SearchQuery, term, sortTerm string) (query string,
 	// column instead of a Go call per row.
 	rank, rankArgs := searchRankSQL("items.name_key", "items.type", term)
 	where := parts.whereSQL
-	cond := "(instr(items.name_key, ?) > 0 OR instr(items.sort_name, ?) > 0 OR instr(items.original_title_key, ?) > 0)"
 	if where == "" {
 		where = "WHERE " + cond
 	} else {
@@ -241,9 +331,20 @@ func searchMediaSQL(q storage.SearchQuery, term, sortTerm string) (query string,
 		"FROM items " + parts.joinSQL + " " + where + " ORDER BY rk, sk, ref"
 	args = append(args, rankArgs...)
 	args = append(args, parts.args...)
-	args = append(args, term, sortTerm, term)
+	args = append(args, condArgs...)
 	return query, args, true
 }
+
+// namedClass is which rank classes a names-side pass asks for: the whole match
+// set, the classes an index can serve (exact and prefix, one range on the stored
+// search key), or everything the range did not answer.
+type namedClass int
+
+const (
+	namedClassAll namedClass = iota
+	namedClassPrefix
+	namedClassRest
+)
 
 // searchNamedSQL builds the names side of the hints answer: one row per
 // spelling of each requested kind that matches the term, with the spelling the
@@ -257,7 +358,7 @@ func searchMediaSQL(q storage.SearchQuery, term, sortTerm string) (query string,
 // of any spelling of it, so a spelling past the window sorts no earlier than
 // the window's last row, and no name the window did not reach can rank ahead of
 // a page the last row already ranks behind.
-func searchNamedSQL(q storage.SearchQuery, term string, limit, offset int) (query string, args []any) {
+func searchNamedSQL(q storage.SearchQuery, term string, class namedClass, lo, hi string, limit, offset int) (query string, args []any) {
 	var kinds []any
 	var inKinds []string
 	for _, kind := range q.Kinds {
@@ -294,9 +395,21 @@ func searchNamedSQL(q storage.SearchQuery, term string, limit, offset int) (quer
 	if parts.whereSQL != "" {
 		where = " AND " + strings.TrimPrefix(parts.whereSQL, "WHERE ")
 	}
+	match := "instr(search_key, ?) > 0"
+	matchArgs := []any{term}
+	switch class {
+	case namedClassPrefix:
+		// The exact and the prefix classes are one range on the stored key,
+		// which is the only part of this side an index can answer.
+		match = "search_key >= ? AND search_key < ?"
+		matchArgs = []any{lo, hi}
+	case namedClassRest:
+		match += " AND NOT (search_key >= ? AND search_key < ?)"
+		matchArgs = append(matchArgs, lo, hi)
+	}
 	query = "WITH w AS (" +
 		"SELECT kind AS kind, lower(name) AS k, name AS name, " + sortKeyRow + " AS skr, " + rank + " AS rk " +
-		"FROM named_items WHERE instr(search_key, ?) > 0 AND +kind IN (" + strings.Join(inKinds, ",") + ") " +
+		"FROM named_items WHERE " + match + " AND +kind IN (" + strings.Join(inKinds, ",") + ") " +
 		"ORDER BY rk, skr, name, kind LIMIT ? OFFSET ?" +
 		"), r AS (" +
 		"SELECT kind, k, name, skr, rk, (SELECT MIN(v.name) FROM (SELECT inm.name AS name FROM item_names inm " +
@@ -309,7 +422,7 @@ func searchNamedSQL(q storage.SearchQuery, term string, limit, offset int) (quer
 	// the window's select list), the name test, the kinds, the window, then the
 	// carriers' joins and where (inside the scalar subquery)
 	args = append(args, rankArgs...)
-	args = append(args, term)
+	args = append(args, matchArgs...)
 	args = append(args, kinds...)
 	args = append(args, limit, offset)
 	args = append(args, parts.args...)
@@ -336,63 +449,87 @@ type namedWindowRow struct {
 // second walk; it doubles when one is needed, and when a window yields nothing
 // at all the pass runs untruncated, because it is then visibility and not the
 // window that decides the page.
-func (s *Store) searchNamedHints(ctx context.Context, q storage.SearchQuery, term string, want int) ([]searchRow, error) {
-	window := -1
-	if want > 0 {
-		window = 2*want + 8
+//
+// With walk the candidates are asked for class by class: the exact and prefix
+// classes come from a range on the stored search key, and the substring classes
+// only run when that range did not fill a window (issue #121). The classes are
+// contiguous blocks of the ranking order, so walking them in turn is the order
+// one statement produced.
+func (s *Store) searchNamedHints(ctx context.Context, q storage.SearchQuery, term string, want int, walk bool) ([]searchRow, error) {
+	segments := []namedSegment{{class: namedClassAll}}
+	if walk && want > 0 {
+		if upper, ok := searchPrefixUpper(term); ok {
+			segments = []namedSegment{{class: namedClassPrefix, lo: term, hi: upper}, {class: namedClassRest, lo: term, hi: upper}}
+		}
 	}
-	offset := 0
 	seen := make(map[string]bool)
 	var kept []searchRow
-	for {
-		query, args := searchNamedSQL(q, term, window, offset)
-		if query == "" {
-			return nil, nil
+walk:
+	for _, seg := range segments {
+		window := -1
+		if want > 0 {
+			window = 2*want + 8
 		}
-		rows, err := s.searchNamedWindow(ctx, query, args)
-		if err != nil {
-			return nil, err
-		}
-		added := 0
-		for _, r := range rows {
-			key := r.kind + "\x00" + r.k
-			if seen[key] {
-				// the window is walked in an order where the first spelling
-				// of a name seen is the one the catalog spells it with
-				continue
+		offset := 0
+		for {
+			query, args := searchNamedSQL(q, term, seg.class, seg.lo, seg.hi, window, offset)
+			if query == "" {
+				return nil, nil
 			}
-			seen[key] = true
-			if !r.ref.Valid {
-				continue
+			rows, err := s.searchNamedWindow(ctx, query, args)
+			if err != nil {
+				return nil, err
 			}
-			added++
-			kept = append(kept, searchRow{src: r.kind, ref: r.ref.String, sk: r.sk.String, rk: r.rk})
-		}
-		if window < 0 || len(rows) < window {
-			break
-		}
-		if len(kept) >= want {
-			sortSearchRows(kept)
-			// Every name past the window sorts no earlier than the window's
-			// last row, so once that row ranks behind the page, the page is
-			// decided.
-			last, cut := rows[len(rows)-1], kept[want-1]
-			if last.rk > cut.rk || (last.rk == cut.rk && last.skr > cut.sk) {
+			added := 0
+			for _, r := range rows {
+				key := r.kind + "\x00" + r.k
+				if seen[key] {
+					// the window is walked in an order where the first spelling
+					// of a name seen is the one the catalog spells it with
+					continue
+				}
+				seen[key] = true
+				if !r.ref.Valid {
+					continue
+				}
+				added++
+				kept = append(kept, searchRow{src: r.kind, ref: r.ref.String, sk: r.sk.String, rk: r.rk})
+			}
+			if window < 0 || len(rows) < window {
+				// this class is exhausted
 				break
 			}
+			if len(kept) >= want {
+				sortSearchRows(kept)
+				// Every name past the window sorts no earlier than the window's
+				// last row, so once that row ranks behind the page, the page is
+				// decided — and so are the classes after this one, which rank
+				// no earlier.
+				last, cut := rows[len(rows)-1], kept[want-1]
+				if last.rk > cut.rk || (last.rk == cut.rk && last.skr > cut.sk) {
+					break walk
+				}
+			}
+			if added == 0 {
+				window, offset = -1, 0
+				continue
+			}
+			offset += window
+			window *= 2
 		}
-		if added == 0 {
-			window, offset = -1, 0
-			continue
-		}
-		offset += window
-		window *= 2
 	}
 	sortSearchRows(kept)
 	if want > 0 && len(kept) > want {
 		kept = kept[:want]
 	}
 	return kept, nil
+}
+
+// namedSegment is one class of the names walk and, for the classes an index
+// serves, the range of stored keys it covers.
+type namedSegment struct {
+	class  namedClass
+	lo, hi string
 }
 
 // searchNamedWindow runs one window of the names walk. The rows are put back in

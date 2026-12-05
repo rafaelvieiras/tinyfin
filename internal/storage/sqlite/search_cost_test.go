@@ -82,6 +82,11 @@ func searchScaleFixture(t *testing.T, n int) (*Store, *countingDB) {
 // so a page of 10 hits issued 12 statements. A page is now the union, one
 // statement for its media rows and one guard per named kind (which decides
 // whether that kind's pass over the catalog runs at all), whatever its length.
+//
+// The rank-class walk (issue #121) adds at most one more statement per side: the
+// range on the stored key runs first and the substring classes only run after it
+// when the range did not fill the page. That is a constant, not a function of the
+// page: four statements for a page of one and for a page of ten.
 func TestSearchHintsRunsOneStatementPerSide(t *testing.T) {
 	st, counter := searchScaleFixture(t, 40)
 	ctx := context.Background()
@@ -98,9 +103,10 @@ func TestSearchHintsRunsOneStatementPerSide(t *testing.T) {
 	if len(page.Hits) != 10 {
 		t.Fatalf("hits = %d, want 10", len(page.Hits))
 	}
-	// the union, one query for the media rows of the page, one guard
-	if got := counter.total(); got > 3 {
-		t.Fatalf("SearchHints issued %d statements for a 10-hit page, want at most 3", got)
+	// the union, one query for the media rows of the page, one guard, and the
+	// substring class the range did not fill
+	if got := counter.total(); got > 4 {
+		t.Fatalf("SearchHints issued %d statements for a 10-hit page, want at most 4", got)
 	}
 
 	// The count must not follow the page either: a smaller page is the same
@@ -112,8 +118,8 @@ func TestSearchHintsRunsOneStatementPerSide(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := counter.total(); got > 3 {
-		t.Fatalf("SearchHints issued %d statements for a 1-hit page, want at most 3", got)
+	if got := counter.total(); got > 4 {
+		t.Fatalf("SearchHints issued %d statements for a 1-hit page, want at most 4", got)
 	}
 }
 

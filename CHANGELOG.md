@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `GET /Search/Hints` walks the rank classes in order instead of ordering every match, so the cost of a page stops
+  following what the term matches (issue #121): on a copy of the production catalog (22 662 items, 62 123 names) a
+  page of ten hints for `o` went from 82 ms to 7 ms, for `e` from 86 ms to 22 ms, for `s` from 78 ms to 14 ms and for
+  `the` from 59 ms to 5 ms. The rank already classes a row (exact, prefix, word-end, season/episode, everything else)
+  and the first two are not substrings: exact is an equality on the folded key and prefix is a range over it, so those
+  arrive from two new indexes (`items.name_key`, `named_items.search_key`, migration 0071) and the substring classes
+  run only when the range did not fill the page — a term the range cannot fill costs what it cost. The walk is a
+  constant number of statements, never a function of the page, and the answer is unchanged: compared with the single
+  statement over the same catalog across thirteen terms, four limits, two kind sets, a scope and the count-only form,
+  the hits, their order and the totals are identical.
 - `GET /Search/Hints` ranks each side of its answer apart and cuts it to the page before merging them, so the cost of
   a page stops following the size of the catalog (issue #116): twenty hints for a one-letter term on a production
   catalog went from 939 ms to 107 ms, a hundred hints from 932 ms to 115 ms, and the names-only form from 845 ms to
