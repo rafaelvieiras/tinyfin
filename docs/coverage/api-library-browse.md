@@ -102,8 +102,8 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 |---|---|---|---|---|---|
 | ✅ supported *(no scenario)* | `GET /Shows/NextUp` | DefaultAuthorization | yes |  |  |
 | 🗓️ planned | `GET /Shows/Upcoming` | DefaultAuthorization | yes |  | Not implemented. (priority: low) |
-| ✅ supported | `GET /Shows/{seriesId}/Episodes` | DefaultAuthorization | yes | 6/6 |  |
-| ✅ supported | `GET /Shows/{seriesId}/Seasons` | DefaultAuthorization | yes | 6/6 |  |
+| ✅ supported | `GET /Shows/{seriesId}/Episodes` | DefaultAuthorization | yes | 7/7 |  |
+| ✅ supported | `GET /Shows/{seriesId}/Seasons` | DefaultAuthorization | yes | 7/7 |  |
 
 ## Studio
 

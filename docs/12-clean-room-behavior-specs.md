@@ -891,6 +891,59 @@ the request now returns all 153 items, matching `TotalRecordCount`.
 
 ---
 
+## Shows/Episodes — the anchor parameters (`AdjacentTo`, `StartItemId`)
+
+### The gap this resolves
+
+The Jellyfin Android TV client (0.19.10) plays an episode by building a *queue*: for a tapped
+`Episode` it calls `GET /Shows/{seriesId}/Episodes?startItemId={episodeId}&isMissing=false&limit=150`
+and starts the player at **position 0 of the returned list** (`SdkPlaybackHelper.getItems` →
+`PlaybackLauncher.launch(..., itemsPosition = 0)`). The reference answers that call with the list
+*beginning at the requested episode*, so position 0 is the episode the viewer picked. Tinyfin ignored
+`startItemId` entirely and answered the whole series, so `Items[0]` was always the first episode:
+tapping episode 3 played episode 1, for any episode of any series. The same handler also ignored
+`adjacentTo`, which the same client uses for the "previous episode" button of the episode screen.
+
+### Behavior, measured on the reference
+
+Probe library `ProbeShows124` (`/cache/probe-shows`, seven episodes over two seasons) on
+`jellyfin/jellyfin:12.2`, single-route calls with no other parameters:
+
+| Request | `TotalRecordCount` | `Items` |
+|---|---|---|
+| no anchor | 7 | every episode, season then episode number |
+| `startItemId` = S01E04 | 4 | S01E04, S01E05, S02E01, S02E02 |
+| `startItemId` = S01E01 | 7 | the whole series |
+| `startItemId` = S02E02 (last) | 1 | S02E02 |
+| `startItemId` = S01E04, `limit=2` | 4 | S01E04, S01E05 |
+| `startItemId` = S01E04, `startIndex=2` | 4 | S02E01, S02E02 (`StartIndex` 2) |
+| `startItemId` = S01E04, `seasonId` = season 1 | 2 | S01E04, S01E05 |
+| `adjacentTo` = S01E03 | 3 | S01E02, S01E03, S01E04 |
+| `adjacentTo` = S01E01 (first) | 2 | S01E01, S01E02 |
+| `adjacentTo` = S02E02 (last) | 2 | S02E01, S02E02 |
+| `adjacentTo` = S02E01 (season boundary) | 3 | S01E05, S02E01, S02E02 |
+| `adjacentTo` = S01E03, `limit=1` | 3 | S01E02 |
+| `adjacentTo` = a film's id | 0 | nothing |
+| `startItemId` = a film's id | 0 | nothing |
+| `adjacentTo` = S01E03 and `startItemId` = S01E04 | 0 | nothing |
+| `adjacentTo` = S01E03, `sortBy=SortName&sortOrder=Descending` | 3 | S01E02, S01E03, S01E04 (unchanged) |
+
+So: both anchors narrow the list in the route's own order (season, then episode number) *before*
+paging; the page (`startIndex`, `limit`) is cut from what the anchor left while `TotalRecordCount`
+counts it; an anchor outside the list empties the result instead of falling back to the whole list;
+`seasonId` narrows the candidate set the anchor is looked up in; and `sortBy`/`sortOrder` do not
+move either list — this route has its own order. `startItemId` combined with `adjacentTo` intersects
+(empty here, because the anchor is not inside the suffix the other one left).
+
+Measured edges that are *not* implemented, recorded instead of invented. `startItemId` with the
+all-zero GUID answers **400** on the reference; Tinyfin answers 200 with an empty list, and no client
+sends it. `isMissing` and `isVirtualUnaired` are still ignored here: the probe library held no missing
+and no virtual-unaired episode, so `isMissing=true` answering nothing and `isVirtualUnaired=true`
+answering all seven say nothing about whether the reference filters — that needs a library with a
+missing episode before a rule can be written, and none is claimed here.
+
+---
+
 ## Season detail — local per-season poster artwork recognition
 
 ### The gap this resolves

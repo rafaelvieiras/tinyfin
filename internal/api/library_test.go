@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
@@ -1294,6 +1295,108 @@ func TestItemGetUnplayedItemCount(t *testing.T) {
 				got = dto.UserData.UnplayedItemCount
 			}
 			t.Errorf("%s UserData.UnplayedItemCount = %v, want 2 (3 episodes, 1 played)", tc.name, got)
+		}
+	}
+}
+
+// TestShowEpisodesAnchorNarrowsTheList is items.episodes.R13: a request that
+// names an anchor gets a list that starts at it (startItemId) or is centred
+// on it (adjacentTo), in the route's own episode order, with the page cut
+// afterwards and TotalRecordCount counting what the anchor left. An anchor
+// that is not one of the series' episodes empties the result instead of
+// falling back to the whole list.
+func TestShowEpisodesAnchorNarrowsTheList(t *testing.T) {
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "grace", "gracepass")
+	token := loginToken(t, ts.URL, user.Name, "gracepass")
+	get := authedClient(t, ts.URL, token)
+
+	libID := createTestLibrary(t, st, "Anchored", storage.CollectionTypeTVShows)
+	series := storage.Item{Type: storage.ItemTypeSeries, LibraryID: libID, Name: "Anchored Series", Path: "/media/series/Anchored Series"}
+	if err := st.UpsertItem(context.Background(), series); err != nil {
+		t.Fatalf("UpsertItem series: %v", err)
+	}
+	seriesID := mustFindItemByName(t, st, libID, "Anchored Series")
+
+	one, two := 1, 2
+	seasonIDs := map[int]storage.ItemID{}
+	for _, n := range []int{1, 2} {
+		idx := n
+		name := fmt.Sprintf("Season %d", n)
+		season := storage.Item{Type: storage.ItemTypeSeason, LibraryID: libID, ParentID: &seriesID, SeriesID: &seriesID, Name: name, IndexNumber: &idx, Path: "/media/series/Anchored Series/" + name}
+		if err := st.UpsertItem(context.Background(), season); err != nil {
+			t.Fatalf("UpsertItem %s: %v", name, err)
+		}
+		seasonIDs[n] = mustFindItemByName(t, st, libID, name)
+	}
+
+	episodeIDs := map[string]storage.ItemID{}
+	for _, spec := range []struct {
+		key, name     string
+		season, index int
+	}{{"e1", "Episode One", 1, one}, {"e2", "Episode Two", 1, two}, {"e3", "Episode Three", 2, one}} {
+		seasonID := seasonIDs[spec.season]
+		seasonNo, index := spec.season, spec.index
+		episode := storage.Item{
+			Type: storage.ItemTypeEpisode, LibraryID: libID, ParentID: &seasonID, SeriesID: &seriesID, SeasonID: &seasonID,
+			Name: spec.name, ParentIndexNumber: &seasonNo, IndexNumber: &index,
+			Path: fmt.Sprintf("/media/series/Anchored Series/Season 0%d/%s.mkv", spec.season, spec.name),
+		}
+		if err := st.UpsertItem(context.Background(), episode); err != nil {
+			t.Fatalf("UpsertItem %s: %v", spec.name, err)
+		}
+		episodeIDs[spec.key] = mustFindItemByName(t, st, libID, spec.name)
+	}
+
+	read := func(query string) ([]string, int, int) {
+		resp := get(http.MethodGet, "/Shows/"+string(seriesID)+"/Episodes"+query)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /Shows/{seriesId}/Episodes%s status = %d, want 200", query, resp.StatusCode)
+		}
+		var page baseItemDtoQueryResult
+		if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+			t.Fatalf("decoding Episodes%s: %v", query, err)
+		}
+		names := make([]string, 0, len(page.Items))
+		for _, it := range page.Items {
+			names = append(names, it.Name)
+		}
+		return names, page.TotalRecordCount, page.StartIndex
+	}
+
+	id := func(key string) string { return string(episodeIDs[key]) }
+	cases := []struct {
+		name  string
+		query string
+		want  []string
+		total int
+		start int
+	}{
+		{"no anchor lists the series", "", []string{"Episode One", "Episode Two", "Episode Three"}, 3, 0},
+		{"startItemId runs to the end", "?startItemId=" + id("e2"), []string{"Episode Two", "Episode Three"}, 2, 0},
+		{"startItemId of the first episode is the whole series", "?startItemId=" + id("e1"), []string{"Episode One", "Episode Two", "Episode Three"}, 3, 0},
+		{"startItemId of the last episode is one item", "?startItemId=" + id("e3"), []string{"Episode Three"}, 1, 0},
+		{"a limit cuts the page but not the total", "?startItemId=" + id("e1") + "&limit=1", []string{"Episode One"}, 3, 0},
+		{"startIndex moves inside what the anchor left", "?startItemId=" + id("e2") + "&startIndex=1", []string{"Episode Three"}, 2, 1},
+		{"a season narrows the anchor's list", "?seasonId=" + string(seasonIDs[1]) + "&startItemId=" + id("e2"), []string{"Episode Two"}, 1, 0},
+		{"adjacentTo centres on the episode", "?adjacentTo=" + id("e2"), []string{"Episode One", "Episode Two", "Episode Three"}, 3, 0},
+		{"adjacentTo of the first episode has no previous", "?adjacentTo=" + id("e1"), []string{"Episode One", "Episode Two"}, 2, 0},
+		{"adjacentTo crosses the season boundary", "?adjacentTo=" + id("e3"), []string{"Episode Two", "Episode Three"}, 2, 0},
+		{"a limit cuts the adjacent window", "?adjacentTo=" + id("e2") + "&limit=1", []string{"Episode One"}, 3, 0},
+		{"an anchor that is not an episode of the series empties the list", "?adjacentTo=" + string(seriesID), nil, 0, 0},
+		{"an unknown startItemId empties the list", "?startItemId=00000000000000000000000000000000", nil, 0, 0},
+	}
+	for _, tc := range cases {
+		got, total, start := read(tc.query)
+		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+			t.Errorf("%s: items = %v, want %v", tc.name, got, tc.want)
+		}
+		if total != tc.total {
+			t.Errorf("%s: TotalRecordCount = %d, want %d", tc.name, total, tc.total)
+		}
+		if start != tc.start {
+			t.Errorf("%s: StartIndex = %d, want %d", tc.name, start, tc.start)
 		}
 	}
 }

@@ -4625,6 +4625,7 @@
    "verified": true,
    "web": true,
    "scenarios": [
+    "items.episodes.anchor",
     "items.episodes.loose-files-seasons",
     "items.episodes.numbering-forms",
     "items.episodes.versions",
@@ -4643,6 +4644,7 @@
    "verified": true,
    "web": true,
    "scenarios": [
+    "items.episodes.anchor",
     "items.rating.other-read-paths",
     "items.seasons.episode-folder",
     "items.seasons.folder-without-videos",
