@@ -52,8 +52,19 @@ func TestIdleJobIsKilledAndItsDirectoryRemoved(t *testing.T) {
 		t.Fatalf("job dir %s missing right after Start: %v", dir, err)
 	}
 	waitGone(t, m, "sess-idle", 3*time.Second)
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("job dir %s still exists after the idle kill", dir)
+	// the watchdog leaves the job map before it removes the directory
+	// (stopIfCurrent deletes the entry, then teardown removes the dir), so the
+	// removal is polled for instead of assumed to have happened by now: a single
+	// stat here made the test fail on a runner whose RemoveAll was still busy.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job dir %s still exists 2s after the idle kill", dir)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	// the subprocess is gone too, not left running with no reader
 	if !job.Done() {
