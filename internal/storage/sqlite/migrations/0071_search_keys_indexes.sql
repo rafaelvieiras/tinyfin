@@ -1,0 +1,26 @@
+-- The two keys the search hints rank on, indexed so the two rank classes a
+-- range can answer are answered by one (issue #121).
+--
+-- The media half matched with `instr(name_key, ?) > 0 OR instr(sort_name, ?) > 0
+-- OR instr(original_title_key, ?) > 0` and ordered every match by (rank,
+-- sort_name, id), so a one-letter term cost what it matched — 14 283 of 22 662
+-- items — to answer a page of a hundred. The rank's first two classes are not
+-- substrings at all: exact is an equality on the folded key and prefix is a
+-- range, `key >= term AND key < term+1`. With this index a term whose prefix
+-- already fills the page never runs the substring test over the match set, and
+-- the range is walked in key order, so the sort only sees the prefix matches
+-- (and is bounded: the ORDER BY carries a LIMIT).
+--
+-- The names half has the same shape on named_items.search_key.
+--
+-- Measured, not assumed: original_title_key is deliberately left unindexed even
+-- though it is one of the three columns the predicate reads, because every test
+-- on it is a substring (instr) that no index can serve, and a row is classed by
+-- its name key only — a range there would answer a set the ranking interleaves
+-- with class 4. The same goes for a NOCASE index on items.sort_name: nothing
+-- compares that column case-insensitively.
+--
+-- The write cost is two more index rows per item and per name, paid once per
+-- scan, against a read a client can repeat as fast as it can ask.
+CREATE INDEX idx_items_name_key ON items(name_key);
+CREATE INDEX idx_named_items_search_key ON named_items(search_key);

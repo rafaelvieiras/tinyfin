@@ -49,3 +49,36 @@ Once implementation exists, this document should be checked against actual measu
 RSS at a few library sizes, RSS during a bounded scan, RSS during N concurrent Direct Play
 sessions with zero active transcodes) rather than left as an aspiration. Until then, the rules
 above are the commitment; the numbers come later.
+
+## Measured: the search hints rank classes (issue #121)
+
+The one read that still followed the size of the catalog was `GET /Search/Hints`. It matched with
+a substring test and then ordered every match, so a term that matches most of the catalog cost
+what it matched — a fourth of the items and four fifths of the names — to answer a page of a
+hundred. The rank it orders by already classes a row (exact, prefix, word-end, season/episode,
+everything else), and the first two of those classes are not substrings: exact is an equality on
+the folded key and prefix is a range over it. So the read now walks the classes in rank order and
+stops when the page is full, which is rule 1 above applied to a read: a better index, and no
+cache.
+
+Measured on a copy of the production catalog (22 662 items, 62 123 names) before the change, best
+of three, milliseconds for a page of ten / twenty / a hundred hints:
+
+| term | before (10 / 20 / 100) | after (10 / 20 / 100) |
+|---|---|---|
+| `o` | 82.1 / 82.5 / 92.9 | 7.2 / 8.3 / 14.2 |
+| `e` | 85.6 / 87.3 / 95.3 | 22.2 / 21.2 / 28.3 |
+| `s` | 77.7 / 79.8 / 87.5 | 14.0 / 15.1 / 19.6 |
+| `the` | 59.1 / 59.8 / 68.4 | 5.1 / 5.9 / 31.2 |
+| `zz` (matches 20 items, no prefix) | 56.9 / 57.3 / 68.4 | 58.0 / 57.7 / 61.7 |
+
+The last row is the point of the fallback: a term the index range cannot fill still runs the
+substring classes, and costs what it cost. No shape in the matrix is slower; the walk is a
+constant number of statements (one more per side at most), never a function of the page.
+
+The answer does not change: the walk was compared with the single statement over the same catalog
+across thirteen terms, four limits, two kind sets, a scope and the count-only form — identical
+hits, identical order, identical totals. The two tests that do this are
+`TestSearchSnapshotClassWalkMatchesTheSingleStatement` and `TestSearchSnapshotClassWalkCost` in
+`internal/storage/sqlite/search_snapshot_test.go`; they need a catalog snapshot and are skipped
+without `TINYFIN_SEARCH_SNAPSHOT`.
