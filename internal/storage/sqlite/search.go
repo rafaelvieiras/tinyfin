@@ -232,7 +232,7 @@ func (s *Store) searchMediaClassRows(ctx context.Context, q storage.SearchQuery,
 		query += " LIMIT ?"
 		return s.searchRows(ctx, query, append(args, limit))
 	}
-	prefixSQL, prefixArgs, ok := searchMediaSQLWhere(q, term, "items.name_key >= ? AND items.name_key < ?", []any{term, upper})
+	prefixSQL, prefixArgs, ok := searchMediaSQLClass(q, term, "items.name_key >= ? AND items.name_key < ?", []any{term, upper}, "idx_items_name_key")
 	if !ok {
 		return nil, nil
 	}
@@ -310,6 +310,17 @@ func searchMediaSQL(q storage.SearchQuery, term, sortTerm string) (query string,
 // the rows come back ordered and ranked exactly as the union is ordered, so a
 // walk over the classes concatenates into that order.
 func searchMediaSQLWhere(q storage.SearchQuery, term, cond string, condArgs []any) (query string, args []any, ok bool) {
+	return searchMediaSQLClass(q, term, cond, condArgs, "")
+}
+
+// searchMediaSQLClass is searchMediaSQLWhere with an index named for the items
+// table. The prefix class asks for idx_items_name_key by name: the range on the
+// stored key is the only thing that makes that statement read a handful of rows
+// instead of the catalog, and with a scope that filters by library the planner
+// otherwise picks the library index and applies the range to every row it scans
+// (issue #129 follow-up: a page of ten hints for a term the range cannot fill
+// cost two scans of the catalog, one for the range and one for the rest).
+func searchMediaSQLClass(q storage.SearchQuery, term, cond string, condArgs []any, indexedBy string) (query string, args []any, ok bool) {
 	if q.NoMedia {
 		return "", nil, false
 	}
@@ -327,8 +338,12 @@ func searchMediaSQLWhere(q storage.SearchQuery, term, cond string, condArgs []an
 	} else {
 		where += " AND " + cond
 	}
+	from := "FROM items "
+	if indexedBy != "" {
+		from = "FROM items INDEXED BY " + indexedBy + " "
+	}
 	query = "SELECT 'i' AS src, items.id AS ref, " + rank + " AS rk, items.sort_name AS sk " +
-		"FROM items " + parts.joinSQL + " " + where + " ORDER BY rk, sk, ref"
+		from + parts.joinSQL + " " + where + " ORDER BY rk, sk, ref"
 	args = append(args, rankArgs...)
 	args = append(args, parts.args...)
 	args = append(args, condArgs...)
