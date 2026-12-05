@@ -19386,5 +19386,384 @@
   "divergence": {
    "reason": "The reference reports the season directory as the Path of a Series whose library root is the series directory (`/course/Curso Series/Season 01` for a season at `/course/Curso Series/Season 01`); Tinyfin reports the series directory (docs/13-divergences.md, DIV-52). Everything else -- the name taken from the directory holding the season, the parent chain and the seasons below -- matches."
   }
+ },
+ {
+  "id": "items.episodes.anchor",
+  "endpoint": "GET /Shows/{seriesId}/Episodes",
+  "spec": "items.md#episodes",
+  "scope": "modern",
+  "tags": [
+   "items",
+   "shows"
+  ],
+  "covers": [
+   "items.episodes.R13"
+  ],
+  "requires": [
+   "library:sortshows",
+   "item:sortshow",
+   "item:sortshow-e11",
+   "item:sortshow-e12",
+   "item:sortshow-e21",
+   "item:alpha"
+  ],
+  "steps": [
+   {
+    "name": "the series lists every episode in season then episode order",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 3
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 3
+      },
+      {
+       "path": "$.Items[0].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e11.id}}"
+      },
+      {
+       "path": "$.Items[1].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e12.id}}"
+      },
+      {
+       "path": "$.Items[2].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e21.id}}"
+      }
+     ]
+    },
+    "capture": {
+     "first": "$.Items[0].Id",
+     "middle": "$.Items[1].Id",
+     "last": "$.Items[2].Id"
+    }
+   },
+   {
+    "name": "the series' seasons",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Seasons"
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 2
+      }
+     ]
+    },
+    "capture": {
+     "s1": "$.Items[0].Id"
+    }
+   },
+   {
+    "name": "startItemId begins at that episode and runs to the end",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "StartItemId": "{{item.sortshow-e12.id}}"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 2
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 2
+      },
+      {
+       "path": "$.Items[0].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e12.id}}"
+      },
+      {
+       "path": "$.Items[1].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e21.id}}"
+      },
+      {
+       "path": "$.StartIndex",
+       "op": "eq",
+       "value": 0
+      }
+     ]
+    }
+   },
+   {
+    "name": "the last episode leaves a list of one",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "StartItemId": "{{item.sortshow-e21.id}}"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 1
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 1
+      }
+     ]
+    }
+   },
+   {
+    "name": "a limit cuts the page, not the total",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "StartItemId": "{{item.sortshow-e11.id}}",
+      "Limit": "1"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 3
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 1
+      }
+     ]
+    }
+   },
+   {
+    "name": "startIndex moves inside what the anchor left",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "StartItemId": "{{item.sortshow-e12.id}}",
+      "StartIndex": "1"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 2
+      },
+      {
+       "path": "$.StartIndex",
+       "op": "eq",
+       "value": 1
+      },
+      {
+       "path": "$.Items[0].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e21.id}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "a season narrows what the anchor leaves",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "SeasonId": "{{capture.s1}}",
+      "StartItemId": "{{item.sortshow-e12.id}}"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 1
+      },
+      {
+       "path": "$.Items[0].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e12.id}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "adjacentTo centres on the episode",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "AdjacentTo": "{{item.sortshow-e12.id}}"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 3
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 3
+      },
+      {
+       "path": "$.Items[0].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e11.id}}"
+      },
+      {
+       "path": "$.Items[1].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e12.id}}"
+      },
+      {
+       "path": "$.Items[2].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e21.id}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "the first episode has no previous",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "AdjacentTo": "{{item.sortshow-e11.id}}"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 2
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 2
+      },
+      {
+       "path": "$.Items[0].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e11.id}}"
+      },
+      {
+       "path": "$.Items[1].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e12.id}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "the neighbour of the last episode of a season is in the next one",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "AdjacentTo": "{{item.sortshow-e21.id}}"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 2
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 2
+      },
+      {
+       "path": "$.Items[0].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e12.id}}"
+      },
+      {
+       "path": "$.Items[1].Id",
+       "op": "eq",
+       "value": "{{item.sortshow-e21.id}}"
+      }
+     ]
+    }
+   },
+   {
+    "name": "an anchor that is not an episode of the series leaves nothing",
+    "as": "admin",
+    "request": {
+     "method": "GET",
+     "path": "/Shows/{{item.sortshow.id}}/Episodes",
+     "query": {
+      "AdjacentTo": "{{item.alpha.id}}"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": [
+      {
+       "path": "$.TotalRecordCount",
+       "op": "eq",
+       "value": 0
+      },
+      {
+       "path": "$.Items",
+       "op": "len",
+       "value": 0
+      }
+     ]
+    }
+   }
+  ]
  }
 ]

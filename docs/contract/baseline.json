@@ -1,6 +1,6 @@
 {
   "counts": {
-    "pass": 973
+    "pass": 974
   },
   "scenarios": {
     "admin.auth.providers": "pass",
@@ -175,6 +175,7 @@
     "items.episode-numbering-2": "pass",
     "items.episode-numbering-3": "pass",
     "items.episode-numbering-season-folder": "pass",
+    "items.episodes.anchor": "pass",
     "items.episodes.loose-files-names-and-numbers": "pass",
     "items.episodes.loose-files-seasons": "pass",
     "items.episodes.numbering-forms": "pass",

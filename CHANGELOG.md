@@ -17,7 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
-- `GET /Items/{id}` publishes `DateLastMediaAdded` (issue #124). The member was missing from every route that is not a
+- `GET /Shows/{seriesId}/Episodes` honours `StartItemId` and `AdjacentTo`, so the Jellyfin Android TV client plays the
+  episode the viewer picked. That client plays an episode by asking for this route with `startItemId={episodeId}` and
+  starting the player at the first item it gets back; the parameter was ignored, so the list always began with the
+  first episode of the series and every tap played episode 1. The route now begins at the named episode
+  (`startItemId`) or centres on it (`adjacentTo`, at most three items) in its own season-then-episode order, narrows
+  by `seasonId` first, empties the result when the anchor is not one of the series' episodes, and reports in
+  `TotalRecordCount` what the anchor left rather than what the page kept.
+ The member was missing from every route that is not a
   listing — the read, its per-user alias, `GET /Items/Root`, the all-zero item id and `GET /Users/{userId}/Views` —
   while the reference answers it there without being asked and lets `Fields` gate it only in a listing. A `Series`
   reports its newest episode's `DateCreated`, every other folder the zero time, and a `Movie`, an `Episode` or a named

@@ -813,6 +813,41 @@ func (s *Server) handleShowEpisodes(w http.ResponseWriter, r *http.Request) {
 	}
 	all := page.Items
 	s.orderEpisodes(r.Context(), all)
+	// An anchor narrows the list before paging (items.episodes.R13): with
+	// startItemId the list begins at that episode and runs to the end, with
+	// adjacentTo it is the episode and its immediate neighbours, at most
+	// three. The route's own episode order decides both, so the neighbour
+	// of the last episode of a season is the first of the next one.
+	// TotalRecordCount counts what the anchor left, not the page.
+	total := page.TotalCount
+	for _, param := range []string{"startitemid", "adjacentto"} {
+		anchor := strings.TrimSpace(q.Get(param))
+		if anchor == "" {
+			continue
+		}
+		at := indexOfEpisode(all, storage.ItemID(anchor))
+		if at < 0 {
+			writeJSON(w, http.StatusOK, baseItemDtoQueryResult{
+				Items:            []baseItemDto{},
+				TotalRecordCount: 0,
+				StartIndex:       0,
+			})
+			return
+		}
+		if param == "startitemid" {
+			all = all[at:]
+		} else {
+			lo, hi := at, at
+			if at > 0 {
+				lo = at - 1
+			}
+			if at+1 < len(all) {
+				hi = at + 1
+			}
+			all = all[lo : hi+1]
+		}
+		total = len(all)
+	}
 	if offset > len(all) {
 		offset = len(all)
 	}
@@ -826,9 +861,21 @@ func (s *Server) handleShowEpisodes(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, baseItemDtoQueryResult{
 		Items:            items,
-		TotalRecordCount: page.TotalCount,
+		TotalRecordCount: total,
 		StartIndex:       offset,
 	})
+}
+
+// indexOfEpisode reports where an episode sits in the ordered list, or -1
+// when the id is not one of them (an anchor outside the list empties the
+// result rather than falling back to the whole list, items.episodes.R13).
+func indexOfEpisode(eps []storage.Item, id storage.ItemID) int {
+	for i := range eps {
+		if eps[i].ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // handleItemAncestors serves GET /Items/{itemId}/Ancestors — the breadcrumb
