@@ -162,13 +162,25 @@ func TestSearchHintsWalksTheRankClassesInOrder(t *testing.T) {
 // TestSearchHintsClassRangeUsesTheKeyIndexes is the plan half of the acceptance:
 // the class a range can answer must be answered by the index, not by scanning
 // the table.
+//
+// The media half is asked with a library filter, which is the shape that made the
+// planner abandon the range: with `library_id IN (...)` in front of it, a plan
+// measured on the production catalog searched idx_items_library_type and applied
+// the range to every row it scanned, so a term the range could not fill paid a
+// scan for the range and another for the rest (80.9 ms before the walk, 137.3 ms
+// after). The statement names the index for that reason, and naming it is what
+// this test pins: no plan can choose a scan once the statement says which index
+// to use.
 func TestSearchHintsClassRangeUsesTheKeyIndexes(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	mediaSQL, mediaArgs, ok := searchMediaSQLWhere(storage.SearchQuery{Items: storage.ItemFilter{}},
-		"a", "items.name_key >= ? AND items.name_key < ?", []any{"a", "b"})
+	mediaSQL, mediaArgs, ok := searchMediaSQLClass(storage.SearchQuery{Items: storage.ItemFilter{LibraryIDs: []storage.LibraryID{"lib"}}},
+		"a", "items.name_key >= ? AND items.name_key < ?", []any{"a", "b"}, "idx_items_name_key")
 	if !ok {
 		t.Fatal("no media statement")
+	}
+	if !strings.Contains(mediaSQL, "INDEXED BY idx_items_name_key") {
+		t.Fatalf("the prefix statement does not name the key index: %s", mediaSQL)
 	}
 	namedSQL, namedArgs := searchNamedSQL(storage.SearchQuery{Items: storage.ItemFilter{}, Kinds: []storage.NamedKind{storage.NamedGenre}},
 		"a", namedClassPrefix, "a", "b", 10, 0)
@@ -181,7 +193,7 @@ func TestSearchHintsClassRangeUsesTheKeyIndexes(t *testing.T) {
 		args  []any
 		want  string
 	}{
-		{"media", mediaSQL, mediaArgs, "USING INDEX idx_items_name_key"},
+		{"media", mediaSQL, mediaArgs, "SEARCH items USING INDEX idx_items_name_key"},
 		{"names", namedSQL, namedArgs, "USING INDEX idx_named_items_search_key"},
 	} {
 		rows, err := st.ex.QueryContext(ctx, "EXPLAIN QUERY PLAN "+c.query, c.args...)
