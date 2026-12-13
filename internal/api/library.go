@@ -140,19 +140,29 @@ func (s *Server) writeUserViews(w http.ResponseWriter, r *http.Request, u storag
 		// A view is not a listing entry: the reference publishes the member
 		// on this route whether Fields names it or not (items.get.R11).
 		setFolderDateLastMediaAdded(&dto)
+		// items.views.R9: a library root keys its display-preferences bucket on
+		// its own identifier, so a client can remember grid size and order per
+		// library. A client that resolves a library click from this listing
+		// needs the member non-null — one that dereferences it without a check
+		// dies on an entry without it.
+		dto.DisplayPreferencesID = string(lib.ID)
 		items = append(items, dto)
 	}
 	// The Playlists view is listed once the user can read a playlist, and it
 	// takes its place among the libraries like any other view
 	// (admin.libraries.R4).
 	if s.userHasPlaylists(r.Context(), scope) {
-		items = append(items, s.playlistsViewDto(r.Context()))
+		dto := s.playlistsViewDto(r.Context())
+		setViewDisplayPreferencesID(&dto)
+		items = append(items, dto)
 	}
 	// The plain folder view is listed only while the administrator keeps
 	// EnableFolderView on, and the reference sorts it among the libraries by
 	// its lower-case sort name (items.views.R8).
 	if s.loadServerConfiguration(r.Context()).EnableFolderView {
-		items = append(items, s.foldersViewDto(r.Context()))
+		dto := s.foldersViewDto(r.Context())
+		setViewDisplayPreferencesID(&dto)
+		items = append(items, dto)
 	}
 	sortLibraryItems(items)
 	if !hidden {
@@ -165,6 +175,16 @@ func (s *Server) writeUserViews(w http.ResponseWriter, r *http.Request, u storag
 		TotalRecordCount: len(items),
 		StartIndex:       0,
 	})
+}
+
+// setViewDisplayPreferencesID gives one of the view entries this server
+// synthesizes its display-preferences bucket (items.views.R9). The reference
+// keys a view that is not a library root on the entry's kind rather than on the
+// entry's own generated identifier, so the value survives a restart and two
+// views of the same kind share one bucket. A library root is the other case —
+// writeUserViews keys that one on the library's own identifier.
+func setViewDisplayPreferencesID(dto *baseItemDto) {
+	dto.DisplayPreferencesID = displayPreferencesIDFor(storage.ItemType(dto.Type))
 }
 
 // foldersViewID is the identifier of the plain folder view (items.views.R8).

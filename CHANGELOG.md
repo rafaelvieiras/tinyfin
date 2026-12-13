@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- `GET /UserViews` publishes `DisplayPreferencesId` on every entry, so the Jellyfin Android TV client opens a movies or
+  tvshows library instead of terminating. That client resolves the destination of a library click from this listing
+  and dereferences the member without a null check when the entry's collection type is `movies` or `tvshows`; it was
+  absent, so the client process ended before it asked for anything, which is why the failure left no trace on the
+  server. Both view routes now publish it whether or not `Fields` names it (the reference adds it to the field set of
+  that route on its own), keyed on the entry's own identifier for a library root — one bucket per library, so a client
+  can remember grid size and order per library — and on the entry's kind for the two view entries this server
+  synthesizes (`items.views.R9`).
 - `GET /Shows/{seriesId}/Episodes` honours `StartItemId` and `AdjacentTo`, so the Jellyfin Android TV client plays the
   episode the viewer picked. That client plays an episode by asking for this route with `startItemId={episodeId}` and
   starting the player at the first item it gets back; the parameter was ignored, so the list always began with the

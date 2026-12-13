@@ -1258,7 +1258,9 @@ keyed off its own individual identity instead. Since neither value needs to matc
 server's exact hash (they're opaque, per-server-instance identifiers, never compared across
 servers by a client), Tinyfin can use any deterministic hash producing the same shape (a
 fixed-length hex string) as long as it's stable across repeated requests for the same
-item/item-type.
+item/item-type. A library root is the folder-shaped case the rules above leave implicit: it keys on
+its own identifier, one bucket per library — see "Views listing — `DisplayPreferencesId` on every
+entry" below.
 
 **`SeriesStudio`.** The first studio/network name in the owning series' own studio list, when the
 series has one — a convenience so an episode/season card can show its network without a client
@@ -1286,6 +1288,51 @@ comparison now returns `Width`/`Height` matching its primary video stream's own 
 `CanDownload: true` for the admin test account.
 
 ---
+
+## Views listing — `DisplayPreferencesId` on every entry (implemented)
+
+### The gap this resolves
+
+An Android TV client resolves the destination of a library click from the views listing: for an
+entry whose `CollectionType` is `movies` or `tvshows` it takes `DisplayPreferencesId` and
+uses it without a null check, so an entry that carries no such member kills the client process
+instead of opening the library. Tinyfin published every other member of a view and not this one,
+which made every movies and tvshows library unreachable from that client while the server log
+stayed clean — the client died before it asked for the library itself, so nothing on the wire
+ever showed the failure.
+
+### Behavior, in prose (phase 1: read of the reference server's DTO assembly, on the maintainer's explicit request)
+
+- **Always published, `Fields` notwithstanding.** The route that answers the views listing adds
+  this member — alongside `PrimaryImageAspectRatio`, which Tinyfin already publishes — to the
+  field set it assembles its entries from, on its own, before any `Fields` value in the request is
+  considered. A narrow `Fields` list does not take it away. The legacy alias answers the same
+  body.
+- **Shape.** A 32-character lower-case hex string with no dashes: the dashless rendering of the
+  identifier the member is keyed on, not the dashed form a client puts in a request path.
+- **What it is keyed on, per entry kind.**
+  - A library root (`Type` `CollectionFolder`): the root's **own identifier**, the same 32-hex
+    string as its `Id`. Each library therefore owns a separate bucket, which is what lets a
+    client remember grid size and order per library.
+  - A view this server synthesizes — the plain folder view and the playlists view, both `Type`
+    `UserView` on this route: a value derived from the entry's **kind**, so it stays stable across
+    requests and restarts and is not the entry's own generated identifier. No client action
+    distinguishes one synthesized view from another beyond that stability, so which stable value
+    they share is the server's own business.
+  - Ordinary items elsewhere follow the item-type rule already recorded in "Episode DTO —
+    item-level video/permission/identity fields" (one bucket per item type, except a plain
+    folder, which keys on its own identifier).
+- **Not the same question as the item route.** On `/Items/{id}` the reference publishes the member
+  only when `Fields` names it. This section is about the views listing, where it is not optional.
+
+### Implementation findings
+
+`writeUserViews` in `internal/api/library.go` sets the member on every entry it builds: the
+library root's own id when the entry is a `CollectionFolder`, and `displayPreferencesIDFor` of the
+entry's item type when it is one of the two synthesized views — both helpers already existed for
+ordinary items. `TestUserViewsPublishDisplayPreferencesId` in
+`internal/api/library_displayprefs_test.go` asserts presence on both view routes, the 32-hex
+shape, per-library distinctness, and independence from `Fields`.
 
 ## Dashboard overview — the `GET /socket` realtime channel
 
