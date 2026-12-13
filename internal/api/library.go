@@ -142,10 +142,8 @@ func (s *Server) writeUserViews(w http.ResponseWriter, r *http.Request, u storag
 		setFolderDateLastMediaAdded(&dto)
 		// items.views.R9: a library root keys its display-preferences bucket on
 		// its own identifier, so a client can remember grid size and order per
-		// library. A client that resolves a library click from this listing
-		// needs the member non-null — one that dereferences it without a check
-		// dies on an entry without it.
-		dto.DisplayPreferencesID = string(lib.ID)
+		// library. libraryBaseItemDto already publishes it (items.get.R12 on
+		// the same rule), so this route inherits it rather than setting it.
 		items = append(items, dto)
 	}
 	// The Playlists view is listed once the user can read a playlist, and it

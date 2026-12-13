@@ -1322,8 +1322,9 @@ ever showed the failure.
   - Ordinary items elsewhere follow the item-type rule already recorded in "Episode DTO —
     item-level video/permission/identity fields" (one bucket per item type, except a plain
     folder, which keys on its own identifier).
-- **Not the same question as the item route.** On `/Items/{id}` the reference publishes the member
-  only when `Fields` names it. This section is about the views listing, where it is not optional.
+- **Not the same question as the item route.** On `/Items/{id}` the member is not added to a field
+  set the way it is here; that route answers in full (see the next section), which is a different
+  rule reaching the same member.
 
 ### Implementation findings
 
@@ -1333,6 +1334,43 @@ entry's item type when it is one of the two synthesized views — both helpers a
 ordinary items. `TestUserViewsPublishDisplayPreferencesId` in
 `internal/api/library_displayprefs_test.go` asserts presence on both view routes, the 32-hex
 shape, per-library distinctness, and independence from `Fields`.
+
+## Single item read — `DisplayPreferencesId` on a folder-shaped item (implemented)
+
+### The gap this resolves
+
+The views listing above is not the only place the same client reads this member. Before it opens
+a card, the Android TV client re-reads that item from `/Items/{id}` and replaces its own copy with
+the answer, then resolves the destination from that copy — and dereferences
+`DisplayPreferencesId` without a null check when the copy is folder-shaped. The views listing was
+fixed first, which made the library reachable (its grid loaded) while the second read still handed
+back a copy without the member, so the same click killed the client on the next attempt. The
+member therefore has to be published on the single read too, not only on the listing.
+
+### Behavior, in prose (phase 1: read of the reference server's DTO assembly, on the maintainer's explicit request)
+
+- **The single read answers in full.** Unlike a listing, the single-item route builds its answer
+  from the option set that enables every field (two fields are held back there, neither of them
+  this one), so a request that names no `Fields` at all still carries the member — the same reason
+  `DateLastMediaAdded` arrives there without being asked.
+- **Keying, per item shape.** A folder-shaped item — a library root, whose type is the collection
+  folder, or a plain, undifferentiated folder — keys its bucket on its **own identifier**, returned
+  as the same 32-hex dashless string as its `Id`. Every other item type keys on its **kind**: two
+  items of the same type answer the same value, which is the rule already recorded in "Episode DTO
+  — item-level video/permission/identity fields" and the reason a client can remember one grid
+  layout per library but one per kind of ordinary item.
+- **Shape.** 32 lower-case hex digits, no dashes.
+
+### Implementation findings
+
+`libraryBaseItemDto` in `internal/api/dto.go` now carries the member for a library root, so every
+route that answers a root — both view listings, the single read's library fallback, and the
+ancestor chain — inherits it instead of each one setting it. For items proper, the DTO builder
+keys on the item's own identifier when its type is the plain folder and on
+`displayPreferencesIDFor` otherwise, through a small predicate so the reference's two-case rule is
+readable in one place. `TestSingleItemReadPublishesDisplayPreferencesID` in
+`internal/api/item_displayprefs_test.go` asserts a library root and a plain folder key on their own
+ids, and that two movies share one bucket that is not their own id.
 
 ## Dashboard overview — the `GET /socket` realtime channel
 

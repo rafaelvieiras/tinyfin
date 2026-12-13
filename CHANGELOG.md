@@ -27,8 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
-- `GET /UserViews` publishes `DisplayPreferencesId` on every entry, so the Jellyfin Android TV client opens a movies or
-  tvshows library instead of terminating. That client resolves the destination of a library click from this listing
+- `DisplayPreferencesId` is published on a folder-shaped item wherever a client reads one, so the Jellyfin Android TV
+  client opens a movies or tvshows library instead of terminating, and keeps opening it on the second and later clicks.
+  That client reaches the member twice: it resolves a library click from the views listing, and before opening a card it
+  re-reads the item from `GET /Items/{id}` and replaces its own copy with the answer. Both answers were missing the
+  member, the second one because a library root went through the DTO builder without it, so the fix is at the source —
+  a library root now carries the member from the DTO that builds it, and an item proper keys its bucket on its own
+  identifier when it is the plain folder and on its kind otherwise (`items.get.R12`, `items.views.R9`). `GET /UserViews`
+  publishes the same value on every entry it lists. That client resolves the destination of a library click from this listing
   and dereferences the member without a null check when the entry's collection type is `movies` or `tvshows`; it was
   absent, so the client process ended before it asked for anything, which is why the failure left no trace on the
   server. Both view routes now publish it whether or not `Fields` names it (the reference adds it to the field set of

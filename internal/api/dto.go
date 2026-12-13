@@ -1191,9 +1191,24 @@ func etagFor(item storage.Item) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// displayPreferencesIDFor mints the bucket identifier an ordinary item type
+// shares with every other item of that kind. The folder-shaped case is not
+// here: it keys on the item's own identifier instead (baseItemDto's caller and
+// libraryBaseItemDto), which isFolderShapeKeyedOnOwnID picks out.
 func displayPreferencesIDFor(itemType storage.ItemType) string {
 	sum := sha256.Sum256([]byte("display-preferences-" + string(itemType)))
 	return hex.EncodeToString(sum[:16])
+}
+
+// isFolderShapeKeyedOnOwnID reports whether an item of this type keys its
+// display-preferences bucket on its own identifier rather than on its type.
+// Only the bare, undifferentiated folder is such a type among items proper;
+// a library root is the other folder-shaped case and never reaches this check
+// (libraryBaseItemDto below builds its DTO directly, storage.Library being a
+// separate store). Everything else — a Season, a BoxSet, a Playlist — shares a
+// bucket with its kind, which is what the reference does too.
+func isFolderShapeKeyedOnOwnID(itemType storage.ItemType) bool {
+	return itemType == storage.ItemTypeFolder
 }
 
 // libraryBaseItemDto builds the BaseItemDto for a library root itself — a
@@ -1232,6 +1247,14 @@ func (s *Server) libraryBaseItemDto(ctx context.Context, lib storage.Library) ba
 		IsFolder:       true,
 		Type:           string(storage.ItemTypeCollectionFolder),
 		CollectionType: string(lib.CollectionType),
+		// items.get.R12: a library root is folder-shaped, so it keys its
+		// display-preferences bucket on its own identifier — one bucket per
+		// library, which is what lets a client remember grid size and order
+		// per library. Published without being asked for through Fields: a
+		// single read answers in full (items.get.R9), and a client that
+		// re-reads a card before opening it dereferences the member without
+		// a null check.
+		DisplayPreferencesID: string(lib.ID),
 	}
 	if img, ok, err := s.store.GetLibraryImage(ctx, lib.ID, libraryPrimaryImageKind); err == nil && ok {
 		// Same conventions as imageTagsFor: a stored tag is the cache
@@ -1436,7 +1459,14 @@ func (s *Server) baseItemDto(ctx context.Context, item storage.Item) baseItemDto
 		}
 		dto.CanDownload = mayDownloadContent(ac) && !isFolderType(item.Type)
 		dto.Etag = etagFor(item)
-		dto.DisplayPreferencesID = displayPreferencesIDFor(item.Type)
+		// items.get.R12: a folder-shaped item keys its own bucket, so two
+		// folders never share display preferences; every other type shares
+		// one bucket with its kind.
+		if isFolderShapeKeyedOnOwnID(item.Type) {
+			dto.DisplayPreferencesID = string(item.ID)
+		} else {
+			dto.DisplayPreferencesID = displayPreferencesIDFor(item.Type)
+		}
 	}
 	if item.Type == storage.ItemTypePlaylist {
 		s.applyPlaylistInfo(ctx, &dto, item)
