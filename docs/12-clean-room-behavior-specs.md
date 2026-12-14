@@ -1372,6 +1372,38 @@ readable in one place. `TestSingleItemReadPublishesDisplayPreferencesID` in
 `internal/api/item_displayprefs_test.go` asserts a library root and a plain folder key on their own
 ids, and that two movies share one bucket that is not their own id.
 
+## Music artists — a folder is an artist by what it holds (implemented)
+
+### The gap this resolves
+
+A library whose files sit in `Artists/<artist>/<album>/` served 167 artists with no folder, no artwork and no albums,
+while the two real folder items the scan did produce were `Artists` and `Soundtrack` — the grouping folders. The scanner
+picked the artist by depth ("a folder directly under the library root"), and in that layout the grouping folder is the
+only thing at depth 0, so the artists themselves were synthesized from track tags and the artwork on disk
+(`folder.jpg`, `logo.png`, `banner.jpg`, `backdrop.jpg`) was never attached to anything.
+
+### Behavior, in prose (phase 1: read of the reference server's music resolvers)
+
+- **The reference decides by content, not by depth.** A folder of a music library is an artist when it holds an
+  `artist.nfo`, one of the release groupings it knows (`Albums`, `Singles`, `Live`, `Compilations`, `Remixes`,
+  `Soundtracks`, ...), or an album. The artist test runs before the album test, so a folder that holds an album is an
+  artist even when it also holds loose files.
+- **A folder of artists is a plain folder.** Its subfolders are artists, not albums, so neither test matches it.
+- **No nested artists:** once a folder is an artist, nothing below it is one.
+- **The artist folder keeps its own artwork**, exactly as any folder does, and the albums it holds hang off it.
+- **A name backed by a folder keeps one artist.** The reference has no stored stand-in to clean up (it builds an artist
+  row from a name on demand); this server stores one, so a stand-in whose name a folder now backs is dropped in the same
+  pass that discovers the folder.
+
+### Implementation findings
+
+`musicArtistFolder` in `internal/scan/music.go` is the predicate; `walkMusicFolder` asks it before falling back to a
+plain folder, and the walker carries one flag (`ancestorArtist`) instead of the old depth. `musicArtistSubfolderNames`
+mirrors the reference's release-grouping names. The stand-in removal needs no new code: `upsertItem` records what a pass
+saw, so a stand-in that is no longer synthesized is not seen and `forgetVanished` deletes it.
+`TestScanMusicArtistFoldersAreDetectedByContent` and `TestScanMusicDropsTheVirtualArtistAFolderNowBacks` cover both
+halves.
+
 ## Cast page — the credit's own portrait, and the two lookups it opens with (implemented)
 
 ### The gap this resolves

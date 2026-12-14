@@ -214,11 +214,59 @@ func trackSortName(title string, track, disc *int) string {
 	return title
 }
 
-// walkMusic handles a CollectionTypeMusic path. A folder that directly holds
-// audio files is an album; the folders above it, down from the library root,
-// are artists (a folder further down with no audio of its own is a plain
-// folder). Audio files that sit outside any album are tracks of their own.
-func (s *Scanner) walkMusic(ctx context.Context, pool *jobPool, lib storage.Library, dir string, parent *storage.ItemID, depth int) {
+// musicArtistSubfolderNames are the folder names that make a music folder an
+// artist's release grouping: an artist that keeps "Singles" or "Live" apart
+// from the albums still has those folders inside its own.
+var musicArtistSubfolderNames = map[string]bool{
+	"albums": true, "broadcasts": true, "bootlegs": true, "compilations": true,
+	"dj-mixes": true, "eps": true, "live": true, "mixtapes": true, "others": true,
+	"remixes": true, "singles": true, "soundtracks": true, "spokenwords": true,
+	"streets": true,
+}
+
+// musicArtistFolder reports whether dir is an artist folder of a music library
+// (music.scan.R8): it holds an artist.nfo, one of the release groupings
+// above, or an album. A folder of artists — the "Artists" folder of an
+// Artists/<artist>/<album> library, whose subfolders are artists and not
+// albums — is a plain folder, and so is any folder below an artist (the
+// reference allows no nested artists). How deep the folder sits plays no part.
+func (s *Scanner) musicArtistFolder(ctx context.Context, dir string, ancestorArtist bool) bool {
+	if ancestorArtist {
+		return false
+	}
+	entries, err := readScanDir(ctx, dir)
+	if err != nil {
+		return false
+	}
+	hasNFO, hasSubfolder := false, false
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() {
+			if strings.EqualFold(name, "artist.nfo") {
+				hasNFO = true
+			}
+			continue
+		}
+		if IgnoredFolder(name) || ExtrasFolder(name) {
+			continue
+		}
+		if musicArtistSubfolderNames[strings.ToLower(name)] {
+			hasSubfolder = true
+			continue
+		}
+		if album, _ := s.musicAlbumLayout(ctx, filepath.Join(dir, name)); album {
+			hasSubfolder = true
+		}
+	}
+	return hasNFO || hasSubfolder
+}
+
+// walkMusic handles a CollectionTypeMusic path. A folder that holds audio files
+// — directly, or only through disc folders — is an album; a folder whose
+// subfolders are albums is an artist, wherever it sits in the library
+// (music.scan.R8). Audio files that sit outside any album are tracks of
+// their own.
+func (s *Scanner) walkMusic(ctx context.Context, pool *jobPool, lib storage.Library, dir string, parent *storage.ItemID, ancestorArtist bool) {
 	entries, err := readScanDir(ctx, dir)
 	if err != nil {
 		log.Printf("scan: reading music folder %s: %v", dir, err)
@@ -230,7 +278,7 @@ func (s *Scanner) walkMusic(ctx context.Context, pool *jobPool, lib storage.Libr
 			if IgnoredFolder(e.Name()) || ExtrasFolder(e.Name()) {
 				continue
 			}
-			s.walkMusicFolder(ctx, pool, lib, path, e.Name(), parent, depth)
+			s.walkMusicFolder(ctx, pool, lib, path, e.Name(), parent, ancestorArtist)
 			continue
 		}
 		if !IsMusicFile(e.Name()) || strings.HasPrefix(e.Name(), ".") {
@@ -261,7 +309,7 @@ func (s *Scanner) libraryGone(ctx context.Context, lib storage.Library) bool {
 	return err != nil
 }
 
-func (s *Scanner) walkMusicFolder(ctx context.Context, pool *jobPool, lib storage.Library, path, name string, parent *storage.ItemID, depth int) {
+func (s *Scanner) walkMusicFolder(ctx context.Context, pool *jobPool, lib storage.Library, path, name string, parent *storage.ItemID, ancestorArtist bool) {
 	if s.libraryGone(ctx, lib) {
 		return
 	}
@@ -271,7 +319,7 @@ func (s *Scanner) walkMusicFolder(ctx context.Context, pool *jobPool, lib storag
 	switch {
 	case hasAudio:
 		typ, idPrefix = storage.ItemTypeMusicAlbum, "item-album-"
-	case depth == 0:
+	case s.musicArtistFolder(ctx, path, ancestorArtist):
 		typ, idPrefix = storage.ItemTypeMusicArtist, "item-artist-"
 	}
 	id := storage.ItemID(deterministicID(idPrefix + string(lib.ID) + "-" + path))
@@ -290,7 +338,7 @@ func (s *Scanner) walkMusicFolder(ctx context.Context, pool *jobPool, lib storag
 		if typ == storage.ItemTypeMusicArtist {
 			s.seedFolderArtwork(ctx, id, path)
 		}
-		s.walkMusic(ctx, pool, lib, path, &id, depth+1)
+		s.walkMusic(ctx, pool, lib, path, &id, ancestorArtist || typ == storage.ItemTypeMusicArtist)
 		return
 	}
 	// An album: its tracks are cataloged one after the other by one job, so

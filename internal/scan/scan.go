@@ -343,7 +343,7 @@ func (s *Scanner) ScanLibraryWithProgress(ctx context.Context, lib storage.Libra
 			s.walkMusicVideos(ctx, pool, lib, root, &rootRow)
 		case storage.CollectionTypeMusic:
 			rootRow := s.recordRootFolder(ctx, lib, root)
-			s.walkMusic(ctx, pool, lib, root, &rootRow, 0)
+			s.walkMusic(ctx, pool, lib, root, &rootRow, false)
 		case storage.CollectionTypePlaylists:
 			// Playlists are made through the API; nothing to walk.
 		case storage.CollectionTypeBoxSets:

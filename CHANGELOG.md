@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- A music library laid out as `Artists/<artist>/<album>` no longer shows one empty artist per track tag: an artist
+  folder is recognised by what it holds — albums, a release grouping such as `Singles`/`Live`, or an `artist.nfo` — instead
+  of by sitting at a fixed depth (`music.scan.R8`). Those artists now carry their folder's artwork (`folder.jpg`,
+  `logo.png`, `banner.jpg`, `backdrop.jpg`) and hold their albums, and the folder of artists above them is a plain folder.
+  The empty stand-in a previous scan created for the same name is dropped, so a name has one artist item, not two.
 - A cast page (a credit such as an actor) now carries the credit's own portrait: the person's read publishes
   `ImageTags.Primary` from the stored photo, the same tag its cast entry already carried (`browse.persons.R6`). Without it
   every portrait was blank — the client never asks for an image that is not tagged, even while the route served it.
