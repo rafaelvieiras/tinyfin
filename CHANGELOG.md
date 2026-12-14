@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- A sort order list is measured against the requested sort keys instead of the ones this server indexes, so a client that
+  pairs a reference key with an order (`sortBy=DatePlayed&sortBy=SortName&sortOrder=Descending&sortOrder=Ascending`, what
+  the Jellyfin Android TV client sends for its Favorites row) gets its listing instead of a 400 that left the row empty.
+- `SortBy=DatePlayed` orders by the context user's own last-played date (`items.sort.R15`); an item never played counts as
+  the zero time, so it lists first ascending and last descending.
 - `DisplayPreferencesId` is published on a folder-shaped item wherever a client reads one, so the Jellyfin Android TV
   client opens a movies or tvshows library instead of terminating, and keeps opening it on the second and later clicks.
   That client reaches the member twice: it resolves a library click from the views listing, and before opening a card it

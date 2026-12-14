@@ -724,7 +724,11 @@ func parseItemsQuery(q url.Values, legacy bool) (itemsQuery, error) {
 		}
 		keys = append(keys, storage.SortField{By: by, Descending: strings.EqualFold(order, "Descending")})
 	}
-	if usable > 0 && len(rawOrder) > usable {
+	// The order list is measured against the sort key list, not against the
+	// keys this server implements: a key the reference sorts on and this one
+	// does not (Budget, PlayCount, ...) still takes its place in the pairing,
+	// so a valid request is not turned into a 400 (items.sort.R4).
+	if usable > 0 && len(rawOrder) > len(rawBy) {
 		return iq, itemsParamError{}
 	}
 	f.SortBy = keys
@@ -752,6 +756,17 @@ func parseItemsQuery(q url.Values, legacy bool) (itemsQuery, error) {
 		}
 	}
 	return iq, nil
+}
+
+// sortsOnPlaystate reports whether keys ask for a per-user playstate column,
+// which no item row carries.
+func sortsOnPlaystate(keys []storage.SortField) bool {
+	for _, sf := range keys {
+		if sf.By == storage.SortByDatePlayed {
+			return true
+		}
+	}
+	return false
 }
 
 // itemsSortKeys is sortByValues (library.go) plus the aliases GET /Items
@@ -828,7 +843,9 @@ func (s *Server) handleItemsList(w http.ResponseWriter, r *http.Request) {
 		filter.ItemTypes = []storage.ItemType{storage.ItemTypeMusicArtist}
 		filter.IncludeExtras, filter.Recursive, filter.ArtistRole = true, true, role
 	}
-	if filter.Played != nil || filter.Favorite != nil || filter.Resumable {
+	// A filter on the user's own playstate needs the user; so does a sort on
+	// it (items.sort.R11), which reads the same per-user column.
+	if filter.Played != nil || filter.Favorite != nil || filter.Resumable || sortsOnPlaystate(filter.SortBy) {
 		uid := user.ID
 		filter.UserID = &uid
 	}

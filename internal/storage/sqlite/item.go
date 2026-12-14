@@ -504,6 +504,37 @@ var sortColumns = map[storage.SortBy]string{
 	// context still sorts sensibly, matching the reference server's
 	// behavior for SortBy=SeriesSortName on non-episode types.
 	storage.SortBySeriesName: "COALESCE(series_sort.sort_name, items.sort_name)",
+	// The one key that reads a playstate column instead of an item column
+	// (the ps join below). A never-played item has no row, and the empty
+	// string sorts before every timestamp — the same place the reference
+	// puts its DateTime.MinValue — so an ascending sort lists unplayed items
+	// first and a descending one last.
+	storage.SortByDatePlayed: "COALESCE(ps.last_played_date, '')",
+}
+
+// needsPlaystateSortJoin reports whether fields asks to sort by a playstate
+// column, which no item row carries: without a user there is no playstate to
+// join and the key orders nothing (the reference's own comparer requires a
+// user for it).
+// withoutPlaystateSortFields is fields minus the keys that need the playstate
+// join, for the no-user case above.
+func withoutPlaystateSortFields(fields []storage.SortField) []storage.SortField {
+	kept := make([]storage.SortField, 0, len(fields))
+	for _, sf := range fields {
+		if sf.By != storage.SortByDatePlayed {
+			kept = append(kept, sf)
+		}
+	}
+	return kept
+}
+
+func needsPlaystateSortJoin(fields []storage.SortField) bool {
+	for _, sf := range fields {
+		if sf.By == storage.SortByDatePlayed {
+			return true
+		}
+	}
+	return false
 }
 
 // needsSeriesSortJoin reports whether fields asks to sort by
@@ -1119,7 +1150,11 @@ func (s *Store) QueryItems(ctx context.Context, filter storage.ItemFilter) (stor
 	}
 	joinSQL, whereSQL, args, searchTerm := parts.joinSQL, parts.whereSQL, parts.args, parts.searchTerm
 
-	orderBy := buildOrderBy(filter.SortBy)
+	sortFields := filter.SortBy
+	if filter.UserID == nil && needsPlaystateSortJoin(sortFields) {
+		sortFields = withoutPlaystateSortFields(sortFields)
+	}
+	orderBy := buildOrderBy(sortFields)
 	var orderArgs []any
 	switch {
 	case filter.OrderByIDs && len(filter.IDs) > 0 && len(filter.SortBy) == 0:

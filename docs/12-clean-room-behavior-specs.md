@@ -1372,6 +1372,53 @@ readable in one place. `TestSingleItemReadPublishesDisplayPreferencesID` in
 `internal/api/item_displayprefs_test.go` asserts a library root and a plain folder key on their own
 ids, and that two movies share one bucket that is not their own id.
 
+## Sorting by watch date, and how an order list meets the sort keys (implemented)
+
+### The gap this resolves
+
+The Android TV client asks for its Favorites row with two sort keys and two orders sent as repeated
+parameters — `sortBy=DatePlayed&sortBy=SortName&sortOrder=Descending&sortOrder=Ascending` — and the
+server answered **400** with nothing but "one or more query parameters are not valid", so the row
+loaded empty and the client said nothing. Two separate causes:
+
+- The route compared the order list against the keys it has an implementation for, not against the
+  keys the request asked for. `DatePlayed` had no implementation, which made a two-key request look
+  like "one key, two orders" — the shape the route rejects on purpose.
+- `DatePlayed` itself was not implemented at all, so even a request the route accepted would have
+  sorted by the wrong column.
+
+### Behavior, in prose (phase 1: read of the reference server's sorting code, on the maintainer's explicit request)
+
+- **Both lists are positionally paired.** `sortOrder[i]` applies to `sortBy[i]`; a key with no
+  counterpart takes the first order, or ascending when the list is empty. Repeated query parameters
+  and a comma-delimited value are the same list: the reference binds the parameter through a
+  comma-delimited collection binder, which joins repeated values with commas.
+- **The pairing counts requested keys, not implemented ones.** A key the reference accepts but this
+  server does not index takes its place in the pairing and simply orders nothing; it does not turn
+  the request into a validation error. A list with more orders than keys is still rejected, because
+  the reference's own pairing walks the order list over the key list and there is nothing to pair the
+  extra order with.
+- **`DatePlayed` reads the requesting user's last-played date**, not an item column, and it is
+  per-user: two accounts with different histories get different orders for the same listing. An item
+  with no last-played date compares as the zero time, exactly as the reference's comparer does — so it
+  comes first ascending and last descending. The reference's comparer is a user comparer and refuses
+  to run without a user, so the key orders nothing on a listing built with no user in context.
+
+### Implementation findings
+
+The pairing fix is one comparison in `parseItemsQuery` (`internal/api/items_query.go`): the order list
+is measured against the number of tokens in `sortBy`, keeping the existing guard that a `sortBy` with
+no usable token is not validated at all. `DatePlayed` is a new `storage.SortBy` mapped to
+`COALESCE(ps.last_played_date, '')` in the storage layer's sort columns — the playstate join the route
+already adds for a user, an empty string standing in for the zero time so both directions order
+unplayed items where the reference puts them. The listing now supplies the user to the query when the
+sort asks for a playstate column, the same way it already did for the played/favorite/resumable
+filters, and the storage layer drops the key when there is no user to join against.
+`TestSortByDatePlayedOrdersByWatchDate` and `TestSortOrderListPairsWithEverySortKeyToken` in
+`internal/api/items_sort_dateplayed_test.go` cover both directions of the new key, the repeated- and
+comma-parameter spellings, an unimplemented key keeping its place in the pairing, and the two
+rejections the rule keeps (more orders than keys; no usable key means no validation).
+
 ## Dashboard overview — the `GET /socket` realtime channel
 
 ### The gap this resolves

@@ -63,6 +63,10 @@ const (
 	SortByIndexNumber       SortBy = "IndexNumber"
 	SortByParentIndexNumber SortBy = "ParentIndexNumber"
 	SortByRuntime           SortBy = "Runtime"
+	// SortByDatePlayed sorts on the requesting user's own last-played date
+	// (a playstate column, not an item one), with never-played items counting
+	// as the zero time.
+	SortByDatePlayed SortBy = "DatePlayed"
 
 	// SortBySeriesName sorts an Episode/Season by its owning series' SortName
 	// (falling back to the item's own SortName for a type with no series,

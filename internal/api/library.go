@@ -233,6 +233,7 @@ var sortByValues = map[string]storage.SortBy{
 	"IndexNumber":       storage.SortByIndexNumber,
 	"ParentIndexNumber": storage.SortByParentIndexNumber,
 	"SeriesSortName":    storage.SortBySeriesName,
+	"DatePlayed":        storage.SortByDatePlayed,
 }
 
 // parseSortFields maps the comma-separated sortBy/sortOrder query params
