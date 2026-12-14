@@ -599,6 +599,19 @@ func VirtualArtistID(libraryID storage.LibraryID, name string) storage.ItemID {
 	return virtualArtistID(libraryID, name)
 }
 
+// dropVirtualArtist removes the internal artist a name would be reached by
+// when it has no folder of its own — the folder artist took its place.
+func (s *Scanner) dropVirtualArtist(ctx context.Context, lib storage.Library, name string) {
+	id := virtualArtistID(lib.ID, name)
+	it, err := s.store.GetItem(ctx, id)
+	if err != nil || it.ExtraType != storage.ExtraTypeVirtualArtist {
+		return
+	}
+	if err := s.store.DeleteItem(ctx, id); err != nil {
+		log.Printf("scan: library %q: dropping the stand-in artist %q: %v", lib.Name, name, err)
+	}
+}
+
 // syncVirtualArtists makes a MusicArtist item for every artist or album
 // artist name the library's tracks and albums carry that no artist folder of
 // the library has. Such an artist is not a child of anything and is not
@@ -608,7 +621,7 @@ func (s *Scanner) syncVirtualArtists(ctx context.Context, lib storage.Library) {
 	if s.libraryGone(ctx, lib) {
 		return
 	}
-	have := map[string]bool{}
+	have := map[string]string{} // artist-folder name, by lowercased name
 	names := map[string]string{}
 	const page = 500
 	for off := 0; ; off += page {
@@ -624,7 +637,7 @@ func (s *Scanner) syncVirtualArtists(ctx context.Context, lib storage.Library) {
 			switch it.Type {
 			case storage.ItemTypeMusicArtist:
 				if it.ExtraType == "" {
-					have[strings.ToLower(it.Name)] = true
+					have[strings.ToLower(it.Name)] = it.Name
 				}
 			default:
 				for _, n := range append([]string{it.AlbumArtist}, it.Artists...) {
@@ -638,8 +651,13 @@ func (s *Scanner) syncVirtualArtists(ctx context.Context, lib storage.Library) {
 			break
 		}
 	}
+	for _, name := range have {
+		// A folder backs this name: drop the stand-in an earlier pass (or a
+		// partial one) left behind, so a name has one artist item.
+		s.dropVirtualArtist(ctx, lib, name)
+	}
 	for key, name := range names {
-		if have[key] {
+		if _, backed := have[key]; backed {
 			continue
 		}
 		item := storage.Item{

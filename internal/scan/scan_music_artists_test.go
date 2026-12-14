@@ -156,4 +156,14 @@ func TestScanMusicDropsTheVirtualArtistAFolderNowBacks(t *testing.T) {
 	if names != 1 {
 		t.Errorf("items named %q = %d, want 1", "Moby", names)
 	}
+
+	// The drop does not wait for a whole-library pass: a stand-in that comes
+	// back (an interrupted pass, a resume) is removed by the sync alone.
+	if err := st.UpsertItem(context.Background(), stale); err != nil {
+		t.Fatalf("UpsertItem (again): %v", err)
+	}
+	s.syncVirtualArtists(context.Background(), lib)
+	if _, err := st.GetItem(context.Background(), stale.ID); err == nil {
+		t.Errorf("syncVirtualArtists kept the stand-in for %q", "Moby")
+	}
 }

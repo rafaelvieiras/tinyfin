@@ -1399,8 +1399,10 @@ only thing at depth 0, so the artists themselves were synthesized from track tag
 
 `musicArtistFolder` in `internal/scan/music.go` is the predicate; `walkMusicFolder` asks it before falling back to a
 plain folder, and the walker carries one flag (`ancestorArtist`) instead of the old depth. `musicArtistSubfolderNames`
-mirrors the reference's release-grouping names. The stand-in removal needs no new code: `upsertItem` records what a pass
-saw, so a stand-in that is no longer synthesized is not seen and `forgetVanished` deletes it.
+mirrors the reference's release-grouping names. The stand-in removal is explicit: `syncVirtualArtists` drops the internal artist of every name a folder now backs
+(`dropVirtualArtist`), so it does not depend on the pass shape — a partial pass, or an interrupted one, cannot leave a name
+with two artist items. `forgetVanished` would also have caught it in a whole-library pass, since `upsertItem` records only
+what the pass synthesized.
 `TestScanMusicArtistFoldersAreDetectedByContent` and `TestScanMusicDropsTheVirtualArtistAFolderNowBacks` cover both
 halves.
 
