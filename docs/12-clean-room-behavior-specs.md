@@ -1406,6 +1406,10 @@ what the pass synthesized.
 `TestScanMusicArtistFoldersAreDetectedByContent` and `TestScanMusicDropsTheVirtualArtistAFolderNowBacks` cover both
 halves.
 
+**Known gap, outside this rule:** a music *video* library (`<artist>/<video>.mp4`) still synthesises every one of its
+artists from tags, so those artists have no path and no artwork even when the artist has a folder. The folder rule above is
+the music library's; extending it to music videos is a separate change.
+
 ## Cast page — the credit's own portrait, and the two lookups it opens with (implemented)
 
 ### The gap this resolves
