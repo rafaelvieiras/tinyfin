@@ -910,6 +910,17 @@ func (s *Server) handleItemAncestors(w http.ResponseWriter, r *http.Request) {
 	id := storage.ItemID(r.PathValue("itemId"))
 	item, err := s.store.GetItem(r.Context(), id)
 	if err != nil {
+		// items.ancestors.R2: a credit, genre, studio or year is not an Item
+		// row and has no parent above it — the reference's own credit item
+		// declares that it has no ancestors — so its breadcrumb is an empty
+		// array, not a 404. A 404 here broke the cast page's breadcrumb
+		// request while the rest of the page rendered.
+		// The same holds for a library root, the top of the chain this server
+		// exposes (items.ancestors.R3).
+		if s.idNamesNoItem(r.Context(), id) {
+			writeJSON(w, http.StatusOK, []baseItemDto{})
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}

@@ -146,6 +146,7 @@ type namedDto struct {
 	DisplayPreferencesID     string                       `json:"DisplayPreferencesId,omitempty"`
 	Tags                     []string                     `json:"Tags,omitzero"`
 	ImageTags                map[string]string            `json:"ImageTags"`
+	PrimaryImageAspectRatio  *float64                     `json:"PrimaryImageAspectRatio,omitempty"`
 	BackdropImageTags        []string                     `json:"BackdropImageTags"`
 	ImageBlurHashes          map[string]map[string]string `json:"ImageBlurHashes"`
 	Chapters                 []chapterInfoDto             `json:"Chapters,omitzero"`
@@ -177,10 +178,14 @@ type namedDtoOpts struct {
 	full     bool // the single-item form
 	userData bool // UserData is present
 	counts   bool // ChildCount and the per-type counts are present
+	// personImages carries the photos of a whole listing's credits, loaded by
+	// the caller in one query. Nil means "not loaded yet": the builder then
+	// asks for this one person's photo, which is the single-read case.
+	personImages map[storage.ItemID]storage.PersonImage
 }
 
 // namedItemDto builds the DTO of a named item from its entry.
-func (s *Server) namedItemDto(e storage.NamedEntry, o namedDtoOpts) namedDto {
+func (s *Server) namedItemDto(ctx context.Context, e storage.NamedEntry, o namedDtoOpts) namedDto {
 	id := string(e.ID)
 	dto := namedDto{
 		Name:              e.Name,
@@ -234,6 +239,13 @@ func (s *Server) namedItemDto(e storage.NamedEntry, o namedDtoOpts) namedDto {
 		dto.Tags, dto.Chapters, dto.LockedFields = []string{}, []chapterInfoDto{}, []string{}
 		dto.ParentID = json.RawMessage("null")
 	}
+	// browse.persons.R6: a credit's photo belongs to the credit's own DTO, not
+	// only to the cast list of the items it appears in. The page builds the
+	// portrait URL from this tag, so an empty map left the portrait blank
+	// everywhere while /Items/{id}/Images/Primary was serving it.
+	if e.Kind == storage.NamedPerson {
+		s.applyNamedPersonImage(ctx, &dto, e.ID, o.personImages)
+	}
 	if o.counts {
 		n := e.Total
 		dto.ChildCount = &n
@@ -245,6 +257,37 @@ func (s *Server) namedItemDto(e storage.NamedEntry, o namedDtoOpts) namedDto {
 		dto.MovieCount, dto.SeriesCount, dto.EpisodeCount = &movie, &series, &episode
 	}
 	return dto
+}
+
+// applyNamedPersonImage files a credit's photo under the same conventions the
+// cast list uses (peopleDtos): the tag is published only when the picture can
+// actually be served — the bytes are stored, or the source has not failed
+// before — because a tag for an unreadable source is what made a details page
+// ask for nine actor photos and get nine 404s.
+func (s *Server) applyNamedPersonImage(ctx context.Context, dto *namedDto, id storage.ItemID, prefetched map[storage.ItemID]storage.PersonImage) {
+	img, ok := prefetched[id]
+	if prefetched == nil {
+		var err error
+		img, ok, err = s.store.GetPersonImage(ctx, id)
+		if err != nil {
+			return
+		}
+	}
+	if !ok || img.Source == "" || !s.personImageServable(img) {
+		return
+	}
+	tag := img.Tag
+	if tag == "" {
+		tag = personImageTag(img.Source)
+	}
+	dto.ImageTags = map[string]string{string(personPrimaryImageKind): tag}
+	if img.Width > 0 && img.Height > 0 {
+		ratio := float64(img.Width) / float64(img.Height)
+		dto.PrimaryImageAspectRatio = &ratio
+	}
+	if img.BlurHash != "" {
+		dto.ImageBlurHashes = map[string]map[string]string{string(personPrimaryImageKind): {tag: img.BlurHash}}
+	}
 }
 
 // shapeNamed applies the list options to a named DTO: the date, path and
@@ -385,12 +428,24 @@ func (s *Server) listNamedIn(w http.ResponseWriter, r *http.Request, kind storag
 			}
 		}
 	}
+	// One query for the page's portraits, so a listing of credits does not ask
+	// the store once per entry.
+	var personImages map[storage.ItemID]storage.PersonImage
+	if kind == storage.NamedPerson {
+		ids := make([]storage.ItemID, 0, len(page.Entries))
+		for _, e := range page.Entries {
+			ids = append(ids, e.ID)
+		}
+		if images, err := s.store.QueryPersonImages(ctx, ids); err == nil {
+			personImages = images
+		}
+	}
 	items := make([]any, 0, len(page.Entries))
 	for _, e := range page.Entries {
 		if c, ok := counts[strings.ToLower(e.Name)]; ok {
 			e.Movies, e.Series, e.Episodes, e.Playlists, e.Others, e.Total = c.Movies, c.Series, c.Episodes, c.Playlists, c.Others, c.Total
 		}
-		d := s.namedItemDto(e, namedDtoOpts{userData: withUserData && nr.iq.userData, counts: true})
+		d := s.namedItemDto(ctx, e, namedDtoOpts{userData: withUserData && nr.iq.userData, counts: true, personImages: personImages})
 		d = shapeNamed(d, nr.iq, kind, ns.music)
 		if ns.music {
 			d.Type = "MusicGenre"
@@ -474,7 +529,7 @@ func (s *Server) namedSingleIn(w http.ResponseWriter, r *http.Request, kind stor
 		writeItemsProblem(w, http.StatusNotFound, "Not Found")
 		return
 	}
-	dto := s.namedItemDto(e, namedDtoOpts{full: true, userData: true, counts: true})
+	dto := s.namedItemDto(ctx, e, namedDtoOpts{full: true, userData: true, counts: true})
 	if ns.music {
 		dto.Type = "MusicGenre"
 		dto.Path = path.Join("/metadata/MusicGenre", e.Name)
@@ -527,7 +582,7 @@ func (s *Server) namedItemByID(ctx context.Context, sc itemsScope, id string) (n
 	if e.Total == 0 && ref.Kind == storage.NamedPerson {
 		return namedDto{}, false
 	}
-	return s.namedItemDto(e, namedDtoOpts{full: true, userData: true, counts: true}), true
+	return s.namedItemDto(ctx, e, namedDtoOpts{full: true, userData: true, counts: true}), true
 }
 
 // resolveNamedIDs maps identifiers of named items of one kind to their

@@ -62,6 +62,20 @@ func (s *Server) loadReadableItem(w http.ResponseWriter, r *http.Request) (stora
 	return item, sc, true
 }
 
+// idNamesNoItem reports whether an identifier that has no Item row names
+// something this server still knows about: a named entry (credit, genre,
+// studio, year) or a library root. Routes that answer "the item and what is
+// around it" turn that into an empty answer rather than a 404, which is what
+// the reference does for a credit's own page; an identifier that names nothing
+// at all stays a 404.
+func (s *Server) idNamesNoItem(ctx context.Context, id storage.ItemID) bool {
+	if _, found, err := s.store.FindNamed(ctx, id); err == nil && found {
+		return true
+	}
+	_, err := s.store.GetLibrary(ctx, storage.LibraryID(id))
+	return err == nil
+}
+
 // discoveryQuery binds Fields/EnableUserData/... and the paging of a
 // discovery route.
 func discoveryQuery(r *http.Request) (itemsQuery, bool) {
@@ -226,11 +240,35 @@ func (s *Server) handleItemIntros(w http.ResponseWriter, r *http.Request) {
 // collections the item is a direct member of, as far as the caller can see
 // them.
 func (s *Server) handleItemCollections(w http.ResponseWriter, r *http.Request) {
-	item, sc, ok := s.loadReadableItem(w, r)
-	if !ok {
+	ctx := r.Context()
+	raw := r.PathValue("itemId")
+	norm, valid := normalizeGUID(raw)
+	if !valid {
+		writeInvalidID(w, "itemId", raw)
 		return
 	}
-	ctx := r.Context()
+	item, err := s.store.GetItem(ctx, storage.ItemID(norm))
+	if err != nil {
+		// collections.item.R6: a credit (or a library root) is not an Item row
+		// and belongs to no collection, so the answer is an empty result — the
+		// reference finds the credit's own item and finds it held by nothing.
+		// A 404 here broke the cast page's collections request.
+		if s.idNamesNoItem(ctx, storage.ItemID(norm)) {
+			writeJSON(w, http.StatusOK, baseItemDtoQueryResult{Items: []baseItemDto{}})
+			return
+		}
+		writeItemsProblem(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	sc, err := s.callerScope(ctx)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if !s.itemReadable(ctx, sc, item) {
+		writeItemsProblem(w, http.StatusNotFound, "Not Found")
+		return
+	}
 	iq, ok2 := discoveryQuery(r)
 	if !ok2 {
 		writeValidationProblem(w, "query", "One or more query parameters are not valid.")

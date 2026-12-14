@@ -1372,6 +1372,44 @@ readable in one place. `TestSingleItemReadPublishesDisplayPreferencesID` in
 `internal/api/item_displayprefs_test.go` asserts a library root and a plain folder key on their own
 ids, and that two movies share one bucket that is not their own id.
 
+## Cast page — the credit's own portrait, and the two lookups it opens with (implemented)
+
+### The gap this resolves
+
+Opening a credit (an actor, say) from a details page issues two lookups before it draws anything
+else — `GET /Items/{itemId}/Ancestors` for the breadcrumb and `GET /Items/{itemId}/Collections` — and
+both answered **404** for the credit's identifier, because a credit is not a stored item and both
+routes treated "no such item row" as "nothing here". The page also drew an empty portrait although
+the server held the photo and served it: the credit's own read answered with an empty `ImageTags`,
+and a client builds the portrait URL from that tag, so an untagged picture is a picture it never
+asks for.
+
+### Behavior, in prose (phase 1: read of the reference server's library controller and DTO assembly, on the maintainer's explicit request)
+
+- **A credit has no parent, so its breadcrumb is empty.** The reference stores credits as items, and
+  its credit item declares that it has no ancestors; walking upward from one adds nothing, and the
+  route answers an empty array with a 200. A library root is the same shape for a different reason:
+  it is the top of the chain, so nothing above it is reachable.
+- **A credit belongs to no collection**, so the collections route answers an empty result — the
+  reference resolves the credit's own item and finds it held by nothing.
+- **The picture is published on the credit's own read.** The reference publishes `ImageTags` from
+  the item's image info wherever the item is read, so a credit page and a cast entry carry the same
+  tag. The rule the cast entry already follows applies here too: advertise the picture only when it
+  can be served.
+- **An unknown identifier stays a 404** on both routes, so "empty" never hides a typo.
+
+### Implementation findings
+
+`idNamesNoItem` in `internal/api/similar.go` is the one predicate both routes use: it reports that an
+identifier with no Item row names a named entry or a library root. `handleItemAncestors` and
+`handleItemCollections` turn it into their own empty answer; everything else about them is unchanged.
+For the portrait, `applyNamedPersonImage` (`internal/api/named.go`) files the stored photo under the
+same conventions the cast list uses — the tag from the row or derived from the source, the aspect
+ratio only once width and height are stored, the blurhash under the published tag.
+`TestPersonDTOCarriesItsOwnPhoto`, `TestItemAncestorsOfANamedItemIsEmpty`,
+`TestItemAncestorsWalkToTheLibrary` and `TestItemCollectionsOfANamedItemIsEmpty` cover the four
+behaviors, including the unknown-identifier 404s.
+
 ## Sorting by watch date, and how an order list meets the sort keys (implemented)
 
 ### The gap this resolves

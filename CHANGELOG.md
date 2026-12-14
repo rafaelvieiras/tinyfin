@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- A cast page (a credit such as an actor) now carries the credit's own portrait: the person's read publishes
+  `ImageTags.Primary` from the stored photo, the same tag its cast entry already carried (`browse.persons.R6`). Without it
+  every portrait was blank — the client never asks for an image that is not tagged, even while the route served it.
+- `GET /Items/{itemId}/Ancestors` answers an empty array for an identifier that names a credit, genre, studio, year or
+  library root instead of 404 (`items.ancestors.R2`, `items.ancestors.R3`), and `GET /Items/{itemId}/Collections` answers
+  an empty result for the same identifiers (`collections.item.R7`). Both are what a cast page asks for on open: the two
+  404s left its breadcrumb empty and its collections section half-rendered.
 - A sort order list is measured against the requested sort keys instead of the ones this server indexes, so a client that
   pairs a reference key with an order (`sortBy=DatePlayed&sortBy=SortName&sortOrder=Descending&sortOrder=Ascending`, what
   the Jellyfin Android TV client sends for its Favorites row) gets its listing instead of a 400 that left the row empty.
