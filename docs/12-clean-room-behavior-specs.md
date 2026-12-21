@@ -1844,23 +1844,35 @@ Reading the reference source at 12.2 settles the rule:
   against the newest playstate date of the series. With `SeriesId` the reference answers that
   series directly — an untouched series comes back with its first episode.
 
-What changed here: `nextUpCandidateForSeries` (`internal/api/nextup.go`) now computes the starting
+What changed here: `nextUpCandidatesForSeries` (`internal/api/nextup.go`) now computes the starting
 point from `Played` only, takes the first unplayed episode after it, and drops the candidate (whole
 series) only when that candidate has a position above zero and `EnableResumable=false`. `ActiveSeries`
 keeps its play-count predicate: every write path stamps `LastPlayedDate` whenever a play count is
 recorded, so the reference's dated-row selection and the play-count query agree on this server's
 data.
 
-Known differences left on purpose: the reference also interleaves a season 0 special that carries an
-airs-before/airs-after position (`DisplaySpecialsWithinSeasons`), which this server does not do; the
-`EnableRewatching=true` branch still restarts at episode 1 (a
-documented decision — the reference restarts after the most recently played episode by date);
-`NextUpDateCutoff` is applied on the `SeriesId` path too (the reference applies it only to the
-all-series selection); and the `UserId` parameter is ignored (the reference resolves it for an
-administrator).
+The rest of the reference's rule is implemented the same way (read from the same 12.2 source):
 
-Tests: `TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext`,
-`TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode` and `TestNextUpIgnoresSeasonZeroSpecials` in
-`internal/api/nextup_test.go` reproduce the production states (the last one after the first deploy
-answered a season 0 special as the candidate for a series with a resumed regular episode); the
-earlier NextUp tests are unchanged and still pass.
+- **Rewatch (`EnableRewatching=true`):** the starting point is the most recently played regular
+  episode by `LastPlayedDate` (ties and missing dates: the first in order); the entry is the first
+  episode already played after it by season/episode order, published next to the normal entry when
+  both exist. Every played episode in its own order has nothing played after the newest one, so no
+  entry — the black-box observation that made the flag look empty.
+- **Specials interleaving:** a season 0 episode (or one placed by an airs position) whose NFO gives
+  `airsbefore_season` or `airsafter_season` joins the last-played episode and the candidate in the
+  series order (regular episodes by season/episode with the premiere date breaking a tie; a special
+  placed by its airs season/episode, one after a season following the whole season, first by season,
+  then after/before, then its airs episode number, then its own number). What follows the starting
+  episode is the candidate; a special that airs before the first episode is the candidate when
+  nothing is played. The rewatch path uses the same merged order. The scan keeps the three airs
+  numbers from the episode `.nfo` (migration 0072).
+- **`NextUpDateCutoff`** is applied on the all-series list only; a request naming a series answers
+  it without the date bound.
+- **`UserId`** is resolved like every other item route (administrator for another user, 403
+  otherwise, 404 unknown, 400 malformed).
+
+Left as known differences: the reference gates the specials pass on its `DisplaySpecialsWithinSeasons`
+configuration member (default true), which this server publishes but does not let an administrator
+change yet, so specials are always included here; and the reference's played test also counts
+alternate versions linked to an episode (this catalog has no linked alternate versions).
+

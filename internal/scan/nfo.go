@@ -160,6 +160,13 @@ type episodeNFO struct {
 	Season  string `xml:"season"`
 	Episode string `xml:"episode"`
 
+	// AirsBeforeSeason/AirsBeforeEpisode/AirsAfterSeason place a season 0
+	// special relative to the regular run (Kodi's <airsbefore_season>,
+	// <airsbefore_episode>, <airsafter_season>); nfoNumber converts them.
+	AirsBeforeSeason  string `xml:"airsbefore_season"`
+	AirsBeforeEpisode string `xml:"airsbefore_episode"`
+	AirsAfterSeason   string `xml:"airsafter_season"`
+
 	// EpisodeEnd is the episode number of the last document of a file that
 	// holds several <episodedetails> (multi-episode files); nil for one.
 	EpisodeEnd *int `xml:"-"`
@@ -577,6 +584,15 @@ func applyParsedEpisodeNFO(item *storage.Item, n episodeNFO) {
 	}
 	if n.EpisodeEnd != nil {
 		item.IndexNumberEnd = n.EpisodeEnd
+	}
+	if v := nfoNumber(n.AirsBeforeSeason); v != nil {
+		item.AirsBeforeSeasonNumber = v
+	}
+	if v := nfoNumber(n.AirsBeforeEpisode); v != nil {
+		item.AirsBeforeEpisodeNumber = v
+	}
+	if v := nfoNumber(n.AirsAfterSeason); v != nil {
+		item.AirsAfterSeasonNumber = v
 	}
 }
 

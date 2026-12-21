@@ -408,3 +408,39 @@ func TestNFOPeopleCarryTheCreditPhoto(t *testing.T) {
 		t.Errorf("people[2].ImageURL = %q, want empty (whitespace <thumb>)", got)
 	}
 }
+
+// TestApplyEpisodeNFOKeepsAirsPosition covers the airs-before/airs-after tags
+// of a season 0 special, which GET /Shows/NextUp uses to interleave the
+// special into the series order (items.nextup.R6).
+func TestApplyEpisodeNFOKeepsAirsPosition(t *testing.T) {
+	s := &Scanner{}
+	pool := newJobPool(1)
+	dir := t.TempDir()
+	video := writeEpisodeNFO(t, dir, `<episodedetails>
+  <title>Special Before Episode 2</title>
+  <airsbefore_season>1</airsbefore_season>
+  <airsbefore_episode>2</airsbefore_episode>
+</episodedetails>`)
+	item := &storage.Item{}
+	s.applyEpisodeNFO(pool, item, video)
+	if item.AirsBeforeSeasonNumber == nil || *item.AirsBeforeSeasonNumber != 1 {
+		t.Errorf("AirsBeforeSeasonNumber = %v, want 1", item.AirsBeforeSeasonNumber)
+	}
+	if item.AirsBeforeEpisodeNumber == nil || *item.AirsBeforeEpisodeNumber != 2 {
+		t.Errorf("AirsBeforeEpisodeNumber = %v, want 2", item.AirsBeforeEpisodeNumber)
+	}
+	if item.AirsAfterSeasonNumber != nil {
+		t.Errorf("AirsAfterSeasonNumber = %v, want nil", item.AirsAfterSeasonNumber)
+	}
+
+	dir2 := t.TempDir()
+	video2 := writeEpisodeNFO(t, dir2, `<episodedetails>
+  <title>Special After Season 1</title>
+  <airsafter_season>1</airsafter_season>
+</episodedetails>`)
+	item2 := &storage.Item{}
+	s.applyEpisodeNFO(pool, item2, video2)
+	if item2.AirsAfterSeasonNumber == nil || *item2.AirsAfterSeasonNumber != 1 {
+		t.Errorf("AirsAfterSeasonNumber = %v, want 1", item2.AirsAfterSeasonNumber)
+	}
+}

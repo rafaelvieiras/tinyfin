@@ -15,7 +15,7 @@
 // against a real Jellyfin server (reference server, AGENTS.md's preferred
 // verification method): marking episodes played/resumed in various orders
 // and diffing the NextUp response each time. See handleShowsNextUp and
-// nextUpCandidateForSeries below for what each test established.
+// nextUpCandidatesForSeries below for the rules and their tests.
 package api
 
 import (
@@ -30,7 +30,7 @@ import (
 )
 
 // nextUpEpisodeScanLimit bounds how many of one series' episodes
-// nextUpCandidateForSeries reads to find the last-touched one. Deliberately
+// nextUpCandidatesForSeries reads to order them. Deliberately
 // larger than defaultItemsLimit (100): a long-running series (recorded
 // during testing here — a test catalog's own long-running series has
 // 103 episodes across 3 seasons) can exceed that page size, and truncating
@@ -77,22 +77,17 @@ type nextUpCandidate struct {
 	seriesActivity time.Time
 }
 
-// handleShowsNextUp serves GET /Shows/NextUp. userId is accepted but
-// ignored — confirmed against the real server, not assumed, same
-// simplification already applied elsewhere in this package (e.g.
-// handleUserItemsResume's doc comment): a request carrying a syntactically
-// invalid userId (too long to be a real GUID) came back with the same
-// three in-progress series' NextUp entries as a request with the param
-// left off entirely, both scoped to the token's own user — the reference
-// server evidently never even attempts to resolve the param against a
-// different account here.
+// handleShowsNextUp serves GET /Shows/NextUp. UserId is resolved like every
+// other item route (items.user.R1-R5, items.nextup.R7): absent, empty or the
+// all-zero id is the caller; another user needs an administrator (403
+// otherwise, 404 when unknown, 400 when malformed). The reference resolves
+// the id before computing anything and answers the target user's entries.
 func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 	ac, ok := AuthFromContext(r.Context())
 	if !ok || ac == nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	userID := ac.User.ID
 
 	// caseInsensitiveQuery (library.go): jellyfin-web's series-detail-page
 	// call sends "SeriesId" (PascalCase), not "seriesId" — confirmed live
@@ -105,6 +100,12 @@ func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 	// of them and there is no reason to expect the others are safe.
 	q := caseInsensitiveQuery(r)
 
+	user, ok := s.itemsContextUser(w, r, q.Get("userid"))
+	if !ok {
+		return
+	}
+	userID := user.ID
+
 	// enableResumable defaults true (absent or anything but exactly
 	// "false") — confirmed against the real server: an in-progress
 	// (resumed, not fully watched) episode appears as its own NextUp entry
@@ -115,22 +116,12 @@ func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 	// library.go) is where it wants in-progress items, not this row.
 	enableResumable := !strings.EqualFold(q.Get("enableresumable"), "false")
 
-	// enableRewatching defaults false. Confirmed only partially against the
-	// real server: with every episode of a series marked played and this
-	// set to "true", the series still did not reappear pointing back at
-	// episode 1 — contrary to the behavior this flag's name implies.
-	// Several repeats of that test (different casing, with/without
-	// nextUpDateCutoff) all came back the same empty result, so this isn't
-	// a one-off fluke, but nothing in a black-box test can rule out some
-	// other precondition the reference server requires that this test
-	// catalog's data never happened to satisfy. Decision (not a guess left
-	// unflagged): implement the documented/standard interpretation anyway —
-	// enabled and the series has no next episode, restart at episode 1 —
-	// since it is a strict superset of confirmed default behavior (off
-	// changes nothing observable) and doing nothing here would leave the
-	// flag a silent no-op forever. If this turns out wrong once a
-	// reproducible real-server case is found, it's a one-line fix isolated
-	// to nextUpCandidateForSeries below.
+	// enableRewatching defaults false. Read from the reference source at
+	// 12.2 (nextUpCandidatesForSeries, step 5): enabled, the response gains
+	// per series the first already-played episode after the most recently
+	// played one by date — the black-box test that marked every episode
+	// played and saw nothing pointed back at episode 1 was seeing exactly
+	// this rule, because the newest play was the last episode.
 	enableRewatching := strings.EqualFold(q.Get("enablerewatching"), "true")
 
 	var cutoff time.Time
@@ -165,7 +156,7 @@ func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 	// product, and a client that only ever sends ids it got from this same
 	// server (the real, intended use) never observes the difference
 	// anyway.
-	scope, err := s.callerScope(r.Context())
+	scope, err := s.itemsScopeFor(r.Context(), user)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
@@ -178,10 +169,12 @@ func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 			seriesIDs = []storage.ItemID{storage.ItemID(v)}
 		}
 	}
+	scopedSeries := seriesIDs != nil
 	if seriesIDs == nil {
 		// Only the series the user has actually watched can produce an entry:
-		// step 3 of nextUpCandidateForSeries' documented rule is "a series with
-		// no touched episode produces no candidate", so walking the rest is
+		// step 2 of nextUpCandidatesForSeries' documented rule starts from a
+		// played episode, so a series without a playstate produces no entry and
+		// walking the rest is
 		// work that cannot change the answer. It cost 4.4 seconds of a
 		// production home screen, answered with an empty list.
 		active, err := s.store.ActiveSeries(r.Context(), userID, scope.libraryIDs(), nextUpSeriesScanLimit)
@@ -194,18 +187,20 @@ func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 
 	candidates := make([]nextUpCandidate, 0, len(seriesIDs))
 	for _, sid := range seriesIDs {
-		c, err := s.nextUpCandidateForSeries(r.Context(), scope, userID, sid, enableResumable, enableRewatching)
+		cs, err := s.nextUpCandidatesForSeries(r.Context(), scope, userID, sid, enableResumable, enableRewatching)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		if c == nil {
-			continue
+		for _, c := range cs {
+			// The reference applies nextUpDateCutoff inside the series
+			// selection only: a request naming a series answers it
+			// without the date bound (items.nextup.R4).
+			if hasCutoff && !scopedSeries && c.seriesActivity.Before(cutoff) {
+				continue
+			}
+			candidates = append(candidates, c)
 		}
-		if hasCutoff && c.seriesActivity.Before(cutoff) {
-			continue
-		}
-		candidates = append(candidates, *c)
 	}
 
 	// Most-recently-active series first — confirmed against the real
@@ -271,40 +266,45 @@ func nextUpTotalRecordCount(enableParam string, realTotal int) int {
 	return realTotal
 }
 
-// nextUpCandidateForSeries computes seriesID's current NextUp entry, or nil
-// if it has none. The rule below is the reference server's (read from
-// jellyfin/jellyfin v12.2, NextUpService.GetNextUpEpisodesBatch and
-// TVSeriesManager.DetermineNextEpisode) — the earlier black-box reading of
-// "last episode touched, by play count" got one real state wrong and hid a
-// series whose next episode was fine:
+// nextUpCandidatesForSeries computes seriesID's current NextUp entries (one
+// per kind: the next unplayed episode, and with enableRewatching one more),
+// or none. The rule is the reference server's (read from jellyfin/jellyfin
+// v12.2, NextUpService.GetNextUpEpisodesBatch and TVSeriesManager's episode
+// choice) — the earlier black-box reading of "last episode touched, by play
+// count" got real states wrong and hid a series whose next episode was fine:
 //
-//  1. Read every episode of the series, ordered the same way
-//     handleShowEpisodes already does (ParentIndexNumber then IndexNumber —
-//     season then episode).
-//  2. The starting point is the last episode by that order whose playstate
-//     has Played true — not the last one with a play count. An episode that
-//     was opened and stopped at zero, or whose played mark was undone, is
-//     unplayed and does not move the starting point. With no played episode
-//     the series starts at its first episode.
-//  3. The candidate is the first unplayed episode after the starting point
-//     (or the series' first unplayed episode when nothing is played). A
-//     series the user has never touched has no playstate at all and is not
-//     listed (ActiveSeries only selects series with a dated playstate).
-//  4. A candidate with a playback position above zero is resumable: listed
-//     only when enableResumable is not false, and when it is false the
-//     series is left out entirely — the candidate is never swapped for the
-//     following episode. A candidate at position zero is listed either way.
-//  5. No candidate (every episode from the starting point on is played) ->
-//     nothing, unless enableRewatching asks for episode 1 (see
-//     handleShowsNextUp's note: that branch is a documented decision, not a
-//     reference-observed behavior).
+//  1. Read every episode of the series, ordered season then episode.
+//     Season 0 specials (and episodes with no season number) do not take
+//     part in the next-unplayed choice themselves; a special carrying an
+//     airs-before/after position is interleaved separately (step 4).
+//  2. Normal entry: the starting point is the last regular episode by that
+//     order whose playstate has Played true — not the last one with a play
+//     count. An episode that was opened and stopped at zero, or whose
+//     played mark was undone, is unplayed and does not move the starting
+//     point. With no played episode the series starts at its first episode.
+//     The candidate is the first unplayed episode after the starting point.
+//  3. A candidate with a playback position above zero is resumable: listed
+//     only when enableResumable is not false, and with enableResumable=false
+//     the series is left out entirely — the candidate is never swapped for
+//     the following episode. A candidate at position zero is listed either
+//     way.
+//  4. Specials interleaving: a season 0 episode whose AirsBeforeSeasonNumber
+//     or AirsAfterSeasonNumber is set joins the starting point and the
+//     candidate in the series order (aired episode order: specials placed
+//     by their airs position relative to the regular episodes), and the
+//     candidate becomes the first unplayed episode after the starting point
+//     in that merged order. When nothing is played, a special placed before
+//     the first episode is the candidate. Played episodes are passed over.
+//  5. Rewatch entry (enableRewatching=true): the starting point is the most
+//     recently played regular episode by play date (ties and missing dates:
+//     first one in order), and the candidate is the first episode already
+//     played after it in that same merged order (Played never filtered
+//     here). A rewatch candidate with a position above zero is dropped.
 //
-// Season 0 specials (and episodes with no season number) are left out of
-// both the starting point and the candidates, as the reference does. The
-// reference also re-reads specials that carry an airs-before/airs-after
-// position when DisplaySpecialsWithinSeasons is on; this implementation does
-// not interleave those, a known difference recorded in docs/12.
-func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope, userID storage.UserID, seriesID storage.ItemID, enableResumable, enableRewatching bool) (*nextUpCandidate, error) {
+// Where the status of the candidate is checked (step 3 and the end of step
+// 5), the reference acts on the candidate after the specials merge, as done
+// here.
+func (s *Server) nextUpCandidatesForSeries(ctx context.Context, scope itemsScope, userID storage.UserID, seriesID storage.ItemID, enableResumable, enableRewatching bool) ([]nextUpCandidate, error) {
 	epFilter := storage.ItemFilter{
 		ItemTypes: []storage.ItemType{storage.ItemTypeEpisode},
 		SeriesID:  &seriesID,
@@ -316,65 +316,270 @@ func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope,
 	if err != nil {
 		return nil, err
 	}
-
-	// Season 0 (specials) and episodes with no season number do not count:
-	// the reference filters ParentIndexNumber != 0 out of both the starting
-	// point and the candidates before reading specials separately.
-	eps := make([]storage.Item, 0, len(page.Items))
-	for _, ep := range page.Items {
-		if ep.ParentIndexNumber == nil || *ep.ParentIndexNumber == 0 {
-			continue
-		}
-		eps = append(eps, ep)
-	}
-	if len(eps) == 0 {
+	if len(page.Items) == 0 {
 		return nil, nil
 	}
 
-	states := make([]storage.Playstate, len(eps))
-	lastPlayedIdx := -1
-	var lastPlayedState storage.Playstate
+	states := make(map[storage.ItemID]storage.Playstate, len(page.Items))
+	regular := make([]storage.Item, 0, len(page.Items))
+	specials := make([]storage.Item, 0)
 	var seriesActivity time.Time
-	for i, ep := range eps {
+	for _, ep := range page.Items {
 		st, err := s.store.GetPlaystate(ctx, userID, ep.ID)
 		if err != nil {
-			continue
+			st = storage.Playstate{}
 		}
-		states[i] = st
+		states[ep.ID] = st
 		if st.LastPlayedDate != nil && st.LastPlayedDate.After(seriesActivity) {
 			seriesActivity = *st.LastPlayedDate
 		}
-		if st.Played {
-			lastPlayedIdx = i
-			lastPlayedState = st
+		switch {
+		case ep.ParentIndexNumber == nil:
+			// No season number: neither a regular episode nor a special.
+		case *ep.ParentIndexNumber == 0:
+			if ep.AirsBeforeSeasonNumber != nil || ep.AirsAfterSeasonNumber != nil {
+				specials = append(specials, ep)
+			}
+		default:
+			regular = append(regular, ep)
 		}
 	}
 
-	activity := time.Time{}
-	if lastPlayedIdx >= 0 && lastPlayedState.LastPlayedDate != nil {
-		activity = *lastPlayedState.LastPlayedDate
-	}
+	var entries []nextUpCandidate
 
-	start := 0
-	if lastPlayedIdx >= 0 {
-		start = lastPlayedIdx + 1
+	// Normal entry.
+	lastPlayedIdx := -1
+	for i, ep := range regular {
+		if states[ep.ID].Played {
+			lastPlayedIdx = i
+		}
 	}
-	candidateIdx := -1
-	for i := start; i < len(eps); i++ {
-		if !states[i].Played {
-			candidateIdx = i
+	var nextUnplayed *storage.Item
+	for i := lastPlayedIdx + 1; i < len(regular); i++ {
+		if !states[regular[i].ID].Played {
+			nextUnplayed = &regular[i]
 			break
 		}
 	}
-	if candidateIdx == -1 {
-		if !enableRewatching {
-			return nil, nil
+	var lastPlayed *storage.Item
+	activity := time.Time{}
+	if lastPlayedIdx >= 0 {
+		lastPlayed = &regular[lastPlayedIdx]
+		if d := states[lastPlayed.ID].LastPlayedDate; d != nil {
+			activity = *d
 		}
-		return &nextUpCandidate{item: eps[0], lastActivity: activity, seriesActivity: seriesActivity}, nil
+	}
+	if cand, ok := interleaveSpecials(specials, lastPlayed, nextUnplayed, states, false); ok {
+		if enableResumable || states[cand.ID].PlaybackPositionTicks == 0 {
+			entries = append(entries, nextUpCandidate{item: cand, lastActivity: activity, seriesActivity: seriesActivity})
+		}
 	}
 
-	if !enableResumable && states[candidateIdx].PlaybackPositionTicks > 0 {
-		return nil, nil
+	// Rewatch entry.
+	if enableRewatching && len(regular) > 0 {
+		recentIdx := -1
+		for i, ep := range regular {
+			st := states[ep.ID]
+			if !st.Played {
+				continue
+			}
+			if recentIdx == -1 {
+				recentIdx = i
+				continue
+			}
+			prev := states[regular[recentIdx].ID].LastPlayedDate
+			switch {
+			case st.LastPlayedDate != nil && prev != nil:
+				if st.LastPlayedDate.After(*prev) {
+					recentIdx = i
+				}
+			case st.LastPlayedDate != nil && prev == nil:
+				recentIdx = i
+			}
+		}
+		if recentIdx >= 0 {
+			recent := regular[recentIdx]
+			var nextPlayed *storage.Item
+			for i := recentIdx + 1; i < len(regular); i++ {
+				if states[regular[i].ID].Played {
+					nextPlayed = &regular[i]
+					break
+				}
+			}
+			recentActivity := time.Time{}
+			if d := states[recent.ID].LastPlayedDate; d != nil {
+				recentActivity = *d
+			}
+			if cand, ok := interleaveSpecials(specials, &recent, nextPlayed, states, true); ok {
+				if states[cand.ID].PlaybackPositionTicks == 0 {
+					entries = append(entries, nextUpCandidate{item: cand, lastActivity: recentActivity, seriesActivity: seriesActivity})
+				}
+			}
+		}
 	}
-	return &nextUpCandidate{item: eps[candidateIdx], lastActivity: activity, seriesActivity: seriesActivity}, nil
+	return entries, nil
+}
+
+// interleaveSpecials reproduces the reference's specials pass: the specials
+// with an airs position, the episode the order starts from and the candidate
+// found without specials are sorted together by aired episode order; what
+// follows the starting episode is the new candidate (the starting episode
+// itself is left behind). includePlayed=false passes over played episodes
+// (the next-unplayed entry), true keeps them (the rewatch entry). Without
+// specials the candidate found without them stands unchanged.
+func interleaveSpecials(specials []storage.Item, lastWatched, nextUp *storage.Item, states map[storage.ItemID]storage.Playstate, includePlayed bool) (storage.Item, bool) {
+	if len(specials) == 0 {
+		if nextUp != nil {
+			return *nextUp, true
+		}
+		return storage.Item{}, false
+	}
+	considered := make([]storage.Item, 0, len(specials)+2)
+	considered = append(considered, specials...)
+	if lastWatched != nil {
+		considered = append(considered, *lastWatched)
+	}
+	if nextUp != nil {
+		considered = append(considered, *nextUp)
+	}
+	sort.SliceStable(considered, func(i, j int) bool {
+		return airedEpisodeOrderCompare(considered[i], considered[j]) < 0
+	})
+	if lastWatched != nil {
+		k := 0
+		for k < len(considered) && considered[k].ID != lastWatched.ID {
+			k++
+		}
+		if k < len(considered) {
+			considered = considered[k+1:]
+		} else {
+			considered = nil
+		}
+	}
+	for _, ep := range considered {
+		if !includePlayed && states[ep.ID].Played {
+			continue
+		}
+		return ep, true
+	}
+	return storage.Item{}, false
+}
+
+// airedEpisodeOrderCompare is the reference's AiredEpisodeOrder comparison
+// for two episodes: regular episodes by (season, episode) — premiere date
+// breaking a tie — and specials by where they air relative to the regular
+// run (an after-season position sorts after the season, a before-episode
+// position before that episode). It returns a negative number when x comes
+// first, zero when they tie and a positive number otherwise.
+func airedEpisodeOrderCompare(x, y storage.Item) int {
+	xs, ys := isSpecialEpisode(x), isSpecialEpisode(y)
+	switch {
+	case xs && ys:
+		return compareInt64(specialOrderValue(x), specialOrderValue(y))
+	case !xs && !ys:
+		return compareRegularEpisodes(x, y)
+	case !xs:
+		return compareEpisodeToSpecial(x, y)
+	default:
+		return -compareEpisodeToSpecial(y, x)
+	}
+}
+
+func isSpecialEpisode(ep storage.Item) bool {
+	return ep.ParentIndexNumber != nil && *ep.ParentIndexNumber == 0
+}
+
+// specialOrderValue pads the airs position into one number: season first,
+// then after-season before before-episode, then the episode number and the
+// special's own number as the last tie-break.
+func specialOrderValue(ep storage.Item) int64 {
+	season := int64(0)
+	switch {
+	case ep.AirsAfterSeasonNumber != nil:
+		season = int64(*ep.AirsAfterSeasonNumber)
+	case ep.AirsBeforeSeasonNumber != nil:
+		season = int64(*ep.AirsBeforeSeasonNumber)
+	}
+	val := season * 1_000_000_000
+	if ep.AirsAfterSeasonNumber != nil {
+		val += 1_000_000
+	}
+	if ep.AirsBeforeEpisodeNumber != nil {
+		val += int64(*ep.AirsBeforeEpisodeNumber) * 1_000
+	}
+	if ep.IndexNumber != nil {
+		val += int64(*ep.IndexNumber)
+	}
+	return val
+}
+
+func compareRegularEpisodes(x, y storage.Item) int {
+	xSeason, ySeason := -1, -1
+	if x.ParentIndexNumber != nil {
+		xSeason = *x.ParentIndexNumber
+	}
+	if y.ParentIndexNumber != nil {
+		ySeason = *y.ParentIndexNumber
+	}
+	xIdx, yIdx := -1, -1
+	if x.IndexNumber != nil {
+		xIdx = *x.IndexNumber
+	}
+	if y.IndexNumber != nil {
+		yIdx = *y.IndexNumber
+	}
+	xv := int64(xSeason)*1000 + int64(xIdx)
+	yv := int64(ySeason)*1000 + int64(yIdx)
+	if v := compareInt64(xv, yv); v != 0 {
+		return v
+	}
+	if x.PremiereDate != nil && y.PremiereDate != nil {
+		return x.PremiereDate.Compare(*y.PremiereDate)
+	}
+	return 0
+}
+
+// compareEpisodeToSpecial orders a regular episode (x) against a special (y):
+// the season the special airs in decides first; a special airing after a
+// season follows every episode of it, a special before the season with no
+// episode number precedes it, and one anchored to an episode airs before that
+// episode (a tie counts as before).
+func compareEpisodeToSpecial(x, y storage.Item) int {
+	xSeason := -1
+	if x.ParentIndexNumber != nil {
+		xSeason = *x.ParentIndexNumber
+	}
+	ySeason := -1
+	switch {
+	case y.AirsAfterSeasonNumber != nil:
+		ySeason = *y.AirsAfterSeasonNumber
+	case y.AirsBeforeSeasonNumber != nil:
+		ySeason = *y.AirsBeforeSeasonNumber
+	}
+	if xSeason != ySeason {
+		return compareInt64(int64(xSeason), int64(ySeason))
+	}
+	if y.AirsAfterSeasonNumber != nil {
+		return -1
+	}
+	if y.AirsBeforeEpisodeNumber == nil {
+		return 1
+	}
+	if x.IndexNumber == nil {
+		return 0
+	}
+	if *x.IndexNumber == *y.AirsBeforeEpisodeNumber {
+		return 1
+	}
+	return compareInt64(int64(*x.IndexNumber), int64(*y.AirsBeforeEpisodeNumber))
+}
+
+func compareInt64(a, b int64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
 }

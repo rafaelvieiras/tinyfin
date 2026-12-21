@@ -320,6 +320,15 @@ type Item struct {
 	// several episodes (BaseItemDto.IndexNumberEnd).
 	IndexNumberEnd *int
 
+	// AirsBeforeSeasonNumber/AirsBeforeEpisodeNumber/AirsAfterSeasonNumber
+	// place an episode of season 0 relative to the regular run (Kodi
+	// <airsbefore_season>, <airsbefore_episode>, <airsafter_season> in an
+	// episode .nfo); GET /Shows/NextUp interleaves such a special into the
+	// series order (items.nextup.R5).
+	AirsBeforeSeasonNumber  *int
+	AirsBeforeEpisodeNumber *int
+	AirsAfterSeasonNumber   *int
+
 	// SeriesID/SeasonID duplicate what ParentID's chain already encodes
 	// (episode -> season -> series) but let an Episode row answer "which
 	// series is this" in one lookup instead of a two-hop walk, matching

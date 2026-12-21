@@ -16,6 +16,7 @@ const itemColumns = `items.id, items.type, items.library_id, items.parent_id, it
 	items.taglines, items.genres, items.tags, items.studios,
 	items.production_year, items.premiere_date, items.end_date, items.official_rating, items.community_rating, items.critic_rating, items.run_time_ticks,
 	items.index_number, items.parent_index_number, items.index_number_end,
+	items.airs_before_season_number, items.airs_before_episode_number, items.airs_after_season_number,
 	items.series_id, items.season_id,
 	items.album, items.album_artist, items.artists,
 	items.provider_ids,
@@ -49,6 +50,8 @@ func scanItem(rs rowScanner) (storage.Item, error) {
 		runTimeTicks                            sql.NullInt64
 		indexNumber, parentIndexNumber          sql.NullInt64
 		indexNumberEnd                          sql.NullInt64
+		airsBeforeSeason, airsBeforeEpisode     sql.NullInt64
+		airsAfterSeason                         sql.NullInt64
 		seriesID, seasonID                      sql.NullString
 		album, albumArtist                      string
 		artistsJSON                             string
@@ -73,6 +76,7 @@ func scanItem(rs rowScanner) (storage.Item, error) {
 		&taglinesJSON, &genresJSON, &tagsJSON, &studiosJSON,
 		&productionYear, &premiereDate, &endDate, &officialRating, &communityRating, &criticRating, &runTimeTicks,
 		&indexNumber, &parentIndexNumber, &indexNumberEnd,
+		&airsBeforeSeason, &airsBeforeEpisode, &airsAfterSeason,
 		&seriesID, &seasonID,
 		&album, &albumArtist, &artistsJSON,
 		&providerIDsJSON,
@@ -125,6 +129,18 @@ func scanItem(rs rowScanner) (storage.Item, error) {
 	if parentID.Valid {
 		v := storage.ItemID(parentID.String)
 		item.ParentID = &v
+	}
+	if airsBeforeSeason.Valid {
+		v := int(airsBeforeSeason.Int64)
+		item.AirsBeforeSeasonNumber = &v
+	}
+	if airsBeforeEpisode.Valid {
+		v := int(airsBeforeEpisode.Int64)
+		item.AirsBeforeEpisodeNumber = &v
+	}
+	if airsAfterSeason.Valid {
+		v := int(airsAfterSeason.Int64)
+		item.AirsAfterSeasonNumber = &v
 	}
 	if seriesID.Valid {
 		v := storage.ItemID(seriesID.String)
@@ -301,6 +317,7 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 		taglines, genres, tags, studios,
 		production_year, premiere_date, end_date, official_rating, community_rating, critic_rating, run_time_ticks,
 		index_number, parent_index_number, index_number_end,
+		airs_before_season_number, airs_before_episode_number, airs_after_season_number,
 		series_id, season_id,
 		album, album_artist, artists,
 		provider_ids,
@@ -317,7 +334,7 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 		extra_type, owner_id,
 		video_type, iso_type, remote_url, bit_rate,
 		format, ts_timestamp
-	) VALUES (?,?,?,?,?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?, ?,?,?, ?,?, ?,?,?, ?, ?,?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?,?,?,?,?,?,?,?, ?,?,?,?, ?,?,?,?,?,?,?, ?,?,?, ?,?, ?,?,?, ?, ?,?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?)
 	ON CONFLICT(id) DO UPDATE SET
 		type=excluded.type, library_id=excluded.library_id, parent_id=excluded.parent_id, name=excluded.name,
 		original_title=excluded.original_title, sort_name=excluded.sort_name, overview=excluded.overview,
@@ -325,6 +342,7 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 		production_year=excluded.production_year, premiere_date=excluded.premiere_date, end_date=excluded.end_date,
 		official_rating=excluded.official_rating, community_rating=excluded.community_rating, critic_rating=excluded.critic_rating,
 		run_time_ticks=excluded.run_time_ticks, index_number=excluded.index_number, parent_index_number=excluded.parent_index_number, index_number_end=excluded.index_number_end,
+		airs_before_season_number=excluded.airs_before_season_number, airs_before_episode_number=excluded.airs_before_episode_number, airs_after_season_number=excluded.airs_after_season_number,
 		series_id=excluded.series_id, season_id=excluded.season_id,
 		album=excluded.album, album_artist=excluded.album_artist, artists=excluded.artists,
 		provider_ids=excluded.provider_ids,
@@ -356,6 +374,7 @@ func (s *Store) UpsertItem(ctx context.Context, item storage.Item) error {
 			taglinesJSON, genresJSON, tagsJSON, studiosJSON,
 			ptrToAny(item.ProductionYear), ptrToAny(item.PremiereDate), ptrToAny(item.EndDate), item.OfficialRating, ptrToAny(item.CommunityRating), ptrToAny(item.CriticRating), ptrToAny(item.RunTimeTicks),
 			ptrToAny(item.IndexNumber), ptrToAny(item.ParentIndexNumber), ptrToAny(item.IndexNumberEnd),
+			ptrToAny(item.AirsBeforeSeasonNumber), ptrToAny(item.AirsBeforeEpisodeNumber), ptrToAny(item.AirsAfterSeasonNumber),
 			idPtrToAny(item.SeriesID), idPtrToAny(item.SeasonID),
 			item.Album, item.AlbumArtist, artistsJSON,
 			providerIDsJSON,

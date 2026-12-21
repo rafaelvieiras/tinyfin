@@ -341,8 +341,8 @@ func itoa(n int) string {
 }
 
 // markPlayed sets PlayCount=1/Played=true on every itemID given, for userID
-// — the same "touched" convention nextUpCandidateForSeries (nextup.go)
-// reads via GetPlaystate. Used below to fully or partially watch a series'
+// — the "watched" convention GET /Items/Latest's grouping reads via
+// GetPlaystate. Used below to fully or partially watch a series'
 // episodes.
 func markPlayed(t *testing.T, st storage.PlaystateStore, userID storage.UserID, itemIDs ...storage.ItemID) {
 	t.Helper()

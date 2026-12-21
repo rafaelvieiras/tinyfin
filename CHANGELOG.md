@@ -34,7 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mark undone — used to be treated as "the resumable episode" and left out of the home row entirely; on 21/dez/2026 that
   hid `Black Kamen Rider` while `O Batman` showed. A series with no played episode now starts at its first episode, and
   `EnableResumable=false` keeps every candidate at position zero. Season 0 specials and episodes with no season number
-  are left out of the starting point and the candidates, as the reference does.
+  are left out of the plain order, as the reference does; a special whose episode `.nfo` gives an `airsbefore_season`
+  or `airsafter_season` position (three new columns, migration 0072) joins the series order around the regular episodes.
+  `EnableRewatching=true` now adds the first already-played episode after the most recently played one by date, next to
+  the normal entry, instead of restarting at episode 1; `nextUpDateCutoff` is applied to the all-series list only; and
+  `UserId` is resolved like every other item route (administrator for another user).
 - A music library laid out as `Artists/<artist>/<album>` no longer shows one empty artist per track tag: an artist
   folder is recognised by what it holds — albums, a release grouping such as `Singles`/`Live`, or an `artist.nfo` — instead
   of by sitting at a fixed depth (`music.scan.R8`). Those artists now carry their folder's artwork (`folder.jpg`,
