@@ -220,13 +220,11 @@ What was confirmed, precisely, by testing rather than assumed from the original 
   `POST /Users/{userId}/PlayedItems/{seriesId}` (confirmed this cascades: the response came back
   `UnplayedItemCount: 0`, and a spot-checked episode's own `UserData.PlayCount` was `1`) made that
   series disappear from the grouped result entirely.
-- **"Watched" is `PlayCount > 0`**, the same criterion `nextUpCandidateForSeries` (`nextup.go`)
-  already uses for the analogous question on `GET /Shows/NextUp` — not the `Played` bool
-  specifically (they agree in every case actually exercised here, since marking an episode played
-  always sets both together) and not something requiring a distinct "no playstate row at all"
-  case: `GetPlaystate`'s own zero-value convention already reads a never-touched episode back as
-  `PlayCount 0`, so "never watched" and "explicitly unplayed" both naturally fail the check with no
-  special-casing.
+- **"Watched" is `PlayCount > 0`**, the criterion this grouping uses — not something requiring a
+  distinct "no playstate row at all" case: `GetPlaystate`'s own zero-value convention already reads a
+  never-touched episode back as `PlayCount 0`, so "never watched" and "explicitly unplayed" both
+  naturally fail the check with no special-casing. (`GET /Shows/NextUp` used the same criterion until
+  it was corrected to the reference's `Played`-only rule; see its section below.)
 - **A partially watched series (at least one unwatched episode remaining) is unaffected** — it
   still appears normally, card selection unchanged, confirmed live by leaving one episode of a
   series unplayed and one played.
@@ -1816,3 +1814,50 @@ method on a wrapping type). Not something black-box observation against the refe
 ever have surfaced, since the reference server has no equivalent wrapping middleware to get this
 wrong — found only because this project tested its own middleware stack end-to-end instead of
 calling the handler directly.
+
+## NextUp — last played, not last touched (implemented)
+
+`GET /Shows/NextUp` had been reverse-engineered by black-box testing against a running reference
+server, and one rule came out wrong: it took the **last episode with a play count above zero** as
+the starting point, then treated a non-played starting point as "the resumable episode" — a
+candidate the row drops when `EnableResumable=false` (which is what the Android TV home screen
+sends). That hid any series whose newest playstate was a playstate with `Played` false, position
+zero and a play count of one: the user opens an episode and the client stops at 0 (or the played
+mark is undone and the play count stays). Measured in production on 21/dez/2026: the user had
+watched `Black Kamen Rider` E1 and had that playstate on E2; the home's call answered only one
+series (`O Batman`), not `Black Kamen Rider`.
+
+Reading the reference source at 12.2 settles the rule:
+
+- **Starting point: the last episode by season/episode order whose playstate has `Played` true.**
+  A playstate that is not played does not move it, whatever its position or play count. With no
+  played episode the series starts at its first episode.
+- **Candidate: the first unplayed episode after the starting point** (season 0 specials excluded by
+  the reference; not excluded here, see the difference below).
+- **`EnableResumable=false` drops a series only when its candidate carries a playback position
+  above zero**, and drops the whole series rather than moving to the next episode. A candidate at
+  position zero stays listed.
+- **Selection and order:** without `SeriesId`, only series with a playstate row that carries a
+  `LastPlayedDate` are considered (a favorite alone is not activity), and the answer is ordered by
+  the last played episode's date, not the newest playstate's date. `NextUpDateCutoff` compares
+  against the newest playstate date of the series. With `SeriesId` the reference answers that
+  series directly — an untouched series comes back with its first episode.
+
+What changed here: `nextUpCandidateForSeries` (`internal/api/nextup.go`) now computes the starting
+point from `Played` only, takes the first unplayed episode after it, and drops the candidate (whole
+series) only when that candidate has a position above zero and `EnableResumable=false`. `ActiveSeries`
+keeps its play-count predicate: every write path stamps `LastPlayedDate` whenever a play count is
+recorded, so the reference's dated-row selection and the play-count query agree on this server's
+data.
+
+Known differences left on purpose: season 0 specials are not excluded from the episode order (the
+reference keeps them out of the starting point and candidates and re-reads them for
+`DisplaySpecialsWithinSeasons`); the `EnableRewatching=true` branch still restarts at episode 1 (a
+documented decision — the reference restarts after the most recently played episode by date);
+`NextUpDateCutoff` is applied on the `SeriesId` path too (the reference applies it only to the
+all-series selection); and the `UserId` parameter is ignored (the reference resolves it for an
+administrator).
+
+Tests: `TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext` and
+`TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode` in `internal/api/nextup_test.go` reproduce
+the production state; the earlier NextUp tests are unchanged and still pass.

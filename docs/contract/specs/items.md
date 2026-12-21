@@ -374,6 +374,28 @@ the 12.2 reference with fixture items whose rating comes from a sidecar `.nfo` (
 
 ---
 
+## <a id="nextup"></a>GET /Shows/NextUp
+
+**Purpose.** The home screen's "A seguir" row: one episode per series the user has playback activity in.
+
+**Auth.** Valid user token. `UserId` is accepted and ignored — the token's user decides, as measured on the
+reference (a syntactically invalid `UserId` changed nothing).
+
+**Request.** `SeriesId` (scopes to one series; an id that names no readable series leaves the computation
+over every series, as measured), `StartIndex`, `Limit`, `EnableTotalRecordCount` (default true),
+`EnableResumable` (default true), `EnableRewatching` (default false), `NextUpDateCutoff`, `Fields`.
+
+**Response.** **200** `{Items, TotalRecordCount, StartIndex}` of episode objects, one per series, ordered by
+the last played date of the series' last played episode, most recent first. The rule is the reference server's own behaviour at 12.2, read from its source
+rather than inferred from the field names.
+
+- **items.nextup.R1** [untestable: a new scenario needs a baseline entry, which only a validating run against a standing reference server produces; read from the reference source at 12.2 and covered by `TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext`, `TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode` and `TestNextUpSkipsAheadByOrderNotFirstUnwatched` in `internal/api/nextup_test.go`] A series' entry is the first **unplayed** episode (`Played` false) after the last episode the user **played**, by season then episode order. A playstate that is not played never moves the starting point, whatever its position or its play count — an episode opened and stopped at zero, or one whose played mark was undone, is simply unplayed. A series with no played episode starts at its first episode.
+- **items.nextup.R2** [untestable: same as R1; covered by `TestNextUpResumableEpisode`, `TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext` and `TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode` in `internal/api/nextup_test.go`] A candidate with a playback position above zero is resumable: it is listed only when `EnableResumable` is not `false`, and with `EnableResumable=false` the **series is absent** — the candidate is never swapped for the following episode. A candidate at position zero is listed either way.
+- **items.nextup.R3** [untestable: same as R1; covered by `TestNextUpNothingWatched`, `TestNextUpSeriesIDFilter`, `TestNextUpDateCutoffExcludesStaleProgress` and `TestNextUpEnableTotalRecordCountFalse` in `internal/api/nextup_test.go`] Without `SeriesId` only series carrying a playstate with playback activity are considered: a series the user has never touched produces no entry (not its episode 1). `SeriesId` restricts the answer to that series. `NextUpDateCutoff` is a minimum bound on the newest playstate date of the series. `EnableTotalRecordCount=false` answers `TotalRecordCount` **0**, unlike `GET /Items`' own rule for that parameter.
+- **items.nextup.R4** [untestable: same as R1; covered by `TestNextUpCrossesSeasonBoundary` and `TestNextUpAdvancesSequentially` in `internal/api/nextup_test.go`] The order of an entry follows season then episode number across season boundaries. With every episode from the starting point on played there is no candidate; `EnableRewatching=true` then answers episode 1 instead (a documented decision of this server, not a reference behavior reproduced under test).
+
+---
+
 ## <a id="userdata-read"></a><a id="userdata-write"></a>GET and POST /UserItems/{itemId}/UserData
 
 **Purpose.** Read or partially update the context user's data for one item (played, favorite, position, rating).

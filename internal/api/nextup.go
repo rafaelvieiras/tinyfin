@@ -63,16 +63,18 @@ const defaultNextUpLimit = defaultItemsLimit
 // the response's ordering.
 type nextUpCandidate struct {
 	item storage.Item
-	// lastActivity is the touched episode's own PlaystateStore.LastPlayedDate
-	// — the *previous* episode's, when the candidate is "the episode after
-	// the last one finished" (the advance-past-last-played case below); the
-	// candidate's own, when the candidate is itself the in-progress episode
-	// (the resume case below). Confirmed against the real server: an
-	// advanced-to (never-touched) candidate's own UserData carries no
-	// LastPlayedDate at all, so ordering/cutoff can only ever come from the
-	// touched episode that produced the candidate, never the candidate
-	// itself in that branch.
+	// lastActivity is the LastPlayedDate of the series' last played episode
+	// (the one the candidate follows, by order) — the reference orders the
+	// response by that date and the candidate's own UserData usually carries
+	// none. Zero when no episode of the series is played: the reference
+	// leaves such a series at the end of the list (DateTime.MinValue).
 	lastActivity time.Time
+	// seriesActivity is the newest LastPlayedDate among all of the series'
+	// playstates — the value the reference compares against
+	// nextUpDateCutoff (it selects series by the newest user-data row, not
+	// by the played episode), which can be the in-progress episode's date
+	// and therefore newer than lastActivity.
+	seriesActivity time.Time
 }
 
 // handleShowsNextUp serves GET /Shows/NextUp. userId is accepted but
@@ -200,7 +202,7 @@ func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 		if c == nil {
 			continue
 		}
-		if hasCutoff && c.lastActivity.Before(cutoff) {
+		if hasCutoff && c.seriesActivity.Before(cutoff) {
 			continue
 		}
 		candidates = append(candidates, *c)
@@ -270,40 +272,37 @@ func nextUpTotalRecordCount(enableParam string, realTotal int) int {
 }
 
 // nextUpCandidateForSeries computes seriesID's current NextUp entry, or nil
-// if it has none. The rule (confirmed against the real server by marking
-// episodes played/resumed in different orders and diffing the response each
-// time, see this file's package doc comment):
+// if it has none. The rule below is the reference server's (read from
+// jellyfin/jellyfin v12.2, NextUpService.GetNextUpEpisodesBatch and
+// TVSeriesManager.DetermineNextEpisode) — the earlier black-box reading of
+// "last episode touched, by play count" got one real state wrong and hid a
+// series whose next episode was fine:
 //
 //  1. Read every episode of the series, ordered the same way
 //     handleShowEpisodes already does (ParentIndexNumber then IndexNumber —
 //     season then episode).
-//  2. Find the last one, by that order (NOT by watch date — confirmed by
-//     marking episode 5 of a 20+ episode series played while 1-4 stayed
-//     untouched: NextUp advanced straight to episode 6, never surfacing
-//     1-4), with PlayCount > 0 ("touched": either fully watched or resumed
-//     at least once — PlayCount is 1 on a real server after either a
-//     PlayedItems mark-watched call or a single Sessions/Playing/Progress
-//     report, confirmed via both).
-//  3. No touched episode at all -> no candidate (confirmed: a series with
-//     zero playback activity produces no NextUp entry, not "episode 1" as
-//     a naive "next unwatched from the start" reading of the endpoint name
-//     would suggest).
-//  4. The last-touched episode is NOT fully played (still has resume
-//     progress) -> the candidate is that same episode, unchanged — the
-//     in-progress episode itself, not the one after it (confirmed: setting
-//     resume progress on an untouched episode surfaced that exact episode
-//     in NextUp, immediately, with no prior fully-watched episode in the
-//     series at all). Only surfaced when enableResumable is true; excluded
-//     (not replaced by anything else) otherwise (confirmed: identical
-//     setup with enableResumable=false came back with that series entirely
-//     absent from the response).
-//  5. The last-touched episode IS fully played -> the candidate is the
-//     next episode after it in order (confirmed by the season-boundary
-//     case: finishing every episode of season 1 advanced NextUp straight
-//     to season 2 episode 1). If there is no next episode (the series is
-//     completely watched through its last episode) -> no candidate, unless
-//     enableRewatching selects episode 1 instead (see its doc comment on
-//     the caller for what this project confirmed and didn't).
+//  2. The starting point is the last episode by that order whose playstate
+//     has Played true — not the last one with a play count. An episode that
+//     was opened and stopped at zero, or whose played mark was undone, is
+//     unplayed and does not move the starting point. With no played episode
+//     the series starts at its first episode.
+//  3. The candidate is the first unplayed episode after the starting point
+//     (or the series' first unplayed episode when nothing is played). A
+//     series the user has never touched has no playstate at all and is not
+//     listed (ActiveSeries only selects series with a dated playstate).
+//  4. A candidate with a playback position above zero is resumable: listed
+//     only when enableResumable is not false, and when it is false the
+//     series is left out entirely — the candidate is never swapped for the
+//     following episode. A candidate at position zero is listed either way.
+//  5. No candidate (every episode from the starting point on is played) ->
+//     nothing, unless enableRewatching asks for episode 1 (see
+//     handleShowsNextUp's note: that branch is a documented decision, not a
+//     reference-observed behavior).
+//
+// The reference excludes season 0 specials from steps 2 and 3 and re-reads
+// them separately when DisplaySpecialsWithinSeasons is on; this
+// implementation keeps the plain episode order, a known difference recorded
+// in docs/12.
 func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope, userID storage.UserID, seriesID storage.ItemID, enableResumable, enableRewatching bool) (*nextUpCandidate, error) {
 	epFilter := storage.ItemFilter{
 		ItemTypes: []storage.ItemType{storage.ItemTypeEpisode},
@@ -320,45 +319,49 @@ func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope,
 		return nil, nil
 	}
 
-	lastTouchedIdx := -1
-	var lastTouchedState storage.Playstate
+	states := make([]storage.Playstate, len(page.Items))
+	lastPlayedIdx := -1
+	var lastPlayedState storage.Playstate
+	var seriesActivity time.Time
 	for i, ep := range page.Items {
 		st, err := s.store.GetPlaystate(ctx, userID, ep.ID)
 		if err != nil {
-			// No playstate row yet — this episode was never touched, same
-			// zero-value convention userDataFor (dto.go) already uses.
 			continue
 		}
-		if st.PlayCount > 0 {
-			lastTouchedIdx = i
-			lastTouchedState = st
+		states[i] = st
+		if st.LastPlayedDate != nil && st.LastPlayedDate.After(seriesActivity) {
+			seriesActivity = *st.LastPlayedDate
+		}
+		if st.Played {
+			lastPlayedIdx = i
+			lastPlayedState = st
 		}
 	}
-	if lastTouchedIdx == -1 {
-		return nil, nil
-	}
-
 	activity := time.Time{}
-	if lastTouchedState.LastPlayedDate != nil {
-		activity = *lastTouchedState.LastPlayedDate
+	if lastPlayedIdx >= 0 && lastPlayedState.LastPlayedDate != nil {
+		activity = *lastPlayedState.LastPlayedDate
 	}
 
-	if !lastTouchedState.Played {
-		if !enableResumable {
-			return nil, nil
+	start := 0
+	if lastPlayedIdx >= 0 {
+		start = lastPlayedIdx + 1
+	}
+	candidateIdx := -1
+	for i := start; i < len(page.Items); i++ {
+		if !states[i].Played {
+			candidateIdx = i
+			break
 		}
-		return &nextUpCandidate{item: page.Items[lastTouchedIdx], lastActivity: activity}, nil
 	}
-
-	nextIdx := lastTouchedIdx + 1
-	if nextIdx >= len(page.Items) {
+	if candidateIdx == -1 {
 		if !enableRewatching {
 			return nil, nil
 		}
-		// See handleShowsNextUp's enableRewatching doc comment: this branch
-		// (restart at episode 1) is a documented decision, not something
-		// the real server actually reproduced under test.
-		return &nextUpCandidate{item: page.Items[0], lastActivity: activity}, nil
+		return &nextUpCandidate{item: page.Items[0], lastActivity: activity, seriesActivity: seriesActivity}, nil
 	}
-	return &nextUpCandidate{item: page.Items[nextIdx], lastActivity: activity}, nil
+
+	if !enableResumable && states[candidateIdx].PlaybackPositionTicks > 0 {
+		return nil, nil
+	}
+	return &nextUpCandidate{item: page.Items[candidateIdx], lastActivity: activity, seriesActivity: seriesActivity}, nil
 }

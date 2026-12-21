@@ -425,3 +425,85 @@ func TestNextUpDateCutoffExcludesStaleProgress(t *testing.T) {
 		t.Errorf("Items = %+v, want 1 (cutoff before last activity)", result2.Items)
 	}
 }
+
+// TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext reproduces the
+// production shape of 21/dez/2026: E1 is fully played, E2 carries a playstate
+// that is not played, has no position and a play count of one (the episode
+// was started and stopped at zero, or a played mark was undone). The
+// reference server answers E2 with enableResumable both true and false: the
+// starting point is the last episode the user *played*, and a candidate at
+// position zero is not resumable.
+func TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext(t *testing.T) {
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "dave", "davepass")
+	token := loginToken(t, ts.URL, user.Name, "davepass")
+	get := authedClient(t, ts.URL, token)
+
+	libID := createTestLibrary(t, st, "Shows", storage.CollectionTypeTVShows)
+	seriesID, seasonID := seedTestSeries(t, st, libID, "Zero Position Series", "Season 1")
+	ep1 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 1, "Zero Episode 1")
+	ep2 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 2, "Zero Episode 2")
+	seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 3, "Zero Episode 3")
+
+	earlier := time.Now().Add(-8 * time.Hour).UTC()
+	later := time.Now().Add(-1 * time.Hour).UTC()
+	if err := st.SetPlaystate(context.Background(), user.ID, ep1, storage.Playstate{
+		Played: true, PlayCount: 2, LastPlayedDate: &later,
+	}); err != nil {
+		t.Fatalf("SetPlaystate ep1: %v", err)
+	}
+	if err := st.SetPlaystate(context.Background(), user.ID, ep2, storage.Playstate{
+		Played: false, PlayCount: 1, LastPlayedDate: &earlier,
+	}); err != nil {
+		t.Fatalf("SetPlaystate ep2: %v", err)
+	}
+
+	for _, path := range []string{
+		"/Shows/NextUp?seriesId=" + string(seriesID),
+		"/Shows/NextUp?seriesId=" + string(seriesID) + "&enableResumable=false",
+	} {
+		resp := get(http.MethodGet, path)
+		var result baseItemDtoQueryResult
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			resp.Body.Close()
+			t.Fatalf("%s: decoding response: %v", path, err)
+		}
+		resp.Body.Close()
+		if len(result.Items) != 1 || result.Items[0].ID != string(ep2) {
+			t.Fatalf("%s: Items = %+v, want exactly episode 2 (%s)", path, result.Items, ep2)
+		}
+	}
+}
+
+// TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode pins the other half
+// of the same rule: with no played episode the start of the series is the
+// starting point, whatever episode carries unplayed activity — so an
+// unplayed episode at position zero does not move the candidate further in.
+func TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode(t *testing.T) {
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "dave", "davepass")
+	token := loginToken(t, ts.URL, user.Name, "davepass")
+	get := authedClient(t, ts.URL, token)
+
+	libID := createTestLibrary(t, st, "Shows", storage.CollectionTypeTVShows)
+	seriesID, seasonID := seedTestSeries(t, st, libID, "No Played Series", "Season 1")
+	ep1 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 1, "No Played Episode 1")
+	ep3 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 3, "No Played Episode 3")
+
+	at := time.Now().Add(-2 * time.Hour).UTC()
+	if err := st.SetPlaystate(context.Background(), user.ID, ep3, storage.Playstate{
+		Played: false, PlayCount: 1, LastPlayedDate: &at,
+	}); err != nil {
+		t.Fatalf("SetPlaystate ep3: %v", err)
+	}
+
+	resp := get(http.MethodGet, "/Shows/NextUp?seriesId="+string(seriesID)+"&enableResumable=false")
+	defer resp.Body.Close()
+	var result baseItemDtoQueryResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if len(result.Items) != 1 || result.Items[0].ID != string(ep1) {
+		t.Fatalf("Items = %+v, want episode 1 (%s): nothing is played, so the series starts at its first episode", result.Items, ep1)
+	}
+}

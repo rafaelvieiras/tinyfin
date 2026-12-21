@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- `GET /Shows/NextUp` ("A seguir" on the Android TV home) takes the last episode the user **played** as its starting
+  point instead of the last one with a play count, and drops a series for `EnableResumable=false` only when the candidate
+  itself has a playback position above zero (`items.nextup.R1`–`R4`, read from the reference source at 12.2). A series
+  whose newest playstate was an episode at position zero with a play count of one — opened and stopped at 0, or a played
+  mark undone — used to be treated as "the resumable episode" and left out of the home row entirely; on 21/dez/2026 that
+  hid `Black Kamen Rider` while `O Batman` showed. A series with no played episode now starts at its first episode, and
+  `EnableResumable=false` keeps every candidate at position zero.
 - A music library laid out as `Artists/<artist>/<album>` no longer shows one empty artist per track tag: an artist
   folder is recognised by what it holds — albums, a release grouping such as `Singles`/`Live`, or an `artist.nfo` — instead
   of by sitting at a fixed depth (`music.scan.R8`). Those artists now carry their folder's artwork (`folder.jpg`,
