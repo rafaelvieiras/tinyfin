@@ -299,10 +299,11 @@ func nextUpTotalRecordCount(enableParam string, realTotal int) int {
 //     handleShowsNextUp's note: that branch is a documented decision, not a
 //     reference-observed behavior).
 //
-// The reference excludes season 0 specials from steps 2 and 3 and re-reads
-// them separately when DisplaySpecialsWithinSeasons is on; this
-// implementation keeps the plain episode order, a known difference recorded
-// in docs/12.
+// Season 0 specials (and episodes with no season number) are left out of
+// both the starting point and the candidates, as the reference does. The
+// reference also re-reads specials that carry an airs-before/airs-after
+// position when DisplaySpecialsWithinSeasons is on; this implementation does
+// not interleave those, a known difference recorded in docs/12.
 func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope, userID storage.UserID, seriesID storage.ItemID, enableResumable, enableRewatching bool) (*nextUpCandidate, error) {
 	epFilter := storage.ItemFilter{
 		ItemTypes: []storage.ItemType{storage.ItemTypeEpisode},
@@ -315,15 +316,26 @@ func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope,
 	if err != nil {
 		return nil, err
 	}
-	if len(page.Items) == 0 {
+
+	// Season 0 (specials) and episodes with no season number do not count:
+	// the reference filters ParentIndexNumber != 0 out of both the starting
+	// point and the candidates before reading specials separately.
+	eps := make([]storage.Item, 0, len(page.Items))
+	for _, ep := range page.Items {
+		if ep.ParentIndexNumber == nil || *ep.ParentIndexNumber == 0 {
+			continue
+		}
+		eps = append(eps, ep)
+	}
+	if len(eps) == 0 {
 		return nil, nil
 	}
 
-	states := make([]storage.Playstate, len(page.Items))
+	states := make([]storage.Playstate, len(eps))
 	lastPlayedIdx := -1
 	var lastPlayedState storage.Playstate
 	var seriesActivity time.Time
-	for i, ep := range page.Items {
+	for i, ep := range eps {
 		st, err := s.store.GetPlaystate(ctx, userID, ep.ID)
 		if err != nil {
 			continue
@@ -337,6 +349,7 @@ func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope,
 			lastPlayedState = st
 		}
 	}
+
 	activity := time.Time{}
 	if lastPlayedIdx >= 0 && lastPlayedState.LastPlayedDate != nil {
 		activity = *lastPlayedState.LastPlayedDate
@@ -347,7 +360,7 @@ func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope,
 		start = lastPlayedIdx + 1
 	}
 	candidateIdx := -1
-	for i := start; i < len(page.Items); i++ {
+	for i := start; i < len(eps); i++ {
 		if !states[i].Played {
 			candidateIdx = i
 			break
@@ -357,11 +370,11 @@ func (s *Server) nextUpCandidateForSeries(ctx context.Context, scope itemsScope,
 		if !enableRewatching {
 			return nil, nil
 		}
-		return &nextUpCandidate{item: page.Items[0], lastActivity: activity, seriesActivity: seriesActivity}, nil
+		return &nextUpCandidate{item: eps[0], lastActivity: activity, seriesActivity: seriesActivity}, nil
 	}
 
 	if !enableResumable && states[candidateIdx].PlaybackPositionTicks > 0 {
 		return nil, nil
 	}
-	return &nextUpCandidate{item: page.Items[candidateIdx], lastActivity: activity, seriesActivity: seriesActivity}, nil
+	return &nextUpCandidate{item: eps[candidateIdx], lastActivity: activity, seriesActivity: seriesActivity}, nil
 }

@@ -507,3 +507,77 @@ func TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode(t *testing.T) {
 		t.Fatalf("Items = %+v, want episode 1 (%s): nothing is played, so the series starts at its first episode", result.Items, ep1)
 	}
 }
+
+// TestNextUpIgnoresSeasonZeroSpecials guards the reference's own
+// ParentIndexNumber != 0 filter: a special in season 0 is neither the
+// starting point nor the candidate, even though it sorts first.
+func TestNextUpIgnoresSeasonZeroSpecials(t *testing.T) {
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "dave", "davepass")
+	token := loginToken(t, ts.URL, user.Name, "davepass")
+	get := authedClient(t, ts.URL, token)
+
+	libID := createTestLibrary(t, st, "Shows", storage.CollectionTypeTVShows)
+	seriesID, seasonID := seedTestSeries(t, st, libID, "Specials Series", "Season 1")
+	zero := 0
+	specials := storage.Item{
+		Type: storage.ItemTypeSeason, LibraryID: libID, ParentID: &seriesID, SeriesID: &seriesID,
+		Name: "Specials", IndexNumber: &zero, Path: "/media/Specials Series/Specials",
+	}
+	if err := st.UpsertItem(context.Background(), specials); err != nil {
+		t.Fatalf("UpsertItem specials season: %v", err)
+	}
+	specialsID := mustFindItemByName(t, st, libID, "Specials")
+	ep01 := seedTestEpisode(t, st, libID, seriesID, specialsID, 0, 1, "Special Episode 1")
+	ep1 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 1, "Specialless Episode 1")
+	ep2 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 2, "Specialless Episode 2")
+	_ = ep01
+
+	watchedAt := time.Now().Add(-time.Hour)
+	if err := st.SetPlaystate(context.Background(), user.ID, ep1, storage.Playstate{
+		Played: true, PlayCount: 2, LastPlayedDate: &watchedAt,
+	}); err != nil {
+		t.Fatalf("SetPlaystate ep1: %v", err)
+	}
+	resp := get(http.MethodGet, "/Shows/NextUp?seriesId="+string(seriesID)+"&enableResumable=false")
+	defer resp.Body.Close()
+	var result baseItemDtoQueryResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if len(result.Items) != 1 || result.Items[0].ID != string(ep2) {
+		t.Fatalf("Items = %+v, want episode 2 (%s), never the season 0 special", result.Items, ep2)
+	}
+
+	// Same series with only a resumed first regular episode: the special
+	// must not stand in for it, so the series is dropped with
+	// enableResumable=false.
+	second, season2 := seedTestSeries(t, st, libID, "Specials Resume Series", "Season 1")
+	specials2 := storage.Item{
+		Type: storage.ItemTypeSeason, LibraryID: libID, ParentID: &second, SeriesID: &second,
+		Name: "Specials 2", IndexNumber: &zero, Path: "/media/Specials Resume Series/Specials",
+	}
+	if err := st.UpsertItem(context.Background(), specials2); err != nil {
+		t.Fatalf("UpsertItem specials2: %v", err)
+	}
+	specials2ID := mustFindItemByName(t, st, libID, "Specials 2")
+	seedTestEpisode(t, st, libID, second, specials2ID, 0, 1, "Special Resume Episode 1")
+	epR1 := seedTestEpisode(t, st, libID, second, season2, 1, 1, "Resumed Episode 1")
+	seedTestEpisode(t, st, libID, second, season2, 1, 2, "Resumed Episode 2")
+	resumedAt := time.Now().Add(-30 * time.Minute)
+	if err := st.SetPlaystate(context.Background(), user.ID, epR1, storage.Playstate{
+		Played: false, PlayCount: 1, PlaybackPositionTicks: 3_000_000_000,
+		LastPlayedDate: &resumedAt,
+	}); err != nil {
+		t.Fatalf("SetPlaystate epR1: %v", err)
+	}
+	resp2 := get(http.MethodGet, "/Shows/NextUp?seriesId="+string(second)+"&enableResumable=false")
+	defer resp2.Body.Close()
+	var result2 baseItemDtoQueryResult
+	if err := json.NewDecoder(resp2.Body).Decode(&result2); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if len(result2.Items) != 0 {
+		t.Fatalf("Items = %+v, want empty (candidate is the resumed regular episode, not a season 0 special)", result2.Items)
+	}
+}

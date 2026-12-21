@@ -1832,8 +1832,9 @@ Reading the reference source at 12.2 settles the rule:
 - **Starting point: the last episode by season/episode order whose playstate has `Played` true.**
   A playstate that is not played does not move it, whatever its position or play count. With no
   played episode the series starts at its first episode.
-- **Candidate: the first unplayed episode after the starting point** (season 0 specials excluded by
-  the reference; not excluded here, see the difference below).
+- **Candidate: the first unplayed episode after the starting point.** Season 0 specials and
+  episodes with no season number are excluded from both the starting point and the candidates (the
+  reference filters `ParentIndexNumber != 0` before reading specials separately).
 - **`EnableResumable=false` drops a series only when its candidate carries a playback position
   above zero**, and drops the whole series rather than moving to the next episode. A candidate at
   position zero stays listed.
@@ -1850,14 +1851,16 @@ keeps its play-count predicate: every write path stamps `LastPlayedDate` wheneve
 recorded, so the reference's dated-row selection and the play-count query agree on this server's
 data.
 
-Known differences left on purpose: season 0 specials are not excluded from the episode order (the
-reference keeps them out of the starting point and candidates and re-reads them for
-`DisplaySpecialsWithinSeasons`); the `EnableRewatching=true` branch still restarts at episode 1 (a
+Known differences left on purpose: the reference also interleaves a season 0 special that carries an
+airs-before/airs-after position (`DisplaySpecialsWithinSeasons`), which this server does not do; the
+`EnableRewatching=true` branch still restarts at episode 1 (a
 documented decision — the reference restarts after the most recently played episode by date);
 `NextUpDateCutoff` is applied on the `SeriesId` path too (the reference applies it only to the
 all-series selection); and the `UserId` parameter is ignored (the reference resolves it for an
 administrator).
 
-Tests: `TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext` and
-`TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode` in `internal/api/nextup_test.go` reproduce
-the production state; the earlier NextUp tests are unchanged and still pass.
+Tests: `TestNextUpUnplayedEpisodeWithAPlayCountDoesNotHideTheNext`,
+`TestNextUpWithoutAPlayedEpisodeStartsAtTheFirstEpisode` and `TestNextUpIgnoresSeasonZeroSpecials` in
+`internal/api/nextup_test.go` reproduce the production states (the last one after the first deploy
+answered a season 0 special as the candidate for a series with a resumed regular episode); the
+earlier NextUp tests are unchanged and still pass.
