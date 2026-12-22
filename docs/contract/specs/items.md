@@ -384,8 +384,10 @@ own id or the all-zero id is the caller; another user needs an administrator (**
 **404** and a malformed id **400**; the answer is computed for the resolved user.
 
 **Request.** `UserId`, `SeriesId` (scopes to one series; an id that names no readable series leaves the computation
-over every series, as measured), `StartIndex`, `Limit`, `EnableTotalRecordCount` (default true),
-`EnableResumable` (default true), `EnableRewatching` (default false), `NextUpDateCutoff`, `Fields`.
+over every series, as measured), `ParentId` (scopes the list to one library view, rule R8), `StartIndex`, `Limit`,
+`EnableTotalRecordCount` (default true), `EnableResumable` (default true), `EnableRewatching` (default false),
+`NextUpDateCutoff`, `Fields`. The specials pass follows the server configuration member `DisplaySpecialsWithinSeasons`
+(default true, rule R9).
 
 **Response.** **200** `{Items, TotalRecordCount, StartIndex}` of episode objects — at most one next-unplayed entry per
 series, plus with `EnableRewatching=true` at most one rewatch entry per series — ordered by the entry's own date
@@ -400,6 +402,8 @@ from the field names.
 - **items.nextup.R5** [untestable: same as R1; covered by `TestNextUpEnableRewatching` in `internal/api/nextup_test.go`] `EnableRewatching=true` adds a second entry per series: the first episode already played after the episode most recently played by date, in season then episode order. Both entries of a series can be present at once (the rewatch entry is played, the next-unplayed entry is not). With every played episode in its order there is nothing after the most recently played one and no rewatch entry is added. A rewatch entry with a playback position above zero is left out.
 - **items.nextup.R6** [untestable: same as R1; covered by `TestNextUpSpecialsAirsInterleaving` in `internal/api/nextup_test.go`] A season 0 special (or one placed by an airs position in the series) whose `AirsBeforeSeasonNumber` or `AirsAfterSeasonNumber` is set joins the starting episode and the candidate in the series order: regular episodes by season then episode, a special before the regular run by its season/episode airs position, a special after a season following every episode of that season (first, the season, then whether it airs after the season, then its airs episode number, then its own number). The candidate is then the first unplayed episode after the starting point in that merged order (a special airing before the first episode is the candidate when nothing is played); the rewatch candidate is the first played episode after the rewatch starting point in the same merged order. Such a special is resumable by R2 like any candidate.
 - **items.nextup.R7** [untestable: same as R1; covered by `TestNextUpUserIdHonored` in `internal/api/nextup_test.go`] `UserId` is resolved per the user rules (administrator for another user, **403** otherwise, **404** unknown, **400** malformed) and the answer uses that user's libraries and playstates.
+- **items.nextup.R8** [untestable: same as R1; covered by `TestNextUpParentIDSlicesToALibrary` in `internal/api/nextup_test.go`] `ParentId` is resolved like the reference's view scoping: an id naming a library the caller can read restricts the all-series list to that library's series; an id naming anything else (a series, a folder, an unknown or unreadable id) leaves no series at all (**200**, empty list); a malformed id is **400**. An explicit `SeriesId` that resolves takes precedence over `ParentId`. The date cutoff applies after the scoping, as in R4.
+- **items.nextup.R9** [untestable: same as R1; covered by `TestNextUpDisplaySpecialsWithinSeasonsOff` in `internal/api/nextup_test.go`] The specials pass (R6) runs only while the server configuration member `DisplaySpecialsWithinSeasons` is on; with it off, specials take no part in the starting point, the order or the candidates and the plain next-unplayed episode answers.
 
 ---
 

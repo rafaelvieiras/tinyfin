@@ -170,24 +170,53 @@ func (s *Server) handleShowsNextUp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	scopedSeries := seriesIDs != nil
+	includeSpecials := s.loadServerConfiguration(r.Context()).DisplaySpecialsWithinSeasons
 	if seriesIDs == nil {
-		// Only the series the user has actually watched can produce an entry:
-		// step 2 of nextUpCandidatesForSeries' documented rule starts from a
-		// played episode, so a series without a playstate produces no entry and
-		// walking the rest is
-		// work that cannot change the answer. It cost 4.4 seconds of a
-		// production home screen, answered with an empty list.
-		active, err := s.store.ActiveSeries(r.Context(), userID, scope.libraryIDs(), nextUpSeriesScanLimit)
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
+		libIDs := scope.libraryIDs()
+		parentMatchesNothing := false
+		if rawParent := q.Get("parentid"); rawParent != "" {
+			// parentId scopes the view (items.nextup.R8): the reference maps
+			// a parent that is a library view to its libraries' top parent
+			// ids, and a parent that is anything else (a series, a folder) to
+			// ancestor ids the NextUp selection never reads — no series.
+			norm, ok := normalizeGUID(rawParent)
+			if !ok {
+				writeInvalidID(w, "parentId", rawParent)
+				return
+			}
+			libIDs = nil
+			for _, lib := range scope.libs {
+				if strings.EqualFold(string(lib.ID), norm) {
+					libIDs = []storage.LibraryID{lib.ID}
+					break
+				}
+			}
+			parentMatchesNothing = libIDs == nil
 		}
-		seriesIDs = active
+		if parentMatchesNothing {
+			// Not a library the caller can see: no series at all (ActiveSeries
+			// reads an empty list as "every library", so it cannot express
+			// this).
+			seriesIDs = []storage.ItemID{}
+		} else {
+			// Only the series the user has actually watched can produce an
+			// entry: step 2 of nextUpCandidatesForSeries' documented rule
+			// starts from a played episode, so a series without a playstate
+			// produces no entry and walking the rest is work that cannot
+			// change the answer. It cost 4.4 seconds of a production home
+			// screen, answered with an empty list.
+			active, err := s.store.ActiveSeries(r.Context(), userID, libIDs, nextUpSeriesScanLimit)
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			seriesIDs = active
+		}
 	}
 
 	candidates := make([]nextUpCandidate, 0, len(seriesIDs))
 	for _, sid := range seriesIDs {
-		cs, err := s.nextUpCandidatesForSeries(r.Context(), scope, userID, sid, enableResumable, enableRewatching)
+		cs, err := s.nextUpCandidatesForSeries(r.Context(), scope, userID, sid, enableResumable, enableRewatching, includeSpecials)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -288,7 +317,9 @@ func nextUpTotalRecordCount(enableParam string, realTotal int) int {
 //     the series is left out entirely — the candidate is never swapped for
 //     the following episode. A candidate at position zero is listed either
 //     way.
-//  4. Specials interleaving: a season 0 episode whose AirsBeforeSeasonNumber
+//  4. Specials interleaving (only while the server configuration member
+//     DisplaySpecialsWithinSeasons is on — the default; off, specials take no
+//     part at all): a season 0 episode whose AirsBeforeSeasonNumber
 //     or AirsAfterSeasonNumber is set joins the starting point and the
 //     candidate in the series order (aired episode order: specials placed
 //     by their airs position relative to the regular episodes), and the
@@ -304,7 +335,7 @@ func nextUpTotalRecordCount(enableParam string, realTotal int) int {
 // Where the status of the candidate is checked (step 3 and the end of step
 // 5), the reference acts on the candidate after the specials merge, as done
 // here.
-func (s *Server) nextUpCandidatesForSeries(ctx context.Context, scope itemsScope, userID storage.UserID, seriesID storage.ItemID, enableResumable, enableRewatching bool) ([]nextUpCandidate, error) {
+func (s *Server) nextUpCandidatesForSeries(ctx context.Context, scope itemsScope, userID storage.UserID, seriesID storage.ItemID, enableResumable, enableRewatching, includeSpecials bool) ([]nextUpCandidate, error) {
 	epFilter := storage.ItemFilter{
 		ItemTypes: []storage.ItemType{storage.ItemTypeEpisode},
 		SeriesID:  &seriesID,
@@ -337,7 +368,7 @@ func (s *Server) nextUpCandidatesForSeries(ctx context.Context, scope itemsScope
 		case ep.ParentIndexNumber == nil:
 			// No season number: neither a regular episode nor a special.
 		case *ep.ParentIndexNumber == 0:
-			if ep.AirsBeforeSeasonNumber != nil || ep.AirsAfterSeasonNumber != nil {
+			if includeSpecials && (ep.AirsBeforeSeasonNumber != nil || ep.AirsAfterSeasonNumber != nil) {
 				specials = append(specials, ep)
 			}
 		default:

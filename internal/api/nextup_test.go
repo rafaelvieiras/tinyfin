@@ -891,3 +891,129 @@ func TestNextUpSpecialsAirsInterleaving(t *testing.T) {
 		t.Fatalf("resumable special with enableResumable=false: Items = %+v, want empty", result4.Items)
 	}
 }
+
+// TestNextUpParentIDSlicesToALibrary guards parentId being honoured like the
+// reference's view scoping (items.nextup.R8): naming a library restricts the
+// list to that library's series, naming anything else (a series, a folder, an
+// unknown id) leaves no series, a malformed id is 400, and an explicit
+// seriesId still wins over parentId.
+func TestNextUpParentIDSlicesToALibrary(t *testing.T) {
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "dave", "davepass")
+	get := authedClient(t, ts.URL, loginToken(t, ts.URL, user.Name, "davepass"))
+	libA := createTestLibrary(t, st, "Shows A", storage.CollectionTypeTVShows)
+	libB := createTestLibrary(t, st, "Shows B", storage.CollectionTypeTVShows)
+
+	seriesA, seasonA := seedTestSeries(t, st, libA, "Parent Series A", "Season 1")
+	epA1 := seedTestEpisode(t, st, libA, seriesA, seasonA, 1, 1, "Parent Episode A1")
+	epA2 := seedTestEpisode(t, st, libA, seriesA, seasonA, 1, 2, "Parent Episode A2")
+	seriesB, seasonB := seedTestSeries(t, st, libB, "Parent Series B", "Season 1")
+	epB1 := seedTestEpisode(t, st, libB, seriesB, seasonB, 1, 1, "Parent Episode B1")
+	epB2 := seedTestEpisode(t, st, libB, seriesB, seasonB, 1, 2, "Parent Episode B2")
+
+	older := time.Now().Add(-2 * time.Hour).UTC()
+	newer := time.Now().Add(-1 * time.Hour).UTC()
+	if err := st.SetPlaystate(context.Background(), user.ID, epA1, storage.Playstate{Played: true, PlayCount: 1, LastPlayedDate: &older}); err != nil {
+		t.Fatalf("SetPlaystate A: %v", err)
+	}
+	if err := st.SetPlaystate(context.Background(), user.ID, epB1, storage.Playstate{Played: true, PlayCount: 1, LastPlayedDate: &newer}); err != nil {
+		t.Fatalf("SetPlaystate B: %v", err)
+	}
+
+	ids := func(q string) []string {
+		t.Helper()
+		resp := get(http.MethodGet, "/Shows/NextUp"+q)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: status = %d, want 200", q, resp.StatusCode)
+		}
+		var result baseItemDtoQueryResult
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			t.Fatalf("decoding response: %v", err)
+		}
+		out := make([]string, 0, len(result.Items))
+		for _, it := range result.Items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+
+	if got := ids(""); len(got) != 2 || got[0] != string(epB2) || got[1] != string(epA2) {
+		t.Fatalf("no parentId: %v, want [%s %s]", got, epB2, epA2)
+	}
+	if got := ids("?parentId=" + string(libA)); len(got) != 1 || got[0] != string(epA2) {
+		t.Errorf("parentId library A: %v, want [%s]", got, epA2)
+	}
+	if got := ids("?ParentId=" + string(libB)); len(got) != 1 || got[0] != string(epB2) {
+		t.Errorf("ParentId library B: %v, want [%s]", got, epB2)
+	}
+	if got := ids("?parentId=" + string(seriesA)); len(got) != 0 {
+		t.Errorf("parentId series: %v, want empty", got)
+	}
+	if got := ids("?parentId=0123456789abcdef0123456789abcdef"); len(got) != 0 {
+		t.Errorf("parentId unknown: %v, want empty", got)
+	}
+	if got := ids("?seriesId=" + string(seriesB) + "&parentId=" + string(libA)); len(got) != 1 || got[0] != string(epB2) {
+		t.Errorf("seriesId beats parentId: %v, want [%s]", got, epB2)
+	}
+	resp := get(http.MethodGet, "/Shows/NextUp?parentId=not-a-guid")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("malformed parentId: status = %d, want 400", resp.StatusCode)
+	}
+}
+
+// TestNextUpDisplaySpecialsWithinSeasonsOff guards the configuration member
+// controlling the specials pass (items.nextup.R9): with it false, a special
+// with an airs position is not interleaved and the plain next unplayed
+// episode is the entry.
+func TestNextUpDisplaySpecialsWithinSeasonsOff(t *testing.T) {
+	ts, st := newTestServer(t)
+	user := createTestUser(t, st, "dave", "davepass")
+	get := authedClient(t, ts.URL, loginToken(t, ts.URL, user.Name, "davepass"))
+	libID := createTestLibrary(t, st, "Shows", storage.CollectionTypeTVShows)
+
+	seriesID, seasonID := seedTestSeries(t, st, libID, "Config Specials Series", "Season 1")
+	specials := storage.Item{
+		Type: storage.ItemTypeSeason, LibraryID: libID, ParentID: &seriesID, SeriesID: &seriesID,
+		Name: "Specials", IndexNumber: airsPtr(0), Path: "/media/Config Specials Series/Specials",
+	}
+	if err := st.UpsertItem(context.Background(), specials); err != nil {
+		t.Fatalf("UpsertItem specials: %v", err)
+	}
+	specialsID := mustFindItemByName(t, st, libID, "Specials")
+	ep1 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 1, "Config Episode 1")
+	ep2 := seedTestEpisode(t, st, libID, seriesID, seasonID, 1, 2, "Config Episode 2")
+	beforeEp2 := seedSpecialEpisode(t, st, libID, seriesID, specialsID, 1, airsPtr(1), airsPtr(2), nil, "Config Special Before Episode 2")
+
+	at := time.Now().Add(-time.Hour).UTC()
+	if err := st.SetPlaystate(context.Background(), user.ID, ep1, storage.Playstate{Played: true, PlayCount: 1, LastPlayedDate: &at}); err != nil {
+		t.Fatalf("SetPlaystate: %v", err)
+	}
+
+	// Default (member absent from the stored document): specials interleaved.
+	resp := get(http.MethodGet, "/Shows/NextUp?seriesId="+string(seriesID))
+	var result baseItemDtoQueryResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	resp.Body.Close()
+	if len(result.Items) != 1 || result.Items[0].ID != string(beforeEp2) {
+		t.Fatalf("default: Items = %+v, want the special (%s)", result.Items, beforeEp2)
+	}
+
+	// Administrator turns the member off: no interleaving, the plain next
+	// unplayed episode answers.
+	if err := st.SetSetting(context.Background(), settingServerConfiguration, `{"DisplaySpecialsWithinSeasons": false}`); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	resp2 := get(http.MethodGet, "/Shows/NextUp?seriesId="+string(seriesID))
+	var result2 baseItemDtoQueryResult
+	if err := json.NewDecoder(resp2.Body).Decode(&result2); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	resp2.Body.Close()
+	if len(result2.Items) != 1 || result2.Items[0].ID != string(ep2) {
+		t.Fatalf("DisplaySpecialsWithinSeasons=false: Items = %+v, want episode 2 (%s)", result2.Items, ep2)
+	}
+}

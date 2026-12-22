@@ -1404,9 +1404,12 @@ what the pass synthesized.
 `TestScanMusicArtistFoldersAreDetectedByContent` and `TestScanMusicDropsTheVirtualArtistAFolderNowBacks` cover both
 halves.
 
-**Known gap, outside this rule:** a music *video* library (`<artist>/<video>.mp4`) still synthesises every one of its
-artists from tags, so those artists have no path and no artwork even when the artist has a folder. The folder rule above is
-the music library's; extending it to music videos is a separate change.
+**Not a gap — the reference's own behavior:** a music *video* library (`<artist>/<video>.mp4`) keeps its artist folders
+as plain `Folder` items and takes its artists from the clip tags, so those artist items carry no path and no folder art
+even when a folder of that name exists. The reference's `MusicArtistResolver` accepts a folder only in a `music` library
+(`collectionType == music`), and the contract scenarios measured against it assert `Folder` for the artist folders
+(`musicvideos.scan.R3`–`R4`, `musicvideos.views`) and `MusicArtist` from the tags (`musicvideos.artists.R1`); the artist
+items' lack of path is recorded under Known differences in `docs/contract/specs/musicvideos.md`.
 
 ## Cast page — the credit's own portrait, and the two lookups it opens with (implemented)
 
@@ -1871,8 +1874,16 @@ The rest of the reference's rule is implemented the same way (read from the same
 - **`UserId`** is resolved like every other item route (administrator for another user, 403
   otherwise, 404 unknown, 400 malformed).
 
-Left as known differences: the reference gates the specials pass on its `DisplaySpecialsWithinSeasons`
-configuration member (default true), which this server publishes but does not let an administrator
-change yet, so specials are always included here; and the reference's played test also counts
-alternate versions linked to an episode (this catalog has no linked alternate versions).
+- **`ParentId`** scopes the all-series list the way the reference's view scoping does: naming a
+  library the caller can read keeps that library's series; anything else (a series, a folder, an
+  unknown or unreadable id) leaves no series at all; a malformed id is 400; a resolving `SeriesId`
+  is answered first. The reference maps a non-view parent to ancestor ids its NextUp selection
+  never reads, which is the same empty answer for an existing non-view parent; an unreadable id
+  stays empty here as well.
+- **`DisplaySpecialsWithinSeasons`** (stored in `/System/Configuration`, default true) gates the
+  specials pass: off, specials take no part and the plain next-unplayed episode answers.
+
+Left as known differences: the reference's played test also counts alternate versions linked to an
+episode (this catalog has no linked alternate versions), and the reference also skips virtual items
+in the candidate query (this server has no virtual episodes).
 

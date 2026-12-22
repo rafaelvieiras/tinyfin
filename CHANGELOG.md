@@ -37,8 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are left out of the plain order, as the reference does; a special whose episode `.nfo` gives an `airsbefore_season`
   or `airsafter_season` position (three new columns, migration 0072) joins the series order around the regular episodes.
   `EnableRewatching=true` now adds the first already-played episode after the most recently played one by date, next to
-  the normal entry, instead of restarting at episode 1; `nextUpDateCutoff` is applied to the all-series list only; and
-  `UserId` is resolved like every other item route (administrator for another user).
+  the normal entry, instead of restarting at episode 1; `nextUpDateCutoff` is applied to the all-series list only;
+  `UserId` is resolved like every other item route (administrator for another user); `ParentId` scopes the all-series
+  list to one library view (anything else leaves no series, malformed 400, a resolving `SeriesId` wins); and the
+  specials pass follows the stored `DisplaySpecialsWithinSeasons` configuration member (off, specials take no part).
 - A music library laid out as `Artists/<artist>/<album>` no longer shows one empty artist per track tag: an artist
   folder is recognised by what it holds — albums, a release grouping such as `Singles`/`Live`, or an `artist.nfo` — instead
   of by sitting at a fixed depth (`music.scan.R8`). Those artists now carry their folder's artwork (`folder.jpg`,
