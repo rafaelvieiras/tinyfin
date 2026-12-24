@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compatibility contract.
 
 ### Changed
+- The native API keys page and dashboard shell now use a structured, theme-aware and accessible
+  layout (`docs/17`): the drawer group sits below the server branding with an accessible
+  collapsible entry and active state, the warning is a proper callout above the stock keys
+  table, and the keys page uses Jellyfin palette tokens, labelled columns, scope chips, status
+  badges, a responsive card layout below 1100 px, native `<dialog>` modals with focus handling
+  and labelled fields, a revoke confirmation, and a usage summary/table.
 - `GET /Search/Hints` walks the rank classes in order instead of ordering every match, so the cost of a page stops
   following what the term matches (issue #121): on a copy of the production catalog (22 662 items, 62 123 names) a
   page of ten hints for `o` went from 82 ms to 7 ms, for `e` from 86 ms to 22 ms, for `s` from 78 ms to 14 ms and for

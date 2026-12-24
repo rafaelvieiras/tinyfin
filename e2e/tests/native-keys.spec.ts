@@ -43,13 +43,20 @@ test('native API keys: drawer group, warning, create, show-once, use and revoke'
 	expect(shellResponse.status()).toBe(200);
 	await page.addScriptTag({ type: 'module', content: await shellResponse.text() });
 
-	// Dashboard layout: the injected Tinyfin group sits at the top of the
-	// drawer with Advanced -> API keys.
+	// Dashboard layout: the injected Tinyfin group sits below the server
+	// branding and before the stock Server group, with Advanced -> API keys.
 	await page.goto('/#/dashboard');
-	await expect(page.locator('[data-tinyfin-drawer]')).toBeVisible({ timeout: 15_000 });
-	await expect(page.locator('[data-tinyfin-drawer]')).toContainText('Tinyfin');
-	await expect(page.locator('[data-tinyfin-drawer]')).toContainText('Advanced');
-	await expect(page.locator('[data-tinyfin-drawer]').getByRole('link', { name: 'API keys' })).toBeVisible();
+	const drawerGroup = page.locator('[data-tinyfin-drawer]');
+	await expect(drawerGroup).toBeVisible({ timeout: 15_000 });
+	await expect(drawerGroup).toContainText('Tinyfin');
+	await expect(drawerGroup).toContainText('Advanced');
+	await expect(drawerGroup.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'true');
+	await expect(drawerGroup.getByRole('link', { name: 'API keys' })).toBeVisible();
+	expect(await drawerGroup.evaluate((node) => {
+		const prev = node.previousElementSibling;
+		const next = node.nextElementSibling;
+		return Boolean(prev && prev.tagName === 'UL' && next && next.classList.contains('MuiList-subheader'));
+	})).toBe(true);
 
 	// The stock keys page carries the warning and links to the native page.
 	await page.goto('/#/dashboard/keys');
@@ -57,6 +64,11 @@ test('native API keys: drawer group, warning, create, show-once, use and revoke'
 	await page.locator('[data-tinyfin-warning] a').click();
 	await expect(page).toHaveURL(/configurationpage\?name=tinyfin-keys/);
 	await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible({ timeout: 15_000 });
+
+	// The keys page renders its header and an overflow-free layout at the
+	// desktop viewport before the dialog opens.
+	await expect(page.locator('.tfk-wrap')).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
 	// Create a key limited to catalog:read; the secret is shown once.
 	await page.getByRole('button', { name: 'Create key' }).click();
@@ -90,8 +102,8 @@ test('native API keys: drawer group, warning, create, show-once, use and revoke'
 
 	// Revoke through the page; the status becomes revoked and the key is 401
 	// on both surfaces.
-	page.once('dialog', (dialog) => dialog.accept());
 	await row.getByRole('button', { name: 'Revoke' }).click();
+	await page.getByRole('button', { name: 'Revoke key' }).click();
 	await expect(row).toContainText('revoked');
 	const afterCompat = await request.get(`${TINYFIN_URL}/UserViews`, {
 		headers: { Authorization: compatAuth },

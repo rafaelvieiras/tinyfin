@@ -8,38 +8,134 @@ const PAGE_HASH = '#/configurationpage?name=' + encodeURIComponent(PAGE_NAME);
 const DRAWER_FLAG = 'data-tinyfin-drawer';
 const WARNING_FLAG = 'data-tinyfin-warning';
 const STYLE_ID = 'tinyfin-shell-style';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+let drawerOpen = true;
 
 function ensureStyle() {
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
-.tinyfin-drawer-section { border-top: 1px solid rgba(128,128,128,.32); margin-top: 4px; padding-top: 4px; }
-.tinyfin-subheader { color: #14b8a6 !important; font-weight: 700 !important; }
-.tinyfin-adv { display: flex; align-items: center; gap: 8px; padding: 8px 16px; font-weight: 600; cursor: pointer; user-select: none; }
-.tinyfin-adv:hover { background: rgba(20,184,166,.12); }
-.tinyfin-sublist { padding-left: 1rem; }
-.tinyfin-link { display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 32px; color: inherit; text-decoration: none; }
-.tinyfin-link:hover { background: rgba(20,184,166,.12); }
-.tinyfin-warning { margin: 0 0 16px; padding: 12px 16px; border-radius: 8px; background: rgba(245,158,11,.16); border: 1px solid rgba(245,158,11,.55); color: inherit; line-height: 1.4; }
-.tinyfin-warning a { color: #14b8a6; font-weight: 600; text-decoration: underline; }
+.tinyfin-drawer-section {
+  --tfk-primary: var(--jf-palette-primary-main, #00a4dc);
+  --tfk-fg: var(--jf-palette-text-primary, #fff);
+  --tfk-muted: var(--jf-palette-text-secondary, rgba(255,255,255,.7));
+  --tfk-divider: var(--jf-palette-divider, rgba(255,255,255,.12));
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--tfk-divider);
+}
+.tinyfin-subheader {
+  margin: 0;
+  padding: 10px 16px 4px;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--tfk-primary);
+}
+.tinyfin-adv-item { margin: 0; padding: 0; }
+.tinyfin-adv {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--tfk-fg);
+  font: inherit;
+  font-size: .93rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.tinyfin-adv:hover { background: rgba(128,128,128,.16); }
+.tinyfin-adv:focus-visible,
+.tinyfin-link:focus-visible {
+  outline: 2px solid var(--tfk-primary);
+  outline-offset: -2px;
+}
+.tinyfin-icon { flex: 0 0 auto; width: 20px; height: 20px; display: block; }
+.tinyfin-chevron { margin-left: auto; width: 18px; height: 18px; opacity: .75; transition: transform .15s ease; }
+.tinyfin-adv[aria-expanded="false"] .tinyfin-chevron { transform: rotate(-90deg); }
+.tinyfin-sublist { list-style: none; margin: 0; padding: 0 0 0 4px; }
+.tinyfin-sublist[hidden] { display: none; }
+.tinyfin-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 16px 8px 42px;
+  border-left: 3px solid transparent;
+  color: var(--tfk-muted);
+  font-size: .9rem;
+  text-decoration: none;
+}
+.tinyfin-link:hover { background: rgba(128,128,128,.16); color: var(--tfk-fg); }
+.tinyfin-link[aria-current="page"] {
+  color: var(--tfk-fg);
+  border-left-color: var(--tfk-primary);
+  background: color-mix(in srgb, var(--tfk-primary) 16%, transparent);
+}
+.tinyfin-link-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
+
+.tinyfin-warning {
+  --tfk-warning: var(--jf-palette-warning-main, #ffa726);
+  --tfk-fg: var(--jf-palette-text-primary, #fff);
+  --tfk-link: var(--jf-palette-primary-light, #33b6e3);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255,167,38,.55);
+  border-color: color-mix(in srgb, var(--tfk-warning) 55%, transparent);
+  border-radius: 8px;
+  background: rgba(255,167,38,.12);
+  background: color-mix(in srgb, var(--tfk-warning) 12%, transparent);
+  color: var(--tfk-fg);
+  font-size: .9rem;
+  line-height: 1.45;
+}
+.tinyfin-warning-icon { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 1px; color: var(--tfk-warning); }
+.tinyfin-warning a { color: var(--tfk-link); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.tinyfin-warning a:focus-visible { outline: 2px solid var(--tfk-link); outline-offset: 2px; border-radius: 2px; }
 `;
-    if (document.head) document.head.appendChild(style);
+    (document.head || document.documentElement).appendChild(style);
 }
 
-function makeIcon() {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
+function svgIcon(pathD, className) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('width', '20');
     svg.setAttribute('height', '20');
     svg.setAttribute('aria-hidden', 'true');
-    svg.style.fill = '#14b8a6';
-    const path = document.createElementNS(ns, 'path');
-    // A small key glyph drawn for this project.
-    path.setAttribute('d', 'M14.5 3a6.5 6.5 0 0 0-6.3 8.1L3 16.3V21h4.7l1.2-1.2v-2.1h2.1l1.5-1.5A6.5 6.5 0 1 0 14.5 3zm2.2 6.5a1.8 1.8 0 1 1 0-3.6 1.8 1.8 0 0 1 0 3.6z');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('class', className);
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', pathD);
+    path.setAttribute('fill', 'currentColor');
     svg.appendChild(path);
     return svg;
+}
+
+function keyIcon() {
+    return svgIcon('M14.5 3a6.5 6.5 0 0 0-6.3 8.1L3 16.3V21h4.7l1.2-1.2v-2.1h2.1l1.5-1.5A6.5 6.5 0 1 0 14.5 3zm2.2 6.5a1.8 1.8 0 1 1 0-3.6 1.8 1.8 0 0 1 0 3.6z', 'tinyfin-icon');
+}
+
+function chevronIcon() {
+    return svgIcon('M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z', 'tinyfin-chevron');
+}
+
+function warningIcon() {
+    return svgIcon('M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z', 'tinyfin-warning-icon');
 }
 
 function makeDrawerSection() {
@@ -48,69 +144,90 @@ function makeDrawerSection() {
     section.setAttribute(DRAWER_FLAG, '1');
     section.setAttribute('aria-labelledby', 'tinyfin-subheader');
 
-    const heading = document.createElement('div');
+    const heading = document.createElement('li');
     heading.className = 'MuiListSubheader-root tinyfin-subheader';
     heading.id = 'tinyfin-subheader';
     heading.textContent = 'Tinyfin';
     section.appendChild(heading);
 
     const advItem = document.createElement('li');
-    advItem.className = 'MuiListItem-root';
-    advItem.style.listStyle = 'none';
-    const adv = document.createElement('div');
+    advItem.className = 'tinyfin-adv-item';
+    const adv = document.createElement('button');
+    adv.type = 'button';
     adv.className = 'tinyfin-adv';
-    adv.setAttribute('role', 'button');
-    adv.setAttribute('tabindex', '0');
-    adv.setAttribute('aria-expanded', 'true');
-    adv.appendChild(makeIcon());
+    adv.setAttribute('aria-expanded', String(drawerOpen));
+    adv.setAttribute('aria-controls', 'tinyfin-submenu');
+    adv.appendChild(keyIcon());
     const advText = document.createElement('span');
     advText.textContent = 'Advanced';
     adv.appendChild(advText);
+    adv.appendChild(chevronIcon());
     advItem.appendChild(adv);
     section.appendChild(advItem);
 
+    const subItem = document.createElement('li');
     const subList = document.createElement('ul');
-    subList.className = 'MuiList-root tinyfin-sublist';
+    subList.className = 'tinyfin-sublist';
+    subList.id = 'tinyfin-submenu';
+    subList.hidden = !drawerOpen;
     const linkItem = document.createElement('li');
-    linkItem.className = 'MuiListItem-root';
-    linkItem.style.listStyle = 'none';
     const link = document.createElement('a');
     link.className = 'tinyfin-link';
     link.href = PAGE_HASH;
-    link.textContent = 'API keys';
     link.setAttribute('data-tinyfin-page', PAGE_NAME);
+    const dot = document.createElement('span');
+    dot.className = 'tinyfin-link-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = 'API keys';
+    link.append(dot, label);
     linkItem.appendChild(link);
     subList.appendChild(linkItem);
-    section.appendChild(subList);
+    subItem.appendChild(subList);
+    section.appendChild(subItem);
 
-    let open = true;
-    const apply = () => {
-        subList.style.display = open ? 'block' : 'none';
-        adv.setAttribute('aria-expanded', String(open));
-    };
-    const toggle = () => { open = !open; apply(); };
-    adv.addEventListener('click', toggle);
-    adv.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' || ev.key === ' ') {
-            ev.preventDefault();
-            toggle();
-        }
+    adv.addEventListener('click', () => {
+        drawerOpen = !drawerOpen;
+        adv.setAttribute('aria-expanded', String(drawerOpen));
+        subList.hidden = !drawerOpen;
     });
-    apply();
     return section;
+}
+
+function placeSection(drawer, section) {
+    const lists = Array.from(drawer.children).filter((n) => n.tagName === 'UL');
+    const firstNav = lists.find((ul) => ul !== section && ul.classList.contains('MuiList-subheader'));
+    if (firstNav) {
+        drawer.insertBefore(section, firstNav);
+        return;
+    }
+    const branding = lists.find((ul) => ul !== section);
+    if (branding) {
+        if (branding.nextSibling) drawer.insertBefore(section, branding.nextSibling);
+        else drawer.appendChild(section);
+        return;
+    }
+    drawer.insertBefore(section, drawer.firstChild);
+}
+
+function syncActive(section) {
+    const link = section.querySelector('[data-tinyfin-page]');
+    if (!link) return;
+    const query = (window.location.hash || '').split('?')[1] || '';
+    const params = new URLSearchParams(query);
+    if (params.get('name') === PAGE_NAME) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
 }
 
 function ensureDrawer() {
     const drawer = document.querySelector('nav.MuiDrawer-paper') || document.querySelector('.MuiDrawer-paper');
     if (!drawer) return;
-    if (drawer.querySelector('[' + DRAWER_FLAG + ']')) return;
-    const firstList = drawer.querySelector('ul.MuiList-root');
-    const section = makeDrawerSection();
-    if (firstList && firstList.parentElement === drawer) {
-        drawer.insertBefore(section, firstList);
-    } else {
-        drawer.insertBefore(section, drawer.firstChild);
+    let section = drawer.querySelector('[' + DRAWER_FLAG + ']');
+    if (!section) {
+        section = makeDrawerSection();
+        placeSection(drawer, section);
     }
+    syncActive(section);
 }
 
 function ensureWarning() {
@@ -122,10 +239,13 @@ function ensureWarning() {
     if (document.querySelector('[' + WARNING_FLAG + ']')) return;
     const content = document.querySelector('.content-primary') || document.querySelector('main');
     if (!content) return;
+
     const box = document.createElement('div');
     box.className = 'tinyfin-warning';
     box.setAttribute(WARNING_FLAG, '1');
-    box.setAttribute('role', 'alert');
+    box.setAttribute('role', 'note');
+    box.appendChild(warningIcon());
+    const text = document.createElement('div');
     const before = document.createElement('span');
     before.textContent = 'These API keys are full administrator credentials with no scope and no expiry. Use ';
     const link = document.createElement('a');
@@ -133,8 +253,18 @@ function ensureWarning() {
     link.textContent = 'Tinyfin → Advanced → API keys';
     const after = document.createElement('span');
     after.textContent = ' instead.';
-    box.append(before, link, after);
-    content.insertBefore(box, content.firstChild);
+    text.append(before, link, after);
+    box.appendChild(text);
+
+    let anchor = content.firstElementChild;
+    const table = content.querySelector('table');
+    if (table) {
+        let node = table;
+        while (node && node.parentElement && node.parentElement !== content) node = node.parentElement;
+        if (node && node.parentElement === content) anchor = node;
+    }
+    if (anchor) content.insertBefore(box, anchor);
+    else content.appendChild(box);
 }
 
 function ensureAll() {

@@ -281,13 +281,14 @@ is without this feature, and no shell asset route is advertised.
 never editing jellyfin-web's files. It is route-aware and re-applies on `hashchange` and a
 `MutationObserver` because React removes injected nodes inside routed content on navigation:
 
-1. inserts a **Tinyfin** group at the top of the drawer (`ul.MuiList-root` with a
-   `div.MuiListSubheader-root` heading, accent colour, own inline icon) containing an
-   **Advanced** entry and its **API keys** sub-item linking to
-   `#/configurationpage?name=tinyfin-keys`;
-2. on `#/dashboard/keys`, inserts a warning above the stock table explaining that the keys
-   there are full administrator credentials with no scope and no expiry, and pointing to
-   Tinyfin → Advanced → API keys.
+1. inserts a **Tinyfin** group in the drawer below the server branding and before the
+   stock navigation groups (`ul.MuiList-root` with its own heading, accent colour and
+   inline icon) containing an expanded, toggleable **Advanced** entry and an **API keys**
+   item linking to `#/configurationpage?name=tinyfin-keys`; the item carries
+   `aria-current="page"` while that page is open;
+2. on `#/dashboard/keys`, inserts a warning callout above the stock keys table explaining
+   that the keys there are full administrator credentials with no scope and no expiry,
+   and pointing to Tinyfin → Advanced → API keys.
 
 If the client markup differs, the shell does nothing; the page stays reachable by URL and, with
 the flag off, under "Plugins".
@@ -295,11 +296,14 @@ the flag off, under "Plugins".
 ### Keys page (`tinyfin-keys.js`)
 
 Plain HTML/CSS/DOM inside the dashboard chrome (no MUI components available to a configuration
-page). It reads the current session token from the client's stored credentials
+page), using the Jellyfin theme palette variables and not hardcoded colours. It reads the
+current session token from the client's stored credentials
 (`localStorage.jellyfin_credentials`) and calls `/v1` with the MediaBrowser header, so there is
-no second login. It renders the key table (name, owner, scopes, created, expires, last used,
-uses, status), create dialog limited to `grantable` from `/v1/meta`, a show-once secret dialog
-with a copy button, rotate/revoke actions, and a usage panel backed by
+no second login. It renders a header with the primary action, an empty/loading/error state,
+and a themed card with a table (key + owner, scope chips, lifetime, usage, status, actions) that
+collapses into labelled cards below 1100px. Dialogs are native `<dialog>` modals with focus
+handling, labelled fields, scope checkboxes with descriptions, a show-once secret with copy
+feedback, a revoke confirmation, and a usage summary plus recent-activity table backed by
 `/v1/keys/{id}/usage`. All user-supplied values are written with `textContent`.
 
 ## Test map
