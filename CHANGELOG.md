@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A subprocess metadata-plugin host and the first plugin (decision D18, [`docs/18-metadata-plugins.md`](docs/18-metadata-plugins.md)):
+  newline-delimited JSON-RPC 2.0 over stdin/stdout (protocol version 1), implemented on the standard library instead of
+  a gRPC/`go-plugin` dependency. The host starts the executable directly, sends config once (`initialize`), multiplexes
+  concurrent `lookup` calls, cancels in-flight calls on context end, drains stderr into the log, restarts a crashed
+  plugin on a bounded backoff, and shuts it down on server Close. `ErrNotFound` and `*ProviderError` cross the wire as
+  typed error codes; transport/protocol faults and context deadlines map to stable `ProviderError` codes. The first
+  plugin is `tinyfin-plugin-tmdb`, wrapping the existing TMDB provider; `-metadata-plugin` (or the image default
+  `/usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb`) selects it when a TMDB key is configured, while an empty path keeps
+  the in-process provider and a broken plugin reports `plugin_unavailable` instead of silently missing. The Docker
+  image builds and bundles the plugin.
 - A native Tinyfin API under `/v1` (decision D17, [`docs/17-native-api.md`](docs/17-native-api.md)): API keys that belong
   to a user, carry a granular scope list, expire, hash their secret (shown once on creation and rotation) and keep a
   throttled usage trail of mutations and denials. `/v1` accepts only native keys (`Authorization: Bearer tfk_...`) and

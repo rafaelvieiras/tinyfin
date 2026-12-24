@@ -31,7 +31,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/tinyfin ./cmd/tinyfin
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/tinyfin ./cmd/tinyfin \
+	&& CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/tinyfin-plugin-tmdb ./cmd/tinyfin-plugin-tmdb
 
 FROM alpine:3.24 AS web-false
 RUN mkdir -p /web
@@ -71,6 +72,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils c
 # same minimal-attack-surface property static-debian12 had. See D10, docs/00-decision-log.md.
 FROM gcr.io/distroless/base-debian12:nonroot
 COPY --from=build /out/tinyfin /tinyfin
+# First metadata plugin (docs/18, D18); main.go uses it automatically when present.
+COPY --from=build /out/tinyfin-plugin-tmdb /usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb
 COPY --from=webassets /web /web
 # Final ffmpeg/ffprobe path other Tinyfin code (internal/transcode) should target:
 #   /usr/lib/jellyfin-ffmpeg/ffmpeg and /usr/lib/jellyfin-ffmpeg/ffprobe

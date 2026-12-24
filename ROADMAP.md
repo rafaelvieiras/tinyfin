@@ -218,6 +218,14 @@ what starting Phase 1 actually requires next.
       (falls back to `NoopProvider`). Tested against a local `httptest.Server`, no real API key
       required for the test suite. TVDB is not implemented (TMDB alone satisfies D3's "a direct
       provider so Tinyfin is useful standalone" goal; add TVDB only if a real gap motivates it).
+- [x] Subprocess metadata-plugin host and first plugin (**D18**, `docs/18-metadata-plugins.md`):
+      `internal/plugin` implements newline-delimited JSON-RPC 2.0 over stdin/stdout (handshake with
+      version/config, multiplexed lookup, cancel notification, shutdown, crash isolation/restart);
+      `internal/metadata/pluginhost` maps it to `metadata.Provider`; `cmd/tinyfin-plugin-tmdb` wraps
+      the existing TMDB provider as the first plugin. `-metadata-plugin` selects the executable,
+      the image bundles it at the default path, and the in-process provider remains the fallback.
+      Covered by subprocess tests (multiplexing, cancellation, crash/restart, error mapping) and an
+      end-to-end plugin binary test against a local TMDB fake.
 - [x] Library scanner (`internal/scan`, docs/08's "minimum needed to serve a browsable catalog" —
       previously only covered ad hoc by the throwaway, uncommitted `cmd/devseed`): walks a
       library's configured paths, identifies each item via the Kodi/Jellyfin filename convention

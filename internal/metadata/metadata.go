@@ -80,25 +80,25 @@ const (
 // search its own catalog and identify a match, without the provider
 // needing any filesystem or database access of its own.
 type Query struct {
-	Kind Kind
+	Kind Kind `json:"kind"`
 
 	// Title/Year identify a Movie, or the parent Series of an Episode.
-	Title string
-	Year  int
+	Title string `json:"title,omitempty"`
+	Year  int    `json:"year,omitempty"`
 
 	// SeriesTitle/SeasonNumber/EpisodeNumber are set (Title/Year left
 	// zero) when Kind is KindEpisode. KindSeason sets SeriesTitle and
 	// SeasonNumber the same way, leaving EpisodeNumber zero.
-	SeriesTitle   string
-	SeasonNumber  int
-	EpisodeNumber int
+	SeriesTitle   string `json:"series_title,omitempty"`
+	SeasonNumber  int    `json:"season_number,omitempty"`
+	EpisodeNumber int    `json:"episode_number,omitempty"`
 
 	// ExternalIDs carries provider IDs already known for this item (e.g.
 	// a prior scan's Item.ProviderIDs) so a re-scan can look up by ID
 	// directly instead of re-searching by title, avoiding a re-match onto
 	// a different title-search result. Keyed the same way
 	// Item.ProviderIDs is (e.g. "Tmdb").
-	ExternalIDs map[string]string
+	ExternalIDs map[string]string `json:"external_ids,omitempty"`
 }
 
 // Image is one piece of remote artwork a Lookup result points at — a URL,
@@ -107,8 +107,8 @@ type Query struct {
 // that interface's doc comment), keeping this package's only network
 // dependency the metadata lookup itself.
 type Image struct {
-	Kind string // storage.ImageKind's wire values, e.g. "Primary", "Backdrop"
-	URL  string
+	Kind string `json:"kind"` // storage.ImageKind's wire values, e.g. "Primary", "Backdrop"
+	URL  string `json:"url"`
 }
 
 // Person is one cast/crew credit a Lookup result found — mirrors
@@ -119,16 +119,16 @@ type Image struct {
 // []storage.Person, the same conversion it already does for Images ->
 // []storage.ImageRef.
 type Person struct {
-	Name   string
-	Role   string // character name — Actor credits only, empty otherwise
-	Type   string // "Actor", "Director", "Writer", "Producer", ...
-	TMDBID int
+	Name   string `json:"name"`
+	Role   string `json:"role,omitempty"` // character name — Actor credits only, empty otherwise
+	Type   string `json:"type"`           // "Actor", "Director", "Writer", "Producer", ...
+	TMDBID int    `json:"tmdb_id,omitempty"`
 	// ImageURL is the absolute URL of the person's photo, empty when the
 	// provider has none. It is the provider's own URL, not a copy made here:
 	// internal/scan stores it on the credit (storage.Person.ImageURL) and the
 	// API downloads and caches the picture the first time a client asks
 	// (storage.PersonImage).
-	ImageURL string
+	ImageURL string `json:"image_url,omitempty"`
 }
 
 // Result is the enrichment Lookup returns on a match. Every field is
@@ -136,29 +136,29 @@ type Person struct {
 // overlays only the non-zero fields onto its filename-derived Item,
 // never blanking out something it already knows.
 type Result struct {
-	Title            string
-	OriginalTitle    string
-	Overview         string
-	Genres           []string
-	Tags             []string
-	Studios          []string // network/studio names, same "provider didn't have this" zero-value convention as Genres
-	ProductionYear   int
-	PremiereDateUnix int64 // 0 = unknown; Unix seconds, UTC (avoids importing time for a plain data-transfer struct, per the package doc comment's "plain structs" constraint)
-	EndDate          int64 // 0 = unknown/still running; Unix seconds, UTC, same convention as PremiereDateUnix
-	OfficialRating   string
-	CommunityRating  float64 // 0 = unknown
+	Title            string   `json:"title,omitempty"`
+	OriginalTitle    string   `json:"original_title,omitempty"`
+	Overview         string   `json:"overview,omitempty"`
+	Genres           []string `json:"genres,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
+	Studios          []string `json:"studios,omitempty"` // network/studio names, same "provider didn't have this" zero-value convention as Genres
+	ProductionYear   int      `json:"production_year,omitempty"`
+	PremiereDateUnix int64    `json:"premiere_date_unix,omitempty"` // 0 = unknown; Unix seconds, UTC (avoids importing time for a plain data-transfer struct, per the package doc comment's "plain structs" constraint)
+	EndDate          int64    `json:"end_date,omitempty"`           // 0 = unknown/still running; Unix seconds, UTC, same convention as PremiereDateUnix
+	OfficialRating   string   `json:"official_rating,omitempty"`
+	CommunityRating  float64  `json:"community_rating,omitempty"` // 0 = unknown
 
 	// ExternalIDs merges into Item.ProviderIDs (e.g. {"Tmdb": "603"}) —
 	// the join key a later re-scan's Query.ExternalIDs uses.
-	ExternalIDs map[string]string
+	ExternalIDs map[string]string `json:"external_ids,omitempty"`
 
-	Images []Image
+	Images []Image `json:"images,omitempty"`
 
 	// People is cast/crew, when the provider returns it (TMDBProvider's
 	// lookupMovie today — see that method's doc comment for the "why
 	// movie only, why these Type values" reasoning). nil for every other
 	// Kind/provider until a later pass extends coverage.
-	People []Person
+	People []Person `json:"people,omitempty"`
 }
 
 // Provider is the metadata-enrichment contract docs/08 describes. A

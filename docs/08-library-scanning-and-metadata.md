@@ -23,11 +23,14 @@ composes the result into the shape the API surface needs.
   minimally functional.
 - The same interface allows any external cataloging tool to be plugged in as an alternative
   provider, as long as it can answer the interface's metadata queries.
-- The interface (`internal/metadata`) is deliberately shaped to survive a later move from an
-  in-process Go call to a subprocess-isolated plugin (the `go-plugin` gRPC pattern: any language,
-  crash-isolated) without a redesign, ahead of opening the project to outside users — see **D11**
-  in `00-decision-log.md` for the specific constraints this imposes and the estimated migration
-  cost if they hold.
+- The interface (`internal/metadata`) is deliberately shaped to survive a move from an
+  in-process Go call to a subprocess-isolated plugin (any language, crash-isolated) without a
+  redesign, ahead of opening the project to outside users — see **D11** in `00-decision-log.md`
+  for the specific constraints this imposes.
+- That move is implemented: `docs/18-metadata-plugins.md` defines the stdio JSON-RPC protocol
+  (decision **D18**), the host in `internal/metadata/pluginhost`, and the first plugin
+  `cmd/tinyfin-plugin-tmdb` (the existing TMDB provider behind the protocol). The in-process
+  provider remains the standalone fallback when no plugin path is configured.
 
 ## Local-vs-remote precedence (validated against the reference server)
 

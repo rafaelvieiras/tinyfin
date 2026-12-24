@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -42,9 +43,19 @@ type TMDBProvider struct {
 // caller can't accidentally end up with a "provider" that can never
 // succeed without realizing why.
 func NewTMDBProvider(apiKey string) *TMDBProvider {
+	return NewTMDBProviderWithBaseURL(apiKey, "")
+}
+
+// NewTMDBProviderWithBaseURL is NewTMDBProvider with an optional API root
+// override (empty means TMDB's public v3 API). The metadata plugin uses it
+// with its optional base_url config; production normally leaves it empty.
+func NewTMDBProviderWithBaseURL(apiKey, baseURL string) *TMDBProvider {
+	if baseURL == "" {
+		baseURL = "https://api.themoviedb.org/3"
+	}
 	return &TMDBProvider{
 		apiKey:     apiKey,
-		baseURL:    "https://api.themoviedb.org/3",
+		baseURL:    strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{Timeout: 10 * time.Second},
 	}
 }

@@ -43,6 +43,9 @@ a store the API/metadata role reads and writes, implemented in-process by defaul
   mode, a network call in a split deployment) and streams the result back to the client.
 - Reads/writes session and realtime state (`06`) — active sessions, SyncPlay groups, live
   progress — through its own pluggable interface, independent of the storage driver choice.
+- Metadata enrichment uses the small `Provider` interface (`08`). It is in-process by default;
+  a configured plugin runs as a child process speaking stdio JSON-RPC (`18`), so a plugin fault
+  is isolated from the server process.
 
 ## Transcode worker role
 

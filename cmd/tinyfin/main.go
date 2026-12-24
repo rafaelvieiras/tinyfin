@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"io"
@@ -108,6 +109,11 @@ func main() {
 		"TMDB API key for the direct metadata provider (docs/08's D3 reference provider); "+
 			"empty disables remote enrichment — the scanner still catalogs every item from "+
 			"filename-derived data alone (internal/scan's package doc comment). Overridable via TINYFIN_TMDB_API_KEY.")
+	metadataPlugin := flag.String("metadata-plugin", envOrDefault("TINYFIN_METADATA_PLUGIN", ""),
+		"path to a metadata provider plugin executable (docs/18-metadata-plugins.md). "+
+			"Empty uses /usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb when that file exists; "+
+			"without a plugin path the in-process TMDB provider remains the fallback. "+
+			"Overridable via TINYFIN_METADATA_PLUGIN.")
 	noQuickConnect := flag.Bool("no-quickconnect", envOrDefault("TINYFIN_NO_QUICKCONNECT", "") != "",
 		"disable the QuickConnect sign-in flow (enabled by default). Set TINYFIN_NO_QUICKCONNECT to any non-empty value for the same effect.")
 	scanConc := flag.Int("scan-concurrency", envInt("TINYFIN_SCAN_CONCURRENCY", 0),
@@ -132,6 +138,24 @@ func main() {
 			"The cache exists so a client scrolling a library does not re-read the same poster off a remote media "+
 			"mount on every request. Overridable via TINYFIN_IMAGE_CACHE_MB.")
 	flag.Parse()
+
+	resolvedMetadataPlugin := *metadataPlugin
+	if resolvedMetadataPlugin == "" {
+		const bundledMetadataPlugin = "/usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb"
+		if info, err := os.Stat(bundledMetadataPlugin); err == nil && !info.IsDir() {
+			resolvedMetadataPlugin = bundledMetadataPlugin
+		}
+	}
+	metadataPluginConfig := ""
+	if resolvedMetadataPlugin != "" && *tmdbAPIKey != "" {
+		raw, err := json.Marshal(map[string]string{"api_key": *tmdbAPIKey})
+		if err != nil {
+			log.Fatalf("tinyfin: encoding metadata plugin config: %v", err)
+		}
+		metadataPluginConfig = string(raw)
+	} else if *tmdbAPIKey == "" {
+		resolvedMetadataPlugin = ""
+	}
 
 	// Tee the log into <data dir>/log/log_YYYYMMDD.log so the admin log
 	// routes (GET /System/Logs) have files to serve.
@@ -204,6 +228,8 @@ func main() {
 		ScanForceProbe:         *scanForceProbe,
 		TrickplayConcurrency:   *trickplayConc,
 		TMDBAPIKey:             *tmdbAPIKey,
+		MetadataPluginPath:     resolvedMetadataPlugin,
+		MetadataPluginConfig:   metadataPluginConfig,
 		DataDir:                filepath.Dir(*dataPath),
 		WebDir:                 resolvedWebDir,
 		QuickConnectDisabled:   *noQuickConnect,
