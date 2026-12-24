@@ -46,6 +46,17 @@ func envInt(key string, def int) int {
 	return def
 }
 
+// envBool reads a boolean env var, falling back to def when unset or not a
+// valid boolean.
+func envBool(key string, def bool) bool {
+	if v := os.Getenv(key); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return def
+}
+
 // splitList parses a comma-separated flag value into its non-empty entries.
 func splitList(raw string) []string {
 	if strings.TrimSpace(raw) == "" {
@@ -111,6 +122,11 @@ func main() {
 		"max simultaneous ffmpeg processes generating trickplay sheets (default 1; each one uses ffmpeg's own thread count). Overridable via TINYFIN_TRICKPLAY_CONCURRENCY.")
 	imageHosts := flag.String("image-hosts", envOrDefault("TINYFIN_IMAGE_HOSTS", ""),
 		"comma-separated hosts, IPs or CIDRs a downloaded image may come from beyond public addresses")
+	nativeUI := flag.Bool("native-ui", envBool("TINYFIN_NATIVE_UI", true),
+		"serve the native Tinyfin dashboard group and API keys page shell (docs/17-native-api.md). "+
+			"Set -native-ui=false (or TINYFIN_NATIVE_UI=false) to leave the served web client byte-for-byte as it is "+
+			"without this feature; the page stays reachable under Plugins.")
+
 	imageCacheMB := flag.Int("image-cache-size", envInt("TINYFIN_IMAGE_CACHE_MB", 2048),
 		"size budget in megabytes for the served-image cache kept next to the database; 0 disables it. "+
 			"The cache exists so a client scrolling a library does not re-read the same poster off a remote media "+
@@ -173,7 +189,7 @@ func main() {
 		}
 	}
 
-	server := api.NewServer(store, api.Config{
+	application := buildApp(store, api.Config{
 		ServerID:               serverID,
 		TranscodeFFmpegPath:    resolvedFFmpegPath,
 		TranscodeFontsDir:      *fontsDir,
@@ -193,21 +209,22 @@ func main() {
 		QuickConnectDisabled:   *noQuickConnect,
 		DiscoveryUDPAddr:       *discoveryAddr,
 		ListenPort:             listenPort,
-	})
-
-	handler := server.Handler()
+	}, resolvedWebDir, *nativeUI)
+	server := application.api
+	nativeSrv := application.native
 	if resolvedWebDir != "" {
 		log.Printf("tinyfin: serving jellyfin-web from %s at /web/", resolvedWebDir)
-		handler = withWebUI(handler, resolvedWebDir)
 	}
 
 	httpServer := &http.Server{
 		Addr:    *addr,
-		Handler: handler,
+		Handler: application.handler,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go nativeSrv.Run(ctx)
+	defer nativeSrv.FlushUsage(context.Background())
 
 	serveErr := make(chan error, 1)
 	go func() {

@@ -271,7 +271,11 @@
   },
   "GET /web/ConfigurationPages": {
    "status": "partial",
-   "notes": "Always []: there is no plugin system."
+   "notes": "Lists Tinyfin's native tinyfin-keys configuration page when the native surface is wired (docs/17); [] without it. The reference lists plugin pages."
+  },
+  "GET /web/ConfigurationPage": {
+   "status": "partial",
+   "notes": "Serves Tinyfin's own tinyfin-keys page fragment and its ES module (through this same route); unknown names 404. The reference serves plugin pages."
   },
   "GET /Sessions": {
    "status": "partial",

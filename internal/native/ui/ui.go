@@ -1,0 +1,75 @@
+// Package ui holds Tinyfin's own embedded admin assets (MIT): the
+// tinyfin-keys page module and the dashboard shell that adds the Tinyfin
+// drawer group and the warning on the stock keys page (docs/17-native-api.md).
+// They never depend on WITH_WEB or on jellyfin-web's files.
+package ui
+
+import (
+	"bytes"
+	"embed"
+	"io/fs"
+	"net/http"
+	"strings"
+	"time"
+)
+
+//go:embed assets/shell.js assets/tinyfin-keys.js
+var assets embed.FS
+
+// ShellJS is the dashboard shell script injected into the served index.html.
+var ShellJS = mustRead("assets/shell.js")
+
+// KeysModule is the ES module of the tinyfin-keys configuration page.
+var KeysModule = mustRead("assets/tinyfin-keys.js")
+
+// KeysFragment is the HTML fragment returned by GET /web/ConfigurationPage
+// for the tinyfin-keys page. The client resolves __plugin/<name>.js through
+// the same route.
+const KeysFragment = `<div data-role="page" class="page" id="tinyfinKeysPage" data-controller="__plugin/tinyfin-keys.js"></div>`
+
+func mustRead(name string) []byte {
+	b, err := assets.ReadFile(name)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// Handler serves the embedded assets under both /tinyfin/ and /web/tinyfin/.
+// The shell route answers 404 when shellEnabled is false: with -native-ui=false
+// the served web client stays byte-for-byte as it is without this feature.
+func Handler(shellEnabled bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		path := r.URL.Path
+		for _, prefix := range []string{"/tinyfin/", "/web/tinyfin/"} {
+			if strings.HasPrefix(path, prefix) {
+				path = "/" + strings.TrimPrefix(path, prefix)
+				break
+			}
+		}
+		serve := func(body []byte, contentType string) {
+			w.Header().Set("Content-Type", contentType)
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+		}
+		switch path {
+		case "/shell.js":
+			if !shellEnabled {
+				http.NotFound(w, r)
+				return
+			}
+			serve(ShellJS, "text/javascript; charset=utf-8")
+		case "/tinyfin-keys.js":
+			serve(KeysModule, "text/javascript; charset=utf-8")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// FS exposes the embedded assets for tests.
+func FS() fs.FS { return assets }

@@ -35,6 +35,7 @@ type Store interface {
 	KeyFrameStore
 	ActivityLogStore
 	APIKeyStore
+	NativeKeyStore
 	SettingStore
 
 	// Tx runs fn against a Store bound to a single transaction: everything

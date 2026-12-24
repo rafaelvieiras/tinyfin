@@ -61,3 +61,12 @@ actually Direct-Play-compatible with a real browser. Manually-tested real
 movie files are typically HEVC/mkv, which no mainstream browser decodes
 natively — they could never exercise the Direct Play path this suite
 proves.
+
+## Native API keys (`native-keys.spec.ts`)
+
+`tests/native-keys.spec.ts` drives the native `/v1` dashboard surface
+(`docs/17-native-api.md`) against the same real jellyfin-web build: the
+injected Tinyfin drawer group (Advanced -> API keys), the warning above the
+stock `#/dashboard/keys` table, creating a key on the `tinyfin-keys`
+configuration page, the show-once secret dialog, using the key over HTTP on
+the compatibility routes (200 read, 403 write), and revoking it (401 after).

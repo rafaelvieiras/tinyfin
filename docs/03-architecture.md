@@ -101,3 +101,19 @@ fifteen minutes, moved about 130 MB, and the log could not say which of the four
 network was asking: the path is identical for all of them, and only the header tells them apart.
 The middleware sits outermost on purpose — it has to log the requests the chain below rejects,
 and those never reach the auth context.
+
+## Ingress surfaces
+
+Tinyfin serves three surfaces, mounted by prefix in `cmd/tinyfin`:
+
+| Prefix | Package | Purpose |
+|---|---|---|
+| everything else | `internal/api` | Jellyfin-compatible API and web client routes (the product) |
+| `/v1/*` | `internal/native` | native API: scoped, expiring, owner-bound keys with a usage trail |
+| `/tinyfin/*`, `/web/tinyfin/*` | `internal/native/ui` | embedded MIT assets for the native admin page and the dashboard shell |
+
+`/v1` and `/tinyfin` are exact, case-sensitive prefixes handled before both muxes; they do not
+enter `internal/api`'s route list, the contract, or the coverage registry. `internal/native`
+never imports `internal/api`; the compatibility layer uses native keys through a consumer-side
+`NativeBridge` wired in `cmd/tinyfin`, and the native package asks for grantable scopes through
+a `PolicySource` implemented by `internal/api`. See [`17-native-api.md`](17-native-api.md).

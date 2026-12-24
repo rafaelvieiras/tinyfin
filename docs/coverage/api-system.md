@@ -4,9 +4,9 @@
 
 Server information and configuration, logs, backup, branding, localization, plugins and packages.
 
-[Overview](../COVERAGE.md) · 47 operations · 31 registered (66%) · 27 verified · ✅ 22 · 🟡 6 · 🗓️ 3 · ⛔ 13 · ↔️ 3
+[Overview](../COVERAGE.md) · 47 operations · 32 registered (68%) · 27 verified · ✅ 22 · 🟡 7 · 🗓️ 3 · ⛔ 12 · ↔️ 3
 
-✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️⛔⛔⛔⛔⛔⛔↔️
+✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️⛔⛔⛔⛔⛔↔️
 
 Columns: **Auth** is the reference's authorization policy; **Web** = mentioned in docs/11 (called by the official web client); **Tests** = scenarios that exercise the route (passing / total).
 
@@ -55,8 +55,8 @@ Columns: **Auth** is the reference's authorization policy; **Web** = mentioned i
 | ⛔ not-planned | `GET /Plugins/{pluginId}/{version}/Image` | RequiresElevation |  |  | No plugin system (decisions D8, D11). (priority: low) |
 | ↔️ divergent-by-design | `GET /Repositories` | RequiresElevation |  | 1/1 | No plugin system (D8, D11): always an empty list, where the reference lists its bundled providers and a default repository. |
 | ⛔ not-planned | `POST /Repositories` | RequiresElevation |  |  | No plugin system (decisions D8, D11). (priority: low) |
-| ⛔ not-planned | `GET /web/ConfigurationPage` | Anonymous | yes |  | No plugin system (decisions D8, D11). (priority: low) |
-| 🟡 partial | `GET /web/ConfigurationPages` | RequiresElevation | yes |  | Always []: there is no plugin system. |
+| 🟡 partial | `GET /web/ConfigurationPage` | Anonymous | yes |  | Serves Tinyfin's own tinyfin-keys page fragment and its ES module (through this same route); unknown names 404. The reference serves plugin pages. |
+| 🟡 partial | `GET /web/ConfigurationPages` | RequiresElevation | yes |  | Lists Tinyfin's native tinyfin-keys configuration page when the native surface is wired (docs/17); [] without it. The reference lists plugin pages. |
 
 ## System
 

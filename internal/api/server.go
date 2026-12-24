@@ -185,6 +185,11 @@ type Config struct {
 	// while tests that build a server leave it empty so they never race for
 	// the one fixed port. See internal/api/discovery.go and docs/16.
 	DiscoveryUDPAddr string
+
+	// Native is the optional bridge to the native /v1 surface
+	// (docs/17-native-api.md). nil means no native surface: native tokens
+	// resolve as unknown, the configuration-page routes answer [] and 404.
+	Native NativeBridge
 }
 
 // Server is the API/metadata role's HTTP surface (docs/03). The zero value
@@ -264,6 +269,12 @@ type Server struct {
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
 	bg         sync.WaitGroup
+	// native is the bridge to the native surface, set from Config.Native or
+	// SetNative (cmd/tinyfin wires the circular PolicySource/NativeBridge
+	// pair after both servers exist). Guarded because tests may set it
+	// while another goroutine reads it.
+	nativeMu sync.RWMutex
+	native   NativeBridge
 }
 
 // NewServer builds a Server backed by store, applying cfg defaults where
@@ -315,6 +326,7 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		hub:                newWSHub(),
 		quick:              newQuickConnectState(),
 		pinLimit:           newPinThrottle(),
+		native:             cfg.Native,
 	}
 	// Sessions persisted by a previous run are listed again before any client
 	// reports (sessions.go's restore): a restart must not empty GET /Sessions.
@@ -691,7 +703,7 @@ func (s *Server) Handler() http.Handler {
 	// withGzip sits closest to the routes: it must see the Content-Type a
 	// handler set and must not sit between a websocket upgrade and the
 	// concrete writer.
-	return withAccessLog(withCORS(withTrailingSlash(withCanonicalIDs(s.withAuthContext(withCaseInsensitivePaths(withGzip(s.mux)))))))
+	return withAccessLog(withCORS(withTrailingSlash(withCanonicalIDs(s.withAuthContext(s.withNativeScope(withCaseInsensitivePaths(withGzip(s.mux))))))))
 }
 
 // statusRecorder captures the status code a handler wrote, since
@@ -874,6 +886,7 @@ func (s *Server) routes() {
 	// Dashboard overview page, called unconditionally on mount — see
 	// handleConfigurationPages' doc comment (system.go).
 	s.mux.HandleFunc("GET /web/ConfigurationPages", requireAuth(s.handleConfigurationPages))
+	s.mux.HandleFunc("GET /web/ConfigurationPage", s.handleConfigurationPage)
 	s.mux.HandleFunc("GET /Users/Me", requireAuth(s.handleUsersMe))
 	// Create and delete are administrator-only (users.create, users.delete.R2);
 	// list still only requires a valid token — a known simplification to be

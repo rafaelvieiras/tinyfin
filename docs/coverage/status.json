@@ -8,11 +8,11 @@
    "supported": 68
   },
   "operations": 364,
-  "registered": 221,
+  "registered": 222,
   "routes_by_status": {
    "divergent-by-design": 16,
-   "not-planned": 91,
-   "partial": 12,
+   "not-planned": 90,
+   "partial": 13,
    "planned": 52,
    "supported": 193
   },
@@ -4055,12 +4055,11 @@
    "tag": "Plugin",
    "group": "system",
    "policy": "Anonymous",
-   "status": "not-planned",
-   "registered": false,
+   "status": "partial",
+   "registered": true,
    "verified": false,
    "web": true,
-   "notes": "No plugin system (decisions D8, D11).",
-   "priority": "low"
+   "notes": "Serves Tinyfin's own tinyfin-keys page fragment and its ES module (through this same route); unknown names 404. The reference serves plugin pages."
   },
   {
    "id": "GET /web/ConfigurationPages",
@@ -4071,7 +4070,7 @@
    "registered": true,
    "verified": false,
    "web": true,
-   "notes": "Always []: there is no plugin system."
+   "notes": "Lists Tinyfin's native tinyfin-keys configuration page when the native surface is wired (docs/17); [] without it. The reference lists plugin pages."
   },
   {
    "id": "GET /Items/{itemId}/RemoteImages",

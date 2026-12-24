@@ -84,6 +84,22 @@ func (s *Server) withAuthContext(next http.Handler) http.Handler {
 				ac.IsAPIKey = true
 				ac.AuthToken = storage.AuthToken{Token: k.Token, IssuedAt: k.DateCreated}
 				ac.User = storage.User{IsAdministrator: true}
+			} else if b := s.nativeBridge(); b != nil {
+				// Native /v1 keys are resolved only after both classic
+				// lookups missed, and the resolver refuses legacy keys
+				// (docs/17-native-api.md). The owner is the credential's
+				// identity; scopes subtract from the owner's rights in
+				// withNativeScope.
+				if keyID, owner, nativeScopes, ok := b.ResolveNativeToken(r.Context(), ac.Token, remoteEndPoint(r), r.UserAgent()); ok {
+					if u, uerr := s.store.GetUser(r.Context(), owner); uerr == nil && !u.IsDisabled {
+						ac.Authenticated = true
+						ac.IsNativeKey = true
+						ac.NativeKeyID = keyID
+						ac.NativeScopes = nativeScopes
+						ac.User = u
+						ac.DeviceID = canonicalDeviceID(ac.DeviceID, string(u.ID))
+					}
+				}
 			}
 		}
 

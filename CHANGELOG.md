@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- A native Tinyfin API under `/v1` (decision D17, [`docs/17-native-api.md`](docs/17-native-api.md)): API keys that belong
+  to a user, carry a granular scope list, expire, hash their secret (shown once on creation and rotation) and keep a
+  throttled usage trail of mutations and denials. `/v1` accepts only native keys (`Authorization: Bearer tfk_...`) and
+  web-client session tokens (`Authorization: MediaBrowser ... Token=...`); a legacy `/Auth/Keys` key is refused with
+  `401 legacy_key_not_accepted` naming `POST /v1/keys`, and query/header credential channels are refused. Endpoints:
+  `GET /v1/meta`, `GET /v1/me`, `GET`/`POST /v1/keys`, `GET`/`PATCH`/`DELETE /v1/keys/{id}`,
+  `POST /v1/keys/{id}/rotate`, `GET /v1/keys/{id}/usage`; failures are RFC 9457 problem documents with a closed `code`
+  set. A child key is always a subset of the key that created it, ceilings are recomputed live from the owner's policy
+  and the parent chain, `PATCH` only narrows and shortens, revocation keeps the row. The compatibility `/Auth/Keys`
+  routes are byte-for-byte unchanged.
+- Native keys authenticate the Jellyfin-compatible routes as their owner, with scopes subtracting: the route-to-scope
+  table lives beside the compatibility route list in `internal/api`, a lint requires a rule or group default for every
+  registered route, an unmapped route denies (fail-closed), denials use the compatibility surface's empty-body `403`
+  and are recorded in the usage trail, and `/Auth/Keys`, `/LiveTv/*` and `/Channels` always deny native keys.
+- A native dashboard surface: `GET /web/ConfigurationPages` now lists the `tinyfin-keys` configuration page and
+  `GET /web/ConfigurationPage` serves its fragment and ES module (the two routes move from catalog-only to served).
+  The served `index.html` gains one MIT script (`/web/tinyfin/shell.js`) that adds a **Tinyfin → Advanced → API keys**
+  drawer group and a warning above the stock `#/dashboard/keys` table; the page creates/rotates/revokes keys, limits
+  the create dialog to the caller's grantable scopes, shows the secret once with a copy button, and shows the usage
+  trail. `-native-ui=false` (or `TINYFIN_NATIVE_UI=false`) leaves the served web client byte-for-byte as before and
+  lists the page under "Plugins" instead (`docs/13` C, DIV-53 to DIV-55).
+- Native usage maintenance runs inside the server at startup and once a day (30-day / 500-row usage trim, revoked
+  keys purged after 90 days); it is not listed in `GET /ScheduledTasks`, whose twenty-task list is part of the
+  compatibility contract.
+
 ### Changed
 - `GET /Search/Hints` walks the rank classes in order instead of ordering every match, so the cost of a page stops
   following what the term matches (issue #121): on a copy of the production catalog (22 662 items, 62 123 names) a

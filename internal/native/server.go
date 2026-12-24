@@ -1,0 +1,325 @@
+package native
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/rafaelvieiras/tinyfin/internal/storage"
+)
+
+// PolicySource answers which native scopes a user can grant (docs/17).
+// internal/api implements it because the user-policy JSON schema belongs
+// there. The signature uses only storage types so neither package imports
+// the other.
+type PolicySource interface {
+	GrantableScopes(ctx context.Context, userID storage.UserID) ([]string, error)
+}
+
+// Config configures a native Server. Zero values select the documented
+// defaults.
+type Config struct {
+	Store  storage.Store
+	Policy PolicySource
+	// Now is the clock; tests replace it. Defaults to time.Now.
+	Now func() time.Time
+	// UsageCapacity bounds the throttled counter map (default 1024).
+	UsageCapacity int
+	// UsageThrottle is the shortest interval between counter writes per key
+	// (default 1 minute).
+	UsageThrottle time.Duration
+	// UsageRetention drops usage rows older than this (default 30 days).
+	UsageRetention time.Duration
+	// UsageKeepPerKey keeps at most this many usage rows per key (default 500).
+	UsageKeepPerKey int
+	// RevokedRetention deletes keys revoked longer ago than this (default 90 days).
+	RevokedRetention time.Duration
+	// UIEnabled turns on the dashboard shell injection and its drawer entry
+	// (docs/17-native-api.md, the -native-ui flag). When false the page is
+	// registered under "Plugins" (EnableInMainMenu true) and the shell route
+	// answers 404; the served jellyfin-web client is then byte-for-byte as
+	// it is without this feature.
+	UIEnabled bool
+}
+
+// Server is the native /v1 surface. Construct with New.
+type Server struct {
+	store            storage.Store
+	policy           PolicySource
+	now              func() time.Time
+	usage            *usageTracker
+	usageRetention   time.Duration
+	usageKeepPerKey  int
+	revokedRetention time.Duration
+	pruneInterval    time.Duration
+	uiEnabled        bool
+}
+
+// New builds a native Server.
+func New(cfg Config) *Server {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.UsageRetention <= 0 {
+		cfg.UsageRetention = 30 * 24 * time.Hour
+	}
+	if cfg.UsageKeepPerKey <= 0 {
+		cfg.UsageKeepPerKey = 500
+	}
+	if cfg.RevokedRetention <= 0 {
+		cfg.RevokedRetention = 90 * 24 * time.Hour
+	}
+	s := &Server{
+		store:            cfg.Store,
+		policy:           cfg.Policy,
+		now:              cfg.Now,
+		usageRetention:   cfg.UsageRetention,
+		usageKeepPerKey:  cfg.UsageKeepPerKey,
+		revokedRetention: cfg.RevokedRetention,
+		pruneInterval:    24 * time.Hour,
+		uiEnabled:        cfg.UIEnabled,
+	}
+	s.usage = newUsageTracker(cfg.Store, cfg.UsageCapacity, cfg.UsageThrottle, cfg.Now)
+	return s
+}
+
+// Handler returns the http.Handler serving /v1/*. Paths are matched exactly
+// and case-sensitively; no compatibility middleware wraps this handler.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(s.serve)
+}
+
+// FlushUsage writes every pending usage counter to storage. Call on shutdown.
+func (s *Server) FlushUsage(ctx context.Context) {
+	s.usage.flush(ctx)
+}
+
+// PruneNow applies the retention rules immediately.
+func (s *Server) PruneNow(ctx context.Context) error {
+	now := s.now()
+	_, _, err := s.store.PruneNativeKeys(ctx, now.Add(-s.usageRetention), s.usageKeepPerKey, now.Add(-s.revokedRetention))
+	return err
+}
+
+// Run prunes at start and once a day until ctx ends. It is deliberately not
+// listed in GET /ScheduledTasks: that list is the reference's twenty tasks
+// and part of the compatibility contract (docs/17-native-api.md).
+func (s *Server) Run(ctx context.Context) {
+	if err := s.PruneNow(ctx); err != nil {
+		log.Printf("native: pruning keys: %v", err)
+	}
+	t := time.NewTicker(s.pruneInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.PruneNow(ctx); err != nil {
+				log.Printf("native: pruning keys: %v", err)
+			}
+		}
+	}
+}
+
+// statusWriter records the status a handler wrote, so the wrapper can record
+// one usage row for a mutation.
+type statusWriter struct {
+	http.ResponseWriter
+	status       int
+	wrote        bool
+	usageHandled bool
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if !w.wrote {
+		w.status = code
+		w.wrote = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.status = http.StatusOK
+		w.wrote = true
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// route is one /v1 operation.
+type route struct {
+	handler func(w http.ResponseWriter, r *http.Request, p *principal, keyID storage.NativeKeyID)
+	scope   string
+}
+
+// resolveRoute maps method+path to an operation. It returns (nil, status,
+// allowedMethod) where status is 0 when matched.
+func (s *Server) resolveRoute(method, path string) (rt *route, status int, allowed string) {
+	switch path {
+	case "/v1/meta":
+		return s.routeMeta(), methodCheck(method, http.MethodGet, ""), ""
+	case "/v1/me":
+		return s.routeMe(), methodCheck(method, http.MethodGet, ""), ""
+	case "/v1/keys":
+		if method == http.MethodGet {
+			return s.routeKeysList(), 0, ""
+		}
+		if method == http.MethodPost {
+			return s.routeKeysCreate(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET, POST"
+	}
+	const prefix = "/v1/keys/"
+	if !strings.HasPrefix(path, prefix) {
+		return nil, http.StatusNotFound, ""
+	}
+	rest := strings.TrimPrefix(path, prefix)
+	if rest == "" {
+		return nil, http.StatusNotFound, ""
+	}
+	parts := strings.Split(rest, "/")
+	switch {
+	case len(parts) == 1:
+		if parts[0] == "" {
+			return nil, http.StatusNotFound, ""
+		}
+		switch method {
+		case http.MethodGet:
+			return s.routeKeyGet(parts[0]), 0, ""
+		case http.MethodPatch:
+			return s.routeKeyPatch(parts[0]), 0, ""
+		case http.MethodDelete:
+			return s.routeKeyDelete(parts[0]), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET, PATCH, DELETE"
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "rotate":
+		if method == http.MethodPost {
+			return s.routeKeyRotate(parts[0]), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "POST"
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "usage":
+		if method == http.MethodGet {
+			return s.routeKeyUsage(parts[0]), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	}
+	return nil, http.StatusNotFound, ""
+}
+
+func methodCheck(method, want, allowed string) int {
+	if method == want {
+		return 0
+	}
+	return http.StatusMethodNotAllowed
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("native: panic serving %s %s: %v", r.Method, r.URL.Path, rec)
+			if !sw.wrote {
+				writeInternal(sw, nil)
+			}
+		}
+	}()
+
+	rt, status, allowed := s.resolveRoute(r.Method, r.URL.Path)
+	if status == http.StatusMethodNotAllowed {
+		sw.Header().Set("Allow", allowed)
+		writeProblem(sw, newProblem(status, CodeMethodNotAllowed, "method not allowed for this path"))
+		return
+	}
+	if status == http.StatusNotFound || rt == nil {
+		writeProblem(sw, newProblem(http.StatusNotFound, CodeNotFound, "no such native route"))
+		return
+	}
+
+	p, perr := s.authenticate(r)
+	if perr != nil {
+		writeProblem(sw, perr)
+		return
+	}
+
+	if p.Kind == "key" && rt.scope != "" && !containsScope(p.Scopes, rt.scope) {
+		sw.usageHandled = true
+		s.recordUsageRow(r.Context(), p.Key.ID, r.Method, r.URL.Path, http.StatusForbidden, "missing_scope:"+rt.scope, r)
+		writeProblem(sw, newProblem(http.StatusForbidden, CodeScopeNotGrantable,
+			"the credential does not hold the scope \""+rt.scope+"\""))
+		return
+	}
+
+	rt.handler(sw, r, p, "")
+	if p.Kind == "key" && isMutation(r.Method) && !sw.usageHandled {
+		sw.usageHandled = true
+		s.recordUsageRow(r.Context(), p.Key.ID, r.Method, r.URL.Path, sw.status, "", r)
+	}
+}
+
+func isMutation(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPatch, http.MethodDelete, http.MethodPut:
+		return true
+	}
+	return false
+}
+
+func containsScope(list []string, scope string) bool {
+	for _, s := range list {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
+// recordUsageRow appends one native_key_usage row for keyID.
+func (s *Server) recordUsageRow(ctx context.Context, keyID storage.NativeKeyID, method, path string, status int, reason string, r *http.Request) {
+	if keyID == "" {
+		return
+	}
+	err := s.store.AppendNativeKeyUsage(ctx, storage.NativeKeyUsage{
+		KeyID: keyID, At: s.now().UTC(), Method: method, Path: path, Status: status,
+		IP: RemoteIP(r), UserAgent: truncateUA(r.UserAgent()), Reason: reason,
+	})
+	if err != nil {
+		log.Printf("native: recording usage row: %v", err)
+	}
+}
+
+func truncateUA(ua string) string {
+	const max = 512
+	if len(ua) > max {
+		return ua[:max]
+	}
+	return ua
+}
+
+// RecordNativeUsage is the compatibility-surface recorder, implementing
+// api.NativeBridge. The compatibility middleware calls it for non-GET
+// requests and denials made with a native key.
+func (s *Server) RecordNativeUsage(ctx context.Context, keyID, method, path string, status int, reason, ip, userAgent string) {
+	if keyID == "" {
+		return
+	}
+	err := s.store.AppendNativeKeyUsage(ctx, storage.NativeKeyUsage{
+		KeyID: storage.NativeKeyID(keyID), At: s.now().UTC(), Method: method, Path: path, Status: status,
+		IP: ip, UserAgent: truncateUA(userAgent), Reason: reason,
+	})
+	if err != nil {
+		log.Printf("native: recording compatibility usage row: %v", err)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if v == nil {
+		return
+	}
+	_ = json.NewEncoder(w).Encode(v)
+}

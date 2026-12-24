@@ -52,6 +52,15 @@ type AuthContext struct {
 	// set and User carries administrator rights, but the caller belongs to
 	// no user (User.ID is empty).
 	IsAPIKey bool
+
+	// IsNativeKey is true when the credential is a native /v1 key resolved
+	// through the NativeBridge (docs/17-native-api.md). User is the key's
+	// owner; NativeKeyID names the key and NativeScopes holds its live
+	// effective scopes. The compatibility surface uses the single
+	// authorize(ac, rule, ok) hook to check them.
+	IsNativeKey  bool
+	NativeKeyID  string
+	NativeScopes []string
 }
 
 func contextWithAuth(ctx context.Context, ac *AuthContext) context.Context {

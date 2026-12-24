@@ -101,7 +101,18 @@ func (s *Server) handleBrandingConfiguration(w http.ResponseWriter, r *http.Requ
 // page 404s on every load, one of the handful of calls that page fires
 // unconditionally on mount.
 func (s *Server) handleConfigurationPages(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, []struct{}{})
+	b := s.nativeBridge()
+	if b == nil {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+	enable := false
+	if raw := r.URL.Query().Get("enableInMainMenu"); raw != "" {
+		enable = strings.EqualFold(raw, "true") || raw == "1"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b.ConfigurationPagesJSON(enable))
 }
 
 // handleSessionsCapabilitiesFull is POST /Sessions/Capabilities/Full —

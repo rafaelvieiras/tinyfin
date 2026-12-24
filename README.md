@@ -70,6 +70,16 @@ docker run -d --name tinyfin -p 8096:8096 \
 Open `http://<host>:8096/web/` and finish the first-run wizard. Create the admin user, then add
 your libraries. A Jellyfin client that points at `http://<host>:8096` finds a normal server.
 
+## Native API (`/v1`)
+
+For integrations, Tinyfin also serves its own versioned API next to the Jellyfin-compatible one:
+scoped, expiring API keys owned by a user, with a usage trail and secrets shown once. Create keys
+in the dashboard under **Tinyfin → Advanced → API keys** (or `POST /v1/keys` with a signed-in
+session) and call `/v1` with `Authorization: Bearer tfk_...`. A native key also authenticates the
+Jellyfin-compatible routes as its owner, with its scopes subtracting from what the owner may do.
+Legacy `/Auth/Keys` keys remain unchanged and are not accepted on `/v1`. See
+[`docs/17-native-api.md`](docs/17-native-api.md).
+
 The container runs as uid `65532`. Give the data directory to that user first:
 
 ```sh
@@ -153,14 +163,14 @@ in [`CHANGELOG.md`](CHANGELOG.md).
 <!-- coverage:start -->
 ![API routes](docs/coverage/badge-routes.svg) ![contract-verified](docs/coverage/badge-verified.svg)
 
-Measured against the Jellyfin 12.2.0 OpenAPI document (364 operations): **221 registered (61%)**, **189 with a passing contract scenario (52%)**.
+Measured against the Jellyfin 12.2.0 OpenAPI document (364 operations): **222 registered (61%)**, **189 with a passing contract scenario (52%)**.
 
 | Route status | Count | Non-route features | Count |
 |---|---|---|---|
 | ✅ supported | 193 | ✅ supported | 68 |
-| 🟡 partial | 12 | 🟡 partial | 18 |
+| 🟡 partial | 13 | 🟡 partial | 18 |
 | 🗓️ planned | 52 | 🗓️ planned | 10 |
-| ⛔ not-planned | 91 | ⛔ not-planned | 16 |
+| ⛔ not-planned | 90 | ⛔ not-planned | 16 |
 | ↔️ divergent-by-design | 16 | ↔️ divergent-by-design | 0 |
 
 Per controller and per subsystem, with what the reference does and what Tinyfin does: **[docs/COVERAGE.md](docs/COVERAGE.md)**.

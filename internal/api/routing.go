@@ -309,6 +309,7 @@ var routePaths = []string{
 	// here and the static-file shadow risk there are independent concerns
 	// that both had to be handled.
 	"/web/ConfigurationPages",
+	"/web/ConfigurationPage",
 }
 
 // normalizePathCase rewrites path to the registered route's exact casing if

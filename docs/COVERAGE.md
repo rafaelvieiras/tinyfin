@@ -19,22 +19,22 @@ How to read and edit this: [`docs/coverage/README.md`](coverage/README.md). Mach
 | Measure | Value |
 |---|---|
 | Reference operations (OpenAPI 12.2.0) | 364 |
-| Registered by Tinyfin | **221** (61%) |
+| Registered by Tinyfin | **222** (61%) |
 | Registered **and** a passing contract scenario | **189** (52%) |
-| Called by the official web client (docs/11) and registered | 148 of 176 (84%) |
+| Called by the official web client (docs/11) and registered | 149 of 176 (85%) |
 | Routes Tinyfin serves that the OpenAPI document lacks | 47 (legacy aliases the web client needs, `/socket`, HLS) |
 | Non-route features tracked | 112 (✅ 68 · 🟡 18 · 🗓️ 10 · ⛔ 16) |
 
 ### Routes by status
 
-✅✅✅✅✅✅✅✅✅✅🟡🗓️🗓️🗓️⛔⛔⛔⛔⛔↔️ ✅ 193 · 🟡 12 · 🗓️ 52 · ⛔ 91 · ↔️ 16
+✅✅✅✅✅✅✅✅✅✅🟡🗓️🗓️🗓️⛔⛔⛔⛔⛔↔️ ✅ 193 · 🟡 13 · 🗓️ 52 · ⛔ 90 · ↔️ 16
 
 ```mermaid
 pie showData title Reference operations by status
     "supported" : 193
-    "partial" : 12
+    "partial" : 13
     "planned" : 52
-    "not-planned" : 91
+    "not-planned" : 90
     "divergent-by-design" : 16
 ```
 
@@ -63,7 +63,7 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | [Live TV and channels](coverage/api-live-tv.md) | 43 | 4 (9%) | 3 (7%) | ✅🟡⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 3 · 🟡 1 · ⛔ 39 |
 | [Playback, streaming and subtitles](coverage/api-playback.md) | 38 | 24 (63%) | 19 (50%) | ✅✅✅✅✅✅✅✅✅✅🟡🟡⛔⛔⛔⛔⛔⛔⛔↔️ | ✅ 19 · 🟡 3 · ⛔ 14 · ↔️ 2 |
 | [Sessions, play state and realtime](coverage/api-sessions-realtime.md) | 50 | 28 (56%) | 26 (52%) | ✅✅✅✅✅✅✅✅✅✅✅⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 27 · 🟡 1 · 🗓️ 1 · ⛔ 21 |
-| [System, branding, localization and plugins](coverage/api-system.md) | 47 | 31 (66%) | 27 (57%) | ✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️⛔⛔⛔⛔⛔⛔↔️ | ✅ 22 · 🟡 6 · 🗓️ 3 · ⛔ 13 · ↔️ 3 |
+| [System, branding, localization and plugins](coverage/api-system.md) | 47 | 32 (68%) | 27 (57%) | ✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️⛔⛔⛔⛔⛔↔️ | ✅ 22 · 🟡 7 · 🗓️ 3 · ⛔ 12 · ↔️ 3 |
 | [Users, authentication and first-run setup](coverage/api-users-auth.md) | 35 | 35 (100%) | 28 (80%) | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅↔️↔️↔️↔️ | ✅ 28 · ↔️ 7 |
 
 ### By OpenAPI tag (controller)
@@ -97,7 +97,7 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | MusicGenre | 1 | 1 | 1 | ✅ 1 |
 | Person | 2 | 2 | 2 | ✅ 2 |
 | Playlist | 11 | 11 | 11 | ✅ 11 |
-| Plugin | 17 | 4 | 3 | 🟡 1 · ⛔ 13 · ↔️ 3 |
+| Plugin | 17 | 5 | 3 | 🟡 2 · ⛔ 12 · ↔️ 3 |
 | RemoteImage | 3 | 0 | 0 | 🗓️ 3 |
 | ScheduledTask | 5 | 5 | 5 | ✅ 3 · ↔️ 2 |
 | Search | 1 | 1 | 1 | ✅ 1 |
@@ -193,7 +193,6 @@ Operations the official web client mentions (docs/11) that Tinyfin does not regi
 | `POST /LiveStreams/Open` | ⛔ not-planned | Playback, streaming and subtitles | Out of scope for v1 (docs/01, decision D8). Live streams belong to tuners. |
 | `GET /Packages/{name}` | ⛔ not-planned | System, branding, localization and plugins | No plugin system (decisions D8, D11). |
 | `DELETE /Plugins/{pluginId}` | ⛔ not-planned | System, branding, localization and plugins | No plugin system (decisions D8, D11). |
-| `GET /web/ConfigurationPage` | ⛔ not-planned | System, branding, localization and plugins | No plugin system (decisions D8, D11). |
 | `GET /Items/{itemId}/RemoteImages` | 🗓️ planned | Images | Not implemented; the dashboard's image editor 404s on /RemoteImages/Providers (docs/11). |
 | `GET /Shows/Upcoming` | 🗓️ planned | Library browsing and metadata queries | Not implemented. |
 | `POST /System/Restart` | 🗓️ planned | System, branding, localization and plugins | Not implemented; a supervisor restarts the process. |
