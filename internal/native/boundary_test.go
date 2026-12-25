@@ -92,7 +92,8 @@ func TestEveryNativeRouteIsDocumented(t *testing.T) {
 	}
 	for _, route := range []string{"/v1/meta", "/v1/me", "/v1/keys", "/v1/keys/{id}",
 		"/v1/keys/{id}/rotate", "/v1/keys/{id}/usage", "/v1/plugins", "/v1/plugins/{id}",
-		"/v1/plugins/{id}/restart"} {
+		"/v1/plugins/{id}/restart", "/v1/plugins/{id}/config", "/v1/plugins/repositories",
+		"/v1/plugins/catalog", "/v1/plugins/packages/{id}/install", "/v1/plugins/upload"} {
 		if !strings.Contains(string(doc), route) {
 			t.Errorf("docs/17-native-api.md does not document %s", route)
 		}

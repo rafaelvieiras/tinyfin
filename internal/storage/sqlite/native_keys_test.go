@@ -234,8 +234,8 @@ func TestNativeKeysMigrationFreshAndUpgrade(t *testing.T) {
 		t.Fatalf("New fresh: %v", err)
 	}
 	var n int
-	if err := fresh.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('native_keys','native_key_usage')`).Scan(&n); err != nil || n != 2 {
-		t.Fatalf("fresh native tables = %d, %v", n, err)
+	if err := fresh.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('native_keys','native_key_usage','installed_plugins')`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("fresh plugin tables = %d, %v", n, err)
 	}
 	if err := fresh.Close(); err != nil {
 		t.Fatalf("close fresh: %v", err)
@@ -248,9 +248,10 @@ func TestNativeKeysMigrationFreshAndUpgrade(t *testing.T) {
 	}
 	// Roll the schema back to the state just before 0073, then reopen.
 	for _, stmt := range []string{
+		`DROP TABLE installed_plugins`,
 		`DROP TABLE native_key_usage`,
 		`DROP TABLE native_keys`,
-		`DELETE FROM schema_migrations WHERE version = 73`,
+		`DELETE FROM schema_migrations WHERE version IN (73, 74)`,
 	} {
 		if _, err := st.db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
@@ -264,8 +265,8 @@ func TestNativeKeysMigrationFreshAndUpgrade(t *testing.T) {
 		t.Fatalf("reopen upgrade: %v", err)
 	}
 	defer upgraded.Close()
-	if err := upgraded.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = 73`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("migration 73 rows = %d, %v", n, err)
+	if err := upgraded.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version IN (73, 74)`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("migration 73/74 rows = %d, %v", n, err)
 	}
 	key := storage.NativeKey{
 		ID: "k_aaaaaaaaaaaaaaaaaaaaaaaa", OwnerUserID: "user-1", Name: "key", TokenHash: "hash",

@@ -52,8 +52,8 @@ func TestResolveMetadataPluginSelection(t *testing.T) {
 	keyConfig := `{"api_key":"test-key"}`
 
 	path, args, cfg, isBundled := resolveMetadataPlugin("", "")
-	if path != "" || args != nil || cfg != "" || isBundled {
-		t.Fatalf("disabled = path %q args %v cfg %q bundled %v", path, args, cfg, isBundled)
+	if path != exe || !reflect.DeepEqual(args, bundled.Command(bundled.TMDB)) || cfg != "" || !isBundled {
+		t.Fatalf("disabled flag = path %q args %v cfg %q bundled %v", path, args, cfg, isBundled)
 	}
 
 	path, args, cfg, isBundled = resolveMetadataPlugin("/opt/external-plugin", "test-key")
@@ -67,7 +67,7 @@ func TestResolveMetadataPluginSelection(t *testing.T) {
 	}
 
 	path, args, cfg, isBundled = resolveMetadataPlugin("/opt/external-plugin", "")
-	if path != "" || args != nil || cfg != "" || isBundled {
+	if path != "/opt/external-plugin" || args != nil || cfg != "" || isBundled {
 		t.Fatalf("external without key = path %q args %v cfg %q bundled %v", path, args, cfg, isBundled)
 	}
 }

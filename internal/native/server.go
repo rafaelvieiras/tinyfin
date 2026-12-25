@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
@@ -41,6 +42,12 @@ type Config struct {
 	// Plugins is the shared process-local plugin registry exposed by
 	// /v1/plugins and the plugins page (docs/19). Nil is an empty registry.
 	Plugins *pluginregistry.Registry
+	// PluginsManager owns installed plugins, repositories and configuration
+	// (docs/21). Nil keeps only the registry routes available.
+	PluginsManager *pluginmanager.Manager
+	// PluginFallbackConfig supplies the flag/env fallback for a configurable
+	// plugin's non-secret ConfigState answer (tmdb). Nil means no fallback.
+	PluginFallbackConfig func(pluginID string) (apiKey, rawConfig string)
 	// UIEnabled turns on the dashboard shell injection and its drawer entry
 	// (docs/17-native-api.md, the -native-ui flag). When false the page is
 	// registered under "Plugins" (EnableInMainMenu true) and the shell route
@@ -61,6 +68,8 @@ type Server struct {
 	pruneInterval    time.Duration
 	uiEnabled        bool
 	plugins          *pluginregistry.Registry
+	pluginsManager   *pluginmanager.Manager
+	pluginFallback   func(pluginID string) (apiKey, rawConfig string)
 }
 
 // New builds a native Server.
@@ -87,6 +96,8 @@ func New(cfg Config) *Server {
 		pruneInterval:    24 * time.Hour,
 		uiEnabled:        cfg.UIEnabled,
 		plugins:          cfg.Plugins,
+		pluginsManager:   cfg.PluginsManager,
+		pluginFallback:   cfg.PluginFallbackConfig,
 	}
 	if s.plugins == nil {
 		s.plugins = pluginregistry.New()
@@ -178,6 +189,24 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			return s.routePluginsList(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/plugins/repositories":
+		switch method {
+		case http.MethodGet:
+			return s.routePluginRepositoriesList(), 0, ""
+		case http.MethodPut:
+			return s.routePluginRepositoriesPut(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET, PUT"
+	case "/v1/plugins/catalog":
+		if method == http.MethodGet {
+			return s.routePluginCatalog(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/plugins/upload":
+		if method == http.MethodPost {
+			return s.routePluginUpload(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "POST"
 	case "/v1/keys":
 		if method == http.MethodGet {
 			return s.routeKeysList(), 0, ""
@@ -186,6 +215,18 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			return s.routeKeysCreate(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET, POST"
+	}
+	const packagePrefix = "/v1/plugins/packages/"
+	if strings.HasPrefix(path, packagePrefix) {
+		rest := strings.TrimPrefix(path, packagePrefix)
+		parts := strings.Split(rest, "/")
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "install" {
+			if method == http.MethodPost {
+				return s.routePluginInstall(parts[0]), 0, ""
+			}
+			return nil, http.StatusMethodNotAllowed, "POST"
+		}
+		return nil, http.StatusNotFound, ""
 	}
 	const pluginPrefix = "/v1/plugins/"
 	if strings.HasPrefix(path, pluginPrefix) {
@@ -199,15 +240,33 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			if parts[0] == "" {
 				return nil, http.StatusNotFound, ""
 			}
-			if method == http.MethodGet {
+			switch method {
+			case http.MethodGet:
 				return s.routePluginGet(parts[0]), 0, ""
+			case http.MethodPatch:
+				return s.routePluginPatch(parts[0]), 0, ""
+			case http.MethodDelete:
+				return s.routePluginDelete(parts[0]), 0, ""
 			}
-			return nil, http.StatusMethodNotAllowed, "GET"
-		case len(parts) == 2 && parts[0] != "" && parts[1] == "restart":
-			if method == http.MethodPost {
-				return s.routePluginRestart(parts[0]), 0, ""
+			return nil, http.StatusMethodNotAllowed, "GET, PATCH, DELETE"
+		case len(parts) == 2 && parts[0] != "":
+			switch parts[1] {
+			case "restart":
+				if method == http.MethodPost {
+					return s.routePluginRestart(parts[0]), 0, ""
+				}
+				return nil, http.StatusMethodNotAllowed, "POST"
+			case "config":
+				switch method {
+				case http.MethodGet:
+					return s.routePluginConfigGet(parts[0]), 0, ""
+				case http.MethodPut:
+					return s.routePluginConfigPut(parts[0]), 0, ""
+				case http.MethodDelete:
+					return s.routePluginConfigDelete(parts[0]), 0, ""
+				}
+				return nil, http.StatusMethodNotAllowed, "GET, PUT, DELETE"
 			}
-			return nil, http.StatusMethodNotAllowed, "POST"
 		}
 		return nil, http.StatusNotFound, ""
 	}

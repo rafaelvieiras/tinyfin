@@ -46,6 +46,6 @@ at minimum) are resolved.
 
 ## Deliberately not phased in yet
 
-Live TV/DVR, a generic plugin-loading system, DLNA, offline mobile sync — see the non-goals in
+Live TV/DVR, a Jellyfin .NET plugin loader (Tinyfin ships its own executable-subprocess plugin manager, docs/21), DLNA, offline mobile sync — see the non-goals in
 `01`. Not scheduled because they're not part of the premise this project is testing; revisit only
 if the target use case changes.

@@ -88,7 +88,7 @@ Twelve scopes, `resource:action`. `internal/scopes` is the single list both pack
 | `sessions:control` | session commands, remote control, device options, device deletion | only with `EnableRemoteControlOfOtherUsers` |
 | `users:read` | user listing and detail | administrators only |
 | `users:write` | create/modify/delete users, policy, password, user images | administrators only |
-| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, metadata plugin registry, backups, environment browser, configuration pages | administrators only |
+| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages | administrators only |
 | `system:write` | server configuration, task control, backup operations | administrators only |
 | `keys:read` | list and inspect native keys, usage trail | yes |
 | `keys:write` | create, rename, narrow, rotate, revoke native keys | yes |
@@ -156,9 +156,19 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `POST` | `/v1/keys/{id}/rotate` | `keys:write` | replace the secret in place; new secret shown once |
 | `DELETE` | `/v1/keys/{id}` | `keys:write` | revoke (`204`), row kept |
 | `GET` | `/v1/keys/{id}/usage` | `keys:read` | counters and the most recent uses |
-| `GET` | `/v1/plugins` | `system:read` | metadata plugin registry ([`19`](19-plugins-registry.md)) |
+| `GET` | `/v1/plugins` | `system:read` | plugin registry ([`19`](19-plugins-registry.md), [`21`](21-plugin-manager.md)) |
 | `GET` | `/v1/plugins/{id}` | `system:read` | one plugin entry |
+| `PATCH` | `/v1/plugins/{id}` | `system:write` | enable/disable a toggleable plugin |
+| `DELETE` | `/v1/plugins/{id}` | `system:write` | uninstall an external plugin |
 | `POST` | `/v1/plugins/{id}/restart` | `system:write` | restart a plugin subprocess |
+| `GET` | `/v1/plugins/{id}/config` | `system:read` | non-secret configuration state (`tmdb`) |
+| `PUT` | `/v1/plugins/{id}/config` | `system:write` | save write-only configuration (`tmdb`) |
+| `DELETE` | `/v1/plugins/{id}/config` | `system:write` | clear stored configuration |
+| `GET` | `/v1/plugins/repositories` | `system:read` | list configured plugin repositories |
+| `PUT` | `/v1/plugins/repositories` | `system:write` | replace plugin repositories |
+| `GET` | `/v1/plugins/catalog` | `system:read` | fetch repository catalogs |
+| `POST` | `/v1/plugins/packages/{id}/install` | `system:write` | install a catalog package |
+| `POST` | `/v1/plugins/upload` | `system:write` | upload an executable plugin |
 
 Create body:
 `{"name":"...","scopes":["catalog:read"],"expires_at":"2027-02-01T00:00:00Z"}` (`expires_at`
@@ -328,8 +338,9 @@ feedback, a revoke confirmation, and a usage summary plus recent-activity table 
   restart, and `-native-ui=false` byte-for-byte client output.
 - `e2e/tests/native-keys.spec.ts` — Playwright against a real unmodified jellyfin-web build
   (drawer group, warning, page create/show-once/revoke, key over HTTP, revoke gives 401).
-- `e2e/tests/native-plugins.spec.ts` — Playwright for the plugins page: drawer link, running
-  bundled TMDB plugin with confirmed restart, failed/disabled/empty/error states and mobile layout.
+- `e2e/tests/native-plugins.spec.ts` — Playwright for the plugins page: drawer link, compact grid,
+  search/filter, detail/settings/restart, upload/enable/disable/uninstall, repositories/catalog
+  install/revisions, failed/disabled/empty/error states and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 

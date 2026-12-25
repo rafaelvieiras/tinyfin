@@ -14,41 +14,61 @@ var ErrNotFound = errors.New("plugin registry: not found")
 // ErrNotRestartable reports that the entry has no restart callback.
 var ErrNotRestartable = errors.New("plugin registry: entry is not restartable")
 
+// ErrNotToggleable reports that the entry has no enable/disable callback.
+var ErrNotToggleable = errors.New("plugin registry: entry is not toggleable")
+
 // Status is the live state of one registry entry. It carries no secrets and
 // no configuration values.
 type Status struct {
-	State      string // ready, failed, disabled
-	Mode       string // subprocess, in-process, disabled
-	Source     string // configured, built-in
-	Executable string
-	Version    string
-	Protocol   int
-	Restarts   int
-	LastError  string
-	StartedAt  *time.Time
+	State       string // ready, failed, disabled
+	Mode        string // subprocess, in-process, disabled
+	Source      string // configured, built-in
+	Executable  string
+	Version     string
+	Protocol    int
+	Restarts    int
+	LastError   string
+	StartedAt   *time.Time
+	InstalledAt *time.Time
 }
 
 // Entry is one registered plugin descriptor. Status and Restart are called
 // by readers; Status may be nil for an entry that is always disabled.
 type Entry struct {
-	ID          string
-	Kind        string
-	Name        string
-	DisplayName string
-	Description string
-	Status      func() Status
-	Restart     func(context.Context) error
+	ID           string
+	Kind         string
+	Name         string
+	DisplayName  string
+	Description  string
+	Developer    string
+	Category     string
+	Repository   string
+	ImageURL     string
+	Changelog    string
+	CanUninstall bool
+	Configurable bool
+	Status       func() Status
+	Restart      func(context.Context) error
+	SetEnabled   func(context.Context, bool) error
 }
 
 // Snapshot is an Entry evaluated at one instant.
 type Snapshot struct {
-	ID          string
-	Kind        string
-	Name        string
-	DisplayName string
-	Description string
-	Status      Status
-	Restartable bool
+	ID           string
+	Kind         string
+	Name         string
+	DisplayName  string
+	Description  string
+	Developer    string
+	Category     string
+	Repository   string
+	ImageURL     string
+	Changelog    string
+	CanUninstall bool
+	Configurable bool
+	Status       Status
+	Restartable  bool
+	Toggleable   bool
 }
 
 // Registry holds the registered entries keyed by id.
@@ -72,6 +92,16 @@ func (r *Registry) Register(e Entry) {
 		r.entries = map[string]Entry{}
 	}
 	r.entries[e.ID] = e
+	r.mu.Unlock()
+}
+
+// Unregister removes one entry by id. Removing an absent id is a no-op.
+func (r *Registry) Unregister(id string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	delete(r.entries, id)
 	r.mu.Unlock()
 }
 
@@ -123,10 +153,31 @@ func (r *Registry) Restart(ctx context.Context, id string) (Snapshot, error) {
 	if !ok {
 		return Snapshot{}, ErrNotFound
 	}
-	if e.Restart == nil {
-		return snapshot(e), ErrNotRestartable
+	snap := snapshot(e)
+	if e.Restart == nil || snap.Status.State == "disabled" {
+		return snap, ErrNotRestartable
 	}
 	err := e.Restart(ctx)
+	return snapshot(e), err
+}
+
+// SetEnabled calls the entry's toggle callback and returns the updated
+// snapshot. A missing entry is ErrNotFound; an entry without a callback is
+// ErrNotToggleable.
+func (r *Registry) SetEnabled(ctx context.Context, id string, enabled bool) (Snapshot, error) {
+	if r == nil {
+		return Snapshot{}, ErrNotFound
+	}
+	r.mu.RLock()
+	e, ok := r.entries[id]
+	r.mu.RUnlock()
+	if !ok {
+		return Snapshot{}, ErrNotFound
+	}
+	if e.SetEnabled == nil {
+		return snapshot(e), ErrNotToggleable
+	}
+	err := e.SetEnabled(ctx, enabled)
 	return snapshot(e), err
 }
 
@@ -137,6 +188,8 @@ func snapshot(e Entry) Snapshot {
 	}
 	return Snapshot{
 		ID: e.ID, Kind: e.Kind, Name: e.Name, DisplayName: e.DisplayName, Description: e.Description,
-		Status: st, Restartable: e.Restart != nil,
+		Developer: e.Developer, Category: e.Category, Repository: e.Repository, ImageURL: e.ImageURL,
+		Changelog: e.Changelog, CanUninstall: e.CanUninstall, Configurable: e.Configurable,
+		Status: st, Restartable: e.Restart != nil && st.State != "disabled", Toggleable: e.SetEnabled != nil,
 	}
 }

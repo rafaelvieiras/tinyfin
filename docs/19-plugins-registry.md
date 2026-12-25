@@ -131,11 +131,11 @@ the generic stdio JSON-RPC host and gains only a `Status` accessor and `Restart`
 
 ## Deliberate scope limits
 
-This step is a registry and a status page, not a package manager: no upload, install, uninstall,
-repository, enable/disable switch or configuration editor. There is one metadata slot and one
-built-in descriptor today; the registry API is shaped so later steps can register more entries
-without changing the response shape. Secrets are supplied by the existing flags/environment; the
-page only reports whether a plugin is configured and whether it is healthy.
+This step started as a registry and a status page, not a package manager. **D21 / `docs/21-plugin-manager.md`
+extends it** with repositories, catalog install, upload, uninstall, enable/disable, write-only TMDB
+configuration and the compact list/detail dashboard page. The registry still keeps only descriptors,
+live status callbacks and restart/toggle callbacks; `internal/pluginmanager` owns persistence, HTTP,
+files and installed subprocesses. Secrets stay out of registry snapshots and API responses.
 
 ## Test map
 

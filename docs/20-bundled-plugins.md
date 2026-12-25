@@ -94,7 +94,8 @@ storage or API dependency.
 
 ## Deliberate scope limits
 
-This ships the supported plugins at build time; it is not runtime plugin loading, installation,
-upload, repository or configuration editing. External subprocess plugins remain available through
-an explicit `-metadata-plugin` path. Adding a bundled plugin requires a Tinyfin build change, not
-an operator file.
+This ships the supported plugins at build time. Runtime installation, upload, repositories and
+configuration editing are supplied separately by **D21 / `docs/21-plugin-manager.md`** for external
+Tinyfin subprocess plugins; bundled plugins remain compiled in and non-uninstallable. External
+subprocess plugins remain available through an explicit `-metadata-plugin` path. Adding a bundled
+plugin requires a Tinyfin build change, not an operator file.

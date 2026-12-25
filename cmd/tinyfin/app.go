@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"strings"
 
 	"github.com/rafaelvieiras/tinyfin/internal/api"
 	"github.com/rafaelvieiras/tinyfin/internal/native"
+	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
@@ -28,11 +31,23 @@ func buildApp(store storage.Store, cfg api.Config, webDir string, nativeUI bool)
 	} else {
 		plugins = cfg.Plugins
 	}
+	pm := cfg.PluginManager
+	if pm == nil {
+		pm = pluginmanager.New(pluginmanager.Config{Store: store, Registry: plugins, DataDir: cfg.DataDir})
+	}
+	if err := pm.Load(context.Background()); err != nil {
+		log.Printf("tinyfin: loading installed plugins: %v", err)
+	}
+	cfg.PluginManager = pm
 	apiSrv := api.NewServer(store, cfg)
 	nativeSrv := native.New(native.Config{
-		Store:     store,
-		Policy:    apiSrv,
-		Plugins:   plugins,
+		Store:          store,
+		Policy:         apiSrv,
+		Plugins:        plugins,
+		PluginsManager: pm,
+		PluginFallbackConfig: func(string) (string, string) {
+			return cfg.TMDBAPIKey, cfg.MetadataPluginConfig
+		},
 		UIEnabled: nativeUI,
 	})
 	apiSrv.SetNative(nativeSrv)

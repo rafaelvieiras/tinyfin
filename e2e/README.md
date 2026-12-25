@@ -76,8 +76,9 @@ the compatibility routes (200 read, 403 write), and revoking it (401 after).
 `run-server.sh` starts the server without `-metadata-plugin`, so
 `tests/native-plugins.spec.ts` drives the bundled TMDB plugin launched by
 self-execution (docs/20-bundled-plugins.md) against the same jellyfin-web
-build (`docs/19-plugins-registry.md`): the Tinyfin drawer group's Advanced
--> Plugins link, the `tinyfin-plugins` page listing the running plugin with
-source `bundled`, the confirmed Restart dialog updating the restart count,
-and mocked failed, disabled, empty and error states with desktop and mobile
-overflow checks.
+build (`docs/19-plugins-registry.md`, `docs/21-plugin-manager.md`): the
+Tinyfin drawer group's Advanced -> Plugins link, compact grid/search/filter,
+detail metadata table, write-only TMDB settings dialog, confirmed restart,
+upload/toggle/uninstall, repositories and catalog install/revisions with a
+local manifest server, and mocked failed/disabled/empty/error states with
+desktop and mobile overflow checks.

@@ -29,6 +29,7 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/chapterimg"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/imagefetch"
+	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scan"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
@@ -129,6 +130,11 @@ type Config struct {
 	// plugins page (docs/19). Nil leaves the server's native surface with
 	// an empty registry.
 	Plugins *pluginregistry.Registry
+
+	// PluginManager owns installed external plugins, repositories and the
+	// write-only TMDB configuration (docs/21). Nil keeps the flag/env-only
+	// metadata provider behavior.
+	PluginManager *pluginmanager.Manager
 
 	// ScanFFprobePath is the ffprobe binary internal/scan uses to extract
 	// technical media info while cataloging. Empty means "ffprobe" on
@@ -307,8 +313,11 @@ type Server struct {
 	// providerCloser closes a metadata plugin subprocess on Shutdown.
 	providerCloser    io.Closer
 	providerCloseOnce sync.Once
+	providerManager   *metadataProviderManager
 	// plugins is the shared plugin registry (docs/19); nil is an empty one.
 	plugins *pluginregistry.Registry
+	// pluginManager owns installed plugin subprocesses (docs/21).
+	pluginManager *pluginmanager.Manager
 }
 
 // NewServer builds a Server backed by store, applying cfg defaults where
@@ -324,7 +333,14 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		cfg.ServerID = n
 	}
 
-	providerManager := newMetadataProviderManager(cfg)
+	providerManager := newMetadataProviderManagerWithStore(cfg, store, cfg.PluginManager)
+	if cfg.PluginManager != nil {
+		cfg.PluginManager.AddConfigListener("tmdb", func(ctx context.Context) {
+			if err := providerManager.Reload(ctx); err != nil {
+				log.Printf("tinyfin: reloading metadata provider: %v", err)
+			}
+		})
+	}
 
 	s := &Server{
 		store: store,
@@ -359,7 +375,9 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		pinLimit:           newPinThrottle(),
 		native:             cfg.Native,
 		providerCloser:     providerManager,
+		providerManager:    providerManager,
 		plugins:            cfg.Plugins,
+		pluginManager:      cfg.PluginManager,
 	}
 	s.registerMetadataPlugin(cfg, providerManager)
 	// Sessions persisted by a previous run are listed again before any client
@@ -423,6 +441,11 @@ func (s *Server) Shutdown() {
 		if s.providerCloser != nil {
 			if err := s.providerCloser.Close(); err != nil {
 				log.Printf("tinyfin: closing metadata plugin: %v", err)
+			}
+		}
+		if s.pluginManager != nil {
+			if err := s.pluginManager.Close(); err != nil {
+				log.Printf("tinyfin: closing plugin manager: %v", err)
 			}
 		}
 	})

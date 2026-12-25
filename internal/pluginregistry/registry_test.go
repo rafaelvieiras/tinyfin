@@ -104,3 +104,41 @@ func TestRegistryRestart(t *testing.T) {
 		t.Fatalf("Restart broken = %+v, %v", snap, err)
 	}
 }
+
+func TestRegistryDescriptorUnregisterAndSetEnabled(t *testing.T) {
+	r := New()
+	enabled := true
+	entry := Entry{
+		ID: "ext", Kind: "metadata", Name: "ext", DisplayName: "Ext", Description: "d",
+		Developer: "Dev", Category: "MoviesAndShows", Repository: "Uploaded", ImageURL: "https://x/i.png",
+		Changelog: "log", CanUninstall: true, Configurable: true,
+		Status: func() Status { return Status{State: "ready"} },
+		SetEnabled: func(_ context.Context, v bool) error {
+			enabled = v
+			return nil
+		},
+	}
+	r.Register(entry)
+	snap, ok := r.Get("ext")
+	if !ok || snap.Developer != "Dev" || snap.Category != "MoviesAndShows" ||
+		snap.Repository != "Uploaded" || snap.ImageURL != "https://x/i.png" || snap.Changelog != "log" ||
+		!snap.CanUninstall || !snap.Configurable || !snap.Toggleable {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	snap, err := r.SetEnabled(context.Background(), "ext", false)
+	if err != nil || enabled || snap.Status.State != "ready" {
+		t.Fatalf("SetEnabled = %+v, enabled=%v, err=%v", snap, enabled, err)
+	}
+	if _, err := r.SetEnabled(context.Background(), "missing", true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetEnabled missing = %v", err)
+	}
+	r.Register(Entry{ID: "builtin", Status: func() Status { return Status{State: "ready"} }})
+	if _, err := r.SetEnabled(context.Background(), "builtin", true); !errors.Is(err, ErrNotToggleable) {
+		t.Fatalf("SetEnabled builtin = %v", err)
+	}
+	r.Unregister("ext")
+	if _, ok := r.Get("ext"); ok {
+		t.Fatal("Unregister left the entry")
+	}
+	r.Unregister("missing")
+}

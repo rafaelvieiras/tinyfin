@@ -28,20 +28,21 @@ func runBundledPlugin(args []string) (bool, error) {
 // key selects the bundled plugin in this executable; an explicit path wins;
 // no key disables enrichment.
 func resolveMetadataPlugin(explicitPath, apiKey string) (path string, args []string, config string, bundledPlugin bool) {
-	if apiKey == "" {
-		return "", nil, "", false
-	}
-	raw, err := json.Marshal(map[string]string{"api_key": apiKey})
-	if err != nil {
-		log.Fatalf("tinyfin: encoding metadata plugin config: %v", err)
+	config = ""
+	if apiKey != "" {
+		raw, err := json.Marshal(map[string]string{"api_key": apiKey})
+		if err != nil {
+			log.Fatalf("tinyfin: encoding metadata plugin config: %v", err)
+		}
+		config = string(raw)
 	}
 	if explicitPath != "" {
-		return explicitPath, nil, string(raw), false
+		return explicitPath, nil, config, false
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		log.Printf("tinyfin: locating bundled metadata plugin executable: %v; using the in-process provider", err)
-		return "", nil, "", false
+		return "", nil, config, false
 	}
-	return exe, bundled.Command(bundled.TMDB), string(raw), true
+	return exe, bundled.Command(bundled.TMDB), config, true
 }

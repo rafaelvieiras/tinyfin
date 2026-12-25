@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scopes"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
@@ -68,6 +69,8 @@ type nativeTestEnv struct {
 	clock   *testClock
 	policy  *fakePolicy
 	plugins *pluginregistry.Registry
+	manager *pluginmanager.Manager
+	dataDir string
 	admin   storage.User
 	user    storage.User
 	adminT  string
@@ -76,7 +79,8 @@ type nativeTestEnv struct {
 
 func newNativeEnv(t *testing.T) *nativeTestEnv {
 	t.Helper()
-	st, err := sqlite.New(filepath.Join(t.TempDir(), "native.db"))
+	dir := t.TempDir()
+	st, err := sqlite.New(filepath.Join(dir, "native.db"))
 	if err != nil {
 		t.Fatalf("sqlite.New: %v", err)
 	}
@@ -107,13 +111,18 @@ func newNativeEnv(t *testing.T) *nativeTestEnv {
 		t.Fatalf("IssueSessionToken user: %v", err)
 	}
 	plugins := pluginregistry.New()
-	srv := New(Config{Store: st, Policy: policy, Plugins: plugins, Now: clock.now})
+	pm := pluginmanager.New(pluginmanager.Config{Store: st, Registry: plugins, DataDir: dir})
+	if err := pm.Load(context.Background()); err != nil {
+		t.Fatalf("pluginmanager.Load: %v", err)
+	}
+	srv := New(Config{Store: st, Policy: policy, Plugins: plugins, PluginsManager: pm, Now: clock.now})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(func() {
 		srv.FlushUsage(context.Background())
 		ts.Close()
+		_ = pm.Close()
 	})
-	return &nativeTestEnv{t: t, st: st, srv: srv, ts: ts, clock: clock, policy: policy, plugins: plugins,
+	return &nativeTestEnv{t: t, st: st, srv: srv, ts: ts, clock: clock, policy: policy, plugins: plugins, manager: pm, dataDir: dir,
 		admin: admin, user: user, adminT: adminTok.Token, userT: userTok.Token}
 }
 

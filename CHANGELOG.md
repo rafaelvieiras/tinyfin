@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Full native plugin manager and reference-parity plugins page (decision D21,
+  [`docs/21-plugin-manager.md`](docs/21-plugin-manager.md)): `internal/pluginmanager` and migration
+  `0074_plugins.sql` add repositories, catalog manifests, checksum-verified download/install,
+  multipart upload, uninstall, enable/disable, revision metadata and write-only TMDB configuration
+  stored in SQLite (overriding flag/env fallback and reloading the provider). New `/v1/plugins`
+  routes (admin `system:read`/`system:write`) cover repositories, catalog, install, upload, toggle,
+  uninstall and config GET/PUT/DELETE without exposing secrets. The plugins page is rewritten as a
+  compact responsive grid with search/status/category filters and a detail view (status/version/
+  developer/repository table, revision history, settings, enable switch, restart, install,
+  uninstall), plus repository/upload/TMDB settings dialogs, globalize-compatible translation
+  fallback, single error alert and disabled/failed/empty states. Compatibility `/Plugins`,
+  `/Packages` and `/Repositories` stay empty; Jellyfin `.NET` packages are not installed.
 - Bundled metadata plugins in every install (decision D20, [`docs/20-bundled-plugins.md`](docs/20-bundled-plugins.md)):
   the `tinyfin` executable is multi-call and serves the embedded TMDB plugin as `tinyfin plugin tmdb`
   over the existing stdio JSON-RPC protocol, without an extracted file or a second build artifact. With a

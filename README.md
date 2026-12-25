@@ -48,10 +48,12 @@ publicly observable wire protocol, the same way Samba implements SMB.
 - **No media organizer.** Cataloging, artwork curation and multi-source metadata belong to an
   external tool used as an optional provider.
 - **No Live TV, DVR, DLNA, general-purpose plugin loader or offline sync.** Out of scope for now.
-  The supported metadata plugin runs as a subprocess plugin
-  ([`docs/18`](docs/18-metadata-plugins.md)), is embedded in the server executable in every
-  install ([`docs/20`](docs/20-bundled-plugins.md)), and has a native status/restart API and a
-  dashboard page ([`docs/19`](docs/19-plugins-registry.md)).
+  Metadata plugins run as executable subprocesses
+  ([`docs/18`](docs/18-metadata-plugins.md)), the TMDB plugin is embedded in the server executable
+  in every install ([`docs/20`](docs/20-bundled-plugins.md)), and the native plugin manager adds
+  repositories, checksum-verified install/upload, uninstall, enable/disable, write-only TMDB
+  settings and a dashboard list/detail page ([`docs/19`](docs/19-plugins-registry.md),
+  [`docs/21`](docs/21-plugin-manager.md)).
 
 ## Quick start
 
@@ -160,7 +162,7 @@ is in [`docs/`](docs/).
 
 Coverage is honest, not complete. Check [`docs/COVERAGE.md`](docs/COVERAGE.md) before you rely on
 a feature. Out of scope for 0.x, by decision **D8**: Live TV and DVR, DLNA, offline mobile sync
-and a generic plugin loader. Multi-node scale mode is the unstarted phase 4. Metadata enrichment
+and a Jellyfin .NET plugin loader (Tinyfin has its own executable-subprocess plugin manager, docs/21). Multi-node scale mode is the unstarted phase 4. Metadata enrichment
 needs a TMDB key; without one the scanner only catalogues files. Every deliberate difference from
 the reference is listed in [`docs/13-divergences.md`](docs/13-divergences.md), and known issues are
 in [`CHANGELOG.md`](CHANGELOG.md).
@@ -202,6 +204,7 @@ Per controller and per subsystem, with what the reference does and what Tinyfin 
 | [`docs/18-metadata-plugins.md`](docs/18-metadata-plugins.md) | Metadata provider subprocess protocol and the first plugin |
 | [`docs/19-plugins-registry.md`](docs/19-plugins-registry.md) | Metadata plugin registry, native routes and plugins page |
 | [`docs/20-bundled-plugins.md`](docs/20-bundled-plugins.md) | Bundled plugins shipped inside the server executable |
+| [`docs/21-plugin-manager.md`](docs/21-plugin-manager.md) | Plugin manager: repositories, catalog, install/upload, TMDB settings, full dashboard page |
 | [`docs/COVERAGE.md`](docs/COVERAGE.md) | Route by route, feature by feature |
 | [`docs/contract/README.md`](docs/contract/README.md) | Executable contract: specs, scenarios and runner |
 

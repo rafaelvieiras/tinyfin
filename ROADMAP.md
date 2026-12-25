@@ -245,6 +245,17 @@ what starting Phase 1 actually requires next.
       enters argv. The Docker image no longer copies a separate plugin file; standalone binaries
       and the image carry the same supported plugins. Covered by bundled-package, self-exec lookup,
       registry/restart and Playwright tests.
+- [x] Plugin manager and reference-parity plugins page (**D21**, `docs/21-plugin-manager.md`):
+      `internal/pluginmanager` + migration `0074_plugins.sql` add repositories, catalog manifests,
+      checksum-verified download/install, multipart upload, uninstall, enable/disable, revision
+      metadata and write-only TMDB configuration in SQLite; the native `/v1` surface exposes the
+      manager routes with admin scopes and usage rows. The dashboard page has a compact responsive
+      grid, search/status/category filters, detail view with status/version/developer/repository
+      table, revision history, settings/repositories/upload/install/uninstall/toggle/restart
+      dialogs, globalize-compatible translation fallback, single error alert and mobile overflow
+      checks. Compatibility `/Plugins`, `/Packages` and `/Repositories` stay empty; Jellyfin `.NET`
+      packages are not installed. Covered by storage, pluginmanager, API, native, race, integration
+      and Playwright tests.
 - [x] Library scanner (`internal/scan`, docs/08's "minimum needed to serve a browsable catalog" —
       previously only covered ad hoc by the throwaway, uncommitted `cmd/devseed`): walks a
       library's configured paths, identifies each item via the Kodi/Jellyfin filename convention
@@ -542,5 +553,5 @@ what starting Phase 1 actually requires next.
 
 ## Deliberately not scheduled
 
-Live TV/DVR, a generic plugin-loading system, DLNA, offline mobile sync — see decision **D8** in
+Live TV/DVR, a Jellyfin .NET plugin loader (Tinyfin ships its own executable-subprocess plugin manager, docs/21), DLNA, offline mobile sync — see decision **D8** in
 `docs/00-decision-log.md`. Not phased in above; revisit only if the target use case changes.
