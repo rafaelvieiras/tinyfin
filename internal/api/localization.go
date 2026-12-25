@@ -12,7 +12,10 @@
 // same as everywhere else in this package, by which routes.go wires a
 // handler behind — requireAuth here, not requireAdmin), so these are wired
 // with requireAuth, matching every other "list of options" GET in this
-// package.
+// package. AvailableOptions's MetadataFetchers/ImageFetchers come from the
+// live provider catalog (enabled installed metadata plugins plus the
+// bundled/in-process TMDB provider), matching the names stored in
+// LibraryOptions.TypeOptions.
 //
 // # Cultures/countries: real ISO 639-1/3166 reference data, not the
 // reference server's IP
@@ -36,6 +39,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	culturepkg "github.com/rafaelvieiras/tinyfin/internal/culture"
 )
@@ -94,11 +98,9 @@ type libraryAvailableOptions struct {
 	TypeOptions           []libraryTypeOptions `json:"TypeOptions"`
 }
 
-// tmdbFetcher is the one real entry this project ever puts in a
-// MetadataFetchers/ImageFetchers list — see the package doc comment and
-// handleLibrariesAvailableOptions' doc comment for why nothing else the
-// reference server would list (OMDb, Embedded Image Extractor, Screen
-// Grabber, MusicBrainz, TheAudioDB, ...) appears here.
+// tmdbFetcher is the fallback entry when a Server has no provider manager
+// (tests): the bundled/in-process TMDB provider is normally catalogued from
+// metadataProviderManager.NamedProviders as "TheMovieDb".
 var tmdbFetcher = libraryFetcherInfo{Name: "TheMovieDb", DefaultEnabled: true}
 
 // nfoReader is this project's one real MetadataReaders entry — internal/
@@ -114,20 +116,17 @@ var nfoReader = libraryFetcherInfo{Name: "Nfo", DefaultEnabled: true}
 // LibraryContentType value jellyfin-web's library-edit form can send) to
 // this project's honest TypeOptions entry for it.
 //
-// MetadataFetchers/ImageFetchers only ever contain tmdbFetcher, and only
-// for the four kinds internal/metadata.TMDBProvider actually implements
-// (Movie/Series/Season/Episode — metadata.go's Kind enum). Every other
-// type — MusicArtist/MusicAlbum/Audio/MusicVideo/BoxSet/Video/Photo/Book/
-// Playlist — gets empty fetcher lists: the reference server lists OMDb,
-// MusicBrainz, TheAudioDB, Embedded Image Extractor, Screen Grabber, ... for
-// these; this project has none of them (internal/metadata has exactly one
-// provider, TMDB, and internal/scan doesn't even walk music/boxset/
-// home-video/book/playlist library types yet — scan.go's CollectionType
-// switch only handles Movies/TVShows today). Advertising a fetcher this
-// project can't run would make the dashboard's checklist lie about what
-// enabling it does — "minimal over guessed" per this task's own
-// instruction, same convention library_admin.go's doc comment uses for its
-// own documented gaps.
+// The handler fills MetadataFetchers/ImageFetchers for the four kinds
+// metadata.Provider implements (Movie/Series/Season/Episode — metadata.go's
+// Kind enum) from the live provider catalog: enabled installed metadata
+// plugins in id order, then the bundled/in-process TMDB provider
+// ("TheMovieDb"). Every other type — MusicArtist/MusicAlbum/Audio/
+// MusicVideo/BoxSet/Video/Photo/Book/Playlist — gets empty fetcher lists:
+// the reference lists OMDb, MusicBrainz, TheAudioDB, Embedded Image
+// Extractor, Screen Grabber, ... for these; this project has none of them
+// (and scan.go's CollectionType switch does not enrich those library kinds).
+// Advertising a fetcher this project can't run would make the dashboard's
+// checklist lie about what enabling it does.
 //
 // SupportedImageTypes/DefaultImageOptions are copied from the confirmed
 // live response as-is for every type, including ones with no fetcher: they
@@ -141,8 +140,6 @@ var nfoReader = libraryFetcherInfo{Name: "Nfo", DefaultEnabled: true}
 var libraryTypeOptionsByType = map[string]libraryTypeOptions{
 	"Movie": {
 		Type:                "Movie",
-		MetadataFetchers:    []libraryFetcherInfo{tmdbFetcher},
-		ImageFetchers:       []libraryFetcherInfo{tmdbFetcher},
 		SupportedImageTypes: []string{"Primary", "Backdrop", "Logo", "Thumb"},
 		DefaultImageOptions: []libraryImageOption{
 			{Type: "Backdrop", Limit: 1, MinWidth: 1280},
@@ -156,8 +153,6 @@ var libraryTypeOptionsByType = map[string]libraryTypeOptions{
 	},
 	"Series": {
 		Type:                "Series",
-		MetadataFetchers:    []libraryFetcherInfo{tmdbFetcher},
-		ImageFetchers:       []libraryFetcherInfo{tmdbFetcher},
 		SupportedImageTypes: []string{"Primary", "Backdrop", "Logo", "Thumb"},
 		DefaultImageOptions: []libraryImageOption{
 			{Type: "Backdrop", Limit: 1, MinWidth: 1280},
@@ -170,8 +165,6 @@ var libraryTypeOptionsByType = map[string]libraryTypeOptions{
 	},
 	"Season": {
 		Type:                "Season",
-		MetadataFetchers:    []libraryFetcherInfo{tmdbFetcher},
-		ImageFetchers:       []libraryFetcherInfo{tmdbFetcher},
 		SupportedImageTypes: []string{"Primary"},
 		DefaultImageOptions: []libraryImageOption{
 			{Type: "Backdrop", MinWidth: 1280},
@@ -182,8 +175,6 @@ var libraryTypeOptionsByType = map[string]libraryTypeOptions{
 	},
 	"Episode": {
 		Type:                "Episode",
-		MetadataFetchers:    []libraryFetcherInfo{tmdbFetcher},
-		ImageFetchers:       []libraryFetcherInfo{tmdbFetcher},
 		SupportedImageTypes: []string{"Primary"},
 		DefaultImageOptions: []libraryImageOption{
 			{Type: "Backdrop", MinWidth: 1280},
@@ -290,23 +281,62 @@ var libraryContentTypeTypes = map[string][]string{
 // both confirmed live against the reference server instead.
 //
 // IsNewLibrary is accepted (matching the reference server's own query
-// param) but not read: this project's response never varies by it — every
-// live probe with IsNewLibrary=false returned identical content to what an
-// equivalent IsNewLibrary=true request would (the reference server appears
-// to use it for something else, e.g. UI-only wording, not response shape),
-// and this project has no per-existing-library state (like an already-saved
-// LibraryOptions row) that would give the flag a meaning here anyway.
+// param) but not read: every live probe with IsNewLibrary=false returned
+// identical content to what an equivalent IsNewLibrary=true request would
+// (the reference server appears to use it for UI-only wording, not response
+// shape), and the available provider catalog is global rather than derived
+// from one library's saved LibraryOptions.
+// availableMetadataFetchers is the live provider catalog shown in the
+// library setup dialog: enabled installed metadata plugins first (id order),
+// then the bundled/in-process TMDB provider. Names match the values stored in
+// LibraryOptions.TypeOptions by jellyfin-web. No configuration or secret is
+// exposed here.
+func (s *Server) availableMetadataFetchers() []libraryFetcherInfo {
+	seen := map[string]bool{}
+	out := []libraryFetcherInfo{}
+	if s.providerManager != nil {
+		for _, entry := range s.providerManager.NamedProviders() {
+			if entry.Name == "" || seen[entry.Name] {
+				continue
+			}
+			seen[entry.Name] = true
+			out = append(out, libraryFetcherInfo{Name: entry.Name, DefaultEnabled: true})
+		}
+	}
+	if len(out) == 0 && !seen[tmdbFetcher.Name] {
+		out = append(out, tmdbFetcher)
+	}
+	return out
+}
+
 func (s *Server) handleLibrariesAvailableOptions(w http.ResponseWriter, r *http.Request) {
-	contentType := r.URL.Query().Get("LibraryContentType")
+	// jellyfin-web's SDK serializes the query member as lowercase
+	// `libraryContentType`, while older probes/tests sent `LibraryContentType`.
+	// ASP.NET model binding is case-insensitive; Go's url.Values.Get is not,
+	// so match the name regardless of case.
+	contentType := ""
+	for key, values := range r.URL.Query() {
+		if strings.EqualFold(key, "LibraryContentType") && len(values) > 0 {
+			contentType = values[0]
+			break
+		}
+	}
 	types, ok := libraryContentTypeTypes[contentType]
 	if !ok {
 		types = libraryContentTypeTypes["mixed"]
 	}
 
+	fetchers := s.availableMetadataFetchers()
 	typeOptions := make([]libraryTypeOptions, 0, len(types))
 	includesNFOKind := false
 	for _, t := range types {
-		typeOptions = append(typeOptions, libraryTypeOptionsByType[t])
+		to := libraryTypeOptionsByType[t]
+		switch t {
+		case "Movie", "Series", "Season", "Episode":
+			to.MetadataFetchers = fetchers
+			to.ImageFetchers = fetchers
+		}
+		typeOptions = append(typeOptions, to)
 		if t == "Movie" || t == "Series" || t == "Episode" {
 			includesNFOKind = true
 		}

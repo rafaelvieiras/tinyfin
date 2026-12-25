@@ -133,9 +133,12 @@ the generic stdio JSON-RPC host and gains only a `Status` accessor and `Restart`
 
 This step started as a registry and a status page, not a package manager. **D21 / `docs/21-plugin-manager.md`
 extends it** with repositories, catalog install, upload, uninstall, enable/disable, write-only TMDB
-configuration and the compact list/detail dashboard page. The registry still keeps only descriptors,
-live status callbacks and restart/toggle callbacks; `internal/pluginmanager` owns persistence, HTTP,
-files and installed subprocesses. Secrets stay out of registry snapshots and API responses.
+configuration and the compact list/detail dashboard page. **D22 / `docs/21-plugin-manager.md`** also
+feeds enabled installed metadata plugins into `GET /Libraries/AvailableOptions` and into the
+per-library `LibraryOptions.TypeOptions` provider selection/order applied by scans. The registry
+still keeps only descriptors, live status callbacks and restart/toggle callbacks;
+`internal/pluginmanager` owns persistence, HTTP, files and installed subprocesses. Secrets stay out
+of registry snapshots and API responses.
 
 ## Test map
 

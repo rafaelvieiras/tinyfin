@@ -370,3 +370,43 @@ func TestEffectiveTMDBConfigPrecedence(t *testing.T) {
 		t.Fatalf("fallback after delete = %s ok=%v", raw, ok)
 	}
 }
+
+func TestActiveMetadataProviderEntriesExposeNamesAndOrder(t *testing.T) {
+	mgr, _, reg, _ := newTestManager(t)
+	ctx := context.Background()
+	script := helperScript(t)
+	file := bytes.NewReader(script)
+
+	if _, err := mgr.Upload(ctx, UploadMetadata{ID: "zeta-ext", Name: "Zeta Provider", Version: "1", Filename: "zeta"}, file); err != nil {
+		t.Fatalf("upload zeta: %v", err)
+	}
+	if _, err := mgr.Upload(ctx, UploadMetadata{ID: "alpha-ext", Name: "Alpha Provider", Version: "1", Filename: "alpha"}, bytes.NewReader(script)); err != nil {
+		t.Fatalf("upload alpha: %v", err)
+	}
+
+	entries := mgr.ActiveMetadataProviderEntries()
+	if len(entries) != 2 {
+		t.Fatalf("entries = %+v, want 2", entries)
+	}
+	if entries[0].ID != "alpha-ext" || entries[0].Name != "Alpha Provider" || entries[0].Provider == nil {
+		t.Fatalf("entries[0] = %+v", entries[0])
+	}
+	if entries[1].ID != "zeta-ext" || entries[1].Name != "Zeta Provider" || entries[1].Provider == nil {
+		t.Fatalf("entries[1] = %+v", entries[1])
+	}
+
+	if _, err := reg.SetEnabled(ctx, "alpha-ext", false); err != nil {
+		t.Fatalf("disable alpha: %v", err)
+	}
+	entries = mgr.ActiveMetadataProviderEntries()
+	if len(entries) != 1 || entries[0].ID != "zeta-ext" {
+		t.Fatalf("entries after disable = %+v, want only zeta-ext", entries)
+	}
+
+	if err := mgr.Uninstall(ctx, "zeta-ext"); err != nil {
+		t.Fatalf("uninstall zeta: %v", err)
+	}
+	if entries = mgr.ActiveMetadataProviderEntries(); len(entries) != 0 {
+		t.Fatalf("entries after uninstall = %+v, want empty", entries)
+	}
+}

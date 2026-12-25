@@ -50,10 +50,10 @@ type Library struct {
 
 	// LibraryOptions is the reference server's LibraryOptions object for
 	// this library (metadata providers, trickplay, etc. — ~35 fields),
-	// persisted opaquely as the raw JSON the admin dashboard sent to POST
-	// /Library/VirtualFolders/LibraryOptions. Tinyfin doesn't act on any of
-	// those fields yet (a documented gap — see internal/api/library_admin.go),
-	// but round-trips them honestly: save, then GET /Library/VirtualFolders
-	// echoes back exactly this blob. nil/empty means "never set."
+	// persisted as the raw JSON the admin dashboard sent to
+	// POST /Library/VirtualFolders (or its /LibraryOptions update). The scan
+	// applies TypeOptions provider selection/order and the scan options in
+	// internal/scan/liboptions.go; GET /Library/VirtualFolders echoes the
+	// whole blob back unchanged. nil/empty means "never set."
 	LibraryOptions []byte
 }

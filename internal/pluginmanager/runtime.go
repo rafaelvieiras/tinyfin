@@ -157,6 +157,18 @@ func (r *runtimePlugin) activeProvider() metadata.Provider {
 	return r.provider
 }
 
+// activeProviderEntry snapshots the persisted descriptor and live provider
+// together under the same lock, so callers never read meta while a toggle
+// is rewriting it.
+func (r *runtimePlugin) activeProviderEntry() (storage.InstalledPlugin, metadata.Provider) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.meta.Enabled || r.provider == nil {
+		return storage.InstalledPlugin{}, nil
+	}
+	return r.meta, r.provider
+}
+
 func (r *runtimePlugin) status() pluginregistry.Status {
 	r.mu.Lock()
 	meta := r.meta

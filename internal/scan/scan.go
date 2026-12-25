@@ -92,12 +92,19 @@ type Config struct {
 	// scan builds from movie sets live under <DataDir>/collections. Empty
 	// disables the automatic collections.
 	DataDir string
+
+	// ProviderFor optionally selects the metadata Provider for one library,
+	// reading lib.LibraryOptions (per-type provider selection and order).
+	// Nil keeps the single Provider passed to New for every scan. The
+	// callback is evaluated once per scan/refresh pass, never per item.
+	ProviderFor func(lib storage.Library) metadata.Provider
 }
 
 // Scanner walks configured library paths and populates storage.Store.
 type Scanner struct {
 	store       storage.Store
 	provider    metadata.Provider
+	providerFor func(lib storage.Library) metadata.Provider
 	ffprobePath string
 	imageDir    string
 	concurrency int
@@ -120,6 +127,31 @@ type Scanner struct {
 // (DummyChapterDuration, chapterimg.Options). The server sets it once it is
 // built, because the options are read from its own configuration document.
 func (s *Scanner) SetChapterOptions(f func() chapterimg.Options) { s.chapterOptions = f }
+
+type scanProviderKey struct{}
+
+// withProviderFor carries the library-selected Provider through one pass.
+func (s *Scanner) withProviderFor(ctx context.Context, lib storage.Library) context.Context {
+	p := s.provider
+	if s.providerFor != nil {
+		if selected := s.providerFor(lib); selected != nil {
+			p = selected
+		}
+	}
+	return context.WithValue(ctx, scanProviderKey{}, p)
+}
+
+// lookupProvider returns the pass's selected Provider, or the default one
+// when called outside a library pass.
+func (s *Scanner) lookupProvider(ctx context.Context) metadata.Provider {
+	if p, ok := ctx.Value(scanProviderKey{}).(metadata.Provider); ok && p != nil {
+		return p
+	}
+	if s.provider == nil {
+		return metadata.NoopProvider{}
+	}
+	return s.provider
+}
 
 // New builds a Scanner. provider may be metadata.NoopProvider{} — Scan
 // never treats a provider miss as an error (metadata.ErrNotFound), only
@@ -148,6 +180,7 @@ func New(store storage.Store, provider metadata.Provider, cfg Config) *Scanner {
 	return &Scanner{
 		store:       store,
 		provider:    provider,
+		providerFor: cfg.ProviderFor,
 		ffprobePath: ffprobePath,
 		imageDir:    cfg.ImageDir,
 		concurrency: concurrency,
@@ -311,7 +344,7 @@ func (s *Scanner) ScanLibrary(ctx context.Context, lib storage.Library) (Stats, 
 // both (api/server.go's scanTracker.setProgress).
 func (s *Scanner) ScanLibraryWithProgress(ctx context.Context, lib storage.Library, report func(float64)) (Stats, error) {
 	started := time.Now()
-	ctx = withLibOptions(withPassState(withDirCache(ctx)), lib)
+	ctx = s.withProviderFor(withLibOptions(withPassState(withDirCache(ctx)), lib), lib)
 	pool := newJobPool(s.concurrency)
 	pool.report = report
 
@@ -1667,7 +1700,7 @@ func (s *Scanner) processEpisode(ctx context.Context, pool *jobPool, lib storage
 // RefreshItem ever passes the caller's own ReplaceAllImages request
 // through.
 func (s *Scanner) enrich(ctx context.Context, pool *jobPool, item *storage.Item, q metadata.Query, replaceImages bool) {
-	res, err := s.provider.Lookup(ctx, q)
+	res, err := s.lookupProvider(ctx).Lookup(ctx, q)
 	if err != nil {
 		if err != metadata.ErrNotFound {
 			pool.mu.Lock()
@@ -1771,6 +1804,11 @@ func (s *Scanner) RefreshItem(ctx context.Context, itemID storage.ItemID, replac
 	item, err := s.store.GetItem(ctx, itemID)
 	if err != nil {
 		return fmt.Errorf("refreshing item %s: %w", itemID, err)
+	}
+	if item.LibraryID != "" {
+		if lib, err := s.store.GetLibrary(ctx, item.LibraryID); err == nil {
+			ctx = s.withProviderFor(ctx, lib)
+		}
 	}
 
 	// A refresh also re-reads the subtitle files beside the video.

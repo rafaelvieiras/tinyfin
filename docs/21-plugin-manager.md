@@ -151,6 +151,31 @@ restartable.
 The page's TMDB settings dialog is the configuration surface; there is no separate
 configuration page. The compatibility `/Plugins` endpoints stay empty.
 
+## Library setup integration
+
+Installed metadata plugins are also metadata providers in the Add/Edit Library dialog
+(`GET /Libraries/AvailableOptions`) and in the scan-time provider choice:
+
+- `pluginmanager.Manager.ActiveMetadataProviderEntries` exposes each enabled installed plugin's
+  id, manifest name (falling back to the id) and live provider handle in id order. A failed but
+  enabled plugin stays listed so its failure stays visible; disabling or uninstalling removes it.
+- `metadataProviderManager.NamedProviders` composes those entries before the bundled/in-process
+  TMDB provider, reporting TMDB as `TheMovieDb` (the reference server's provider name). The TMDB
+  entry remains available while disabled for lack of a key.
+- `GET /Libraries/AvailableOptions` fills `MetadataFetchers` and `ImageFetchers` for Movie, Series,
+  Season and Episode from that catalog. jellyfin-web renders the same checkbox lists and priority
+  buttons as the reference, and saves the result in `LibraryOptions.TypeOptions`
+  (`MetadataFetchers`, `MetadataFetcherOrder`, `ImageFetchers`, `ImageFetcherOrder`).
+- Library scans, rescans and `POST /Items/{itemId}/Refresh` read the owning library's saved
+  `TypeOptions` through `internal/api/library_provider.go`. Absent lists default to all providers;
+  explicit empty lists disable metadata or image enrichment for that kind; saved orders set
+  priority. Metadata fields and image kinds fill from providers in order; a value already supplied
+  by a higher-priority provider is kept, `metadata.ErrNotFound` falls through and other provider
+  errors surface as scan warnings.
+- The plugin manager's provider catalog is dynamic per request: install, enable, disable,
+  uninstall and restart are reflected without restarting the server. See `docs/08` for the
+  scan-side behavior.
+
 ## Dashboard page
 
 `tinyfin-plugins` keeps its fragment and module routes and the **Tinyfin -> Advanced -> Plugins**
@@ -196,9 +221,11 @@ Tests cover:
 - registry descriptor/enable/uninstall behavior;
 - pluginmanager: repository validation/CRUD, manifest parsing, catalog merge/errors, download
   checksum and traversal rejection, install/replace/uninstall/upload, enable/disable, config
-  storage, runtime status/restart with a real subprocess fixture, metadata provider order;
+  storage, runtime status/restart with a real subprocess fixture, metadata provider order and
+  named provider entries;
 - API: stored TMDB config precedence, provider reload, config validation, secret non-disclosure,
-  installed provider composition;
+  installed provider composition, dynamic AvailableOptions provider list, library TypeOptions
+  selection/order/merge and server scan wiring;
 - native: every route, scope denial/usage, validation, conflict/not-found, upload multipart,
   config write-only, site/reserved ids, existing page routes;
 - cmd/tinyfin: wired manager and built-in TMDB config; e2e Playwright: search/filter, card/detail,

@@ -37,6 +37,38 @@ composes the result into the shape the API surface needs.
   [`docs/19-plugins-registry.md`](19-plugins-registry.md)) and the `tinyfin-plugins` dashboard
   page.
 
+## Provider selection and priority in library setup
+
+`GET /Libraries/AvailableOptions` is what the stock jellyfin-web Add/Edit Library dialog renders
+for metadata downloaders and image fetchers. Tinyfin derives both lists for `Movie`, `Series`,
+`Season` and `Episode` from the live provider catalog instead of a static list: enabled installed
+metadata plugins first (in plugin id order, using the plugin's manifest `Name` as the library-facing
+provider name), then the bundled/in-process TMDB provider, which is displayed as `TheMovieDb`
+(matching the reference server's name). Disabling or uninstalling a plugin removes its entry from
+the next request; the bundled TMDB entry stays selectable while its key is missing so a library can
+be prepared before the plugin is configured. The compatibility `/Plugins`, `/Packages` and
+`/Repositories` answers remain empty (`docs/21`).
+
+The dialog saves the administrator's choices in `LibraryOptions.TypeOptions` for each item kind:
+
+- `MetadataFetchers` / `ImageFetchers` are the enabled provider names; an absent list defaults to
+  every available provider, while an explicit empty list disables that pipeline for the kind.
+  Metadata and image selection are independent.
+- `MetadataFetcherOrder` / `ImageFetcherOrder` give the priority order (the dialog's up/down
+  buttons). Enabled providers missing from a saved order are appended in the catalog's default
+  order; names that are not currently available are ignored.
+- `POST /Library/VirtualFolders` and `POST /Library/VirtualFolders/LibraryOptions` store the whole
+  options object, and `GET /Library/VirtualFolders` echoes it back unchanged.
+
+Library scans, folder rescans and item refreshes select a provider wrapper from that library's
+saved options (`internal/api/library_provider.go`, passed through `scan.Config.ProviderFor`).
+Metadata fields merge in provider priority order: the first provider with a value for a field wins
+and lower-priority providers fill missing fields. Image kinds merge in image-fetcher order (first
+provider with a kind wins, lower-priority providers fill missing kinds). Higher-priority providers
+that return `metadata.ErrNotFound` fall through; any other provider error is reported as a scan
+warning instead of being treated as a miss. A library with no `TypeOptions` entry for a kind keeps
+the default order of all available providers.
+
 ## Local-vs-remote precedence (validated against the reference server)
 
 When both a local source (a Kodi-style sidecar `.nfo`, folder-convention artwork) and the configured

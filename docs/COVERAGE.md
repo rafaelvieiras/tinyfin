@@ -157,7 +157,7 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [playstate](contract/specs/playstate.md) | 108 | 105 | 107 | 107 |
 | [policy](contract/specs/policy.md) | 19 | 18 | 8 | 8 |
 | [quickconnect](contract/specs/quickconnect.md) | 26 | 26 | 23 | 23 |
-| [scan](contract/specs/scan.md) | 36 | 36 | 23 | 23 |
+| [scan](contract/specs/scan.md) | 37 | 36 | 23 | 23 |
 | [search](contract/specs/search.md) | 16 | 16 | 15 | 15 |
 | [session-control](contract/specs/session-control.md) | 14 | 13 | 10 | 10 |
 | [startup](contract/specs/startup.md) | 25 | 23 | 3 | 0 |
@@ -166,7 +166,7 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [user-image](contract/specs/user-image.md) | 9 | 9 | 9 | 9 |
 | [users](contract/specs/users.md) | 191 | 191 | 195 | 195 |
 | [wire](contract/specs/wire.md) | 15 | 14 | 14 | 14 |
-| **total** | 1221 | 1150 | 775 | 772 |
+| **total** | 1222 | 1150 | 775 | 772 |
 
 ## Biggest gaps (planned or not planned, web-client facing)
 

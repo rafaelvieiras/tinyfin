@@ -1,9 +1,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
+	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
+	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
 )
 
 // These three routes aren't wired into server.go's route table yet
@@ -178,5 +187,94 @@ func TestLibrariesAvailableOptions_MusicHasNoFetchers(t *testing.T) {
 	}
 	if len(got.MetadataReaders) != 0 {
 		t.Errorf("MetadataReaders = %+v, want empty (no .nfo support for music items)", got.MetadataReaders)
+	}
+}
+
+func TestLibrariesAvailableOptionsIncludesInstalledPluginProviders(t *testing.T) {
+	bin := buildTMDBPlugin(t)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[],"id":603,"title":"The Matrix"}`))
+	}))
+	defer fake.Close()
+	dir := t.TempDir()
+	st, err := sqlite.New(filepath.Join(dir, "tinyfin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	reg := pluginregistry.New()
+	pm := pluginmanager.New(pluginmanager.Config{Store: st, Registry: reg, DataDir: dir})
+	if err := pm.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	srv := startTestServer(t, st, Config{Plugins: reg, PluginManager: pm, DataDir: dir})
+	file, err := os.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := pm.Upload(context.Background(), pluginmanager.UploadMetadata{
+		ID: "ext", Name: "External Catalog", Version: "1", Filename: "ext",
+	}, file); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	if err := pm.SavePluginConfig(context.Background(), "ext", json.RawMessage(fmt.Sprintf(`{"api_key":"ext-key","base_url":%q}`, fake.URL))); err != nil {
+		t.Fatalf("SavePluginConfig: %v", err)
+	}
+
+	w := callHandlerDirect(t, srv.handleLibrariesAvailableOptions, http.MethodGet, "/Libraries/AvailableOptions?IsNewLibrary=true&LibraryContentType=movies", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var got libraryAvailableOptions
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	movie := got.TypeOptions[0]
+	want := []string{"External Catalog", "TheMovieDb"}
+	if len(movie.MetadataFetchers) != len(want) {
+		t.Fatalf("MetadataFetchers = %+v, want %v", movie.MetadataFetchers, want)
+	}
+	for i, name := range want {
+		if movie.MetadataFetchers[i].Name != name || !movie.MetadataFetchers[i].DefaultEnabled {
+			t.Errorf("MetadataFetchers[%d] = %+v, want %s DefaultEnabled", i, movie.MetadataFetchers[i], name)
+		}
+	}
+	if len(movie.ImageFetchers) != len(want) || movie.ImageFetchers[0].Name != want[0] || movie.ImageFetchers[1].Name != want[1] {
+		t.Errorf("ImageFetchers = %+v, want %v", movie.ImageFetchers, want)
+	}
+
+	if _, err := reg.SetEnabled(context.Background(), "ext", false); err != nil {
+		t.Fatalf("disable ext: %v", err)
+	}
+	w = callHandlerDirect(t, srv.handleLibrariesAvailableOptions, http.MethodGet, "/Libraries/AvailableOptions?IsNewLibrary=true&LibraryContentType=tvshows", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status after disable = %d", w.Code)
+	}
+	got = libraryAvailableOptions{}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range got.TypeOptions {
+		if len(to.MetadataFetchers) != 1 || to.MetadataFetchers[0].Name != "TheMovieDb" {
+			t.Errorf("Type %s after disable: MetadataFetchers = %+v, want only TheMovieDb", to.Type, to.MetadataFetchers)
+		}
+	}
+}
+
+func TestLibrariesAvailableOptions_AcceptsLowercaseContentTypeParam(t *testing.T) {
+	_, st := newTestServer(t)
+	srv := startTestServer(t, st, Config{ServerName: "TestServer"})
+
+	w := callHandlerDirect(t, srv.handleLibrariesAvailableOptions, http.MethodGet, "/Libraries/AvailableOptions?isNewLibrary=true&libraryContentType=movies", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var got libraryAvailableOptions
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.TypeOptions) != 1 || got.TypeOptions[0].Type != "Movie" {
+		t.Fatalf("TypeOptions = %+v, want only Movie for lowercase libraryContentType=movies", got.TypeOptions)
 	}
 }

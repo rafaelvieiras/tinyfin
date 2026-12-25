@@ -1367,3 +1367,112 @@ func TestScanLibraryRecordsRootFolder(t *testing.T) {
 		t.Errorf("top-level items = %+v, want just the movie", top.Items)
 	}
 }
+
+type fixedProvider struct {
+	mu      sync.Mutex
+	result  metadata.Result
+	err     error
+	queries []metadata.Query
+}
+
+func (f *fixedProvider) Lookup(_ context.Context, q metadata.Query) (metadata.Result, error) {
+	f.mu.Lock()
+	f.queries = append(f.queries, q)
+	f.mu.Unlock()
+	if f.err != nil {
+		return metadata.Result{}, f.err
+	}
+	return f.result, nil
+}
+
+func TestScanLibraryUsesProviderSelectedFromLibraryOptions(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "The Matrix (1999)", "movie.mkv"), "dummy")
+
+	st := newTestStore(t)
+	defaultProvider := &fakeProvider{}
+	selected := &fixedProvider{result: metadata.Result{Title: "Selected by library", Overview: "Library-specific provider"}}
+	var gotOptions string
+	s := New(st, defaultProvider, Config{
+		ProviderFor: func(lib storage.Library) metadata.Provider {
+			gotOptions = string(lib.LibraryOptions)
+			return selected
+		},
+	})
+
+	options := []byte(`{"TypeOptions":[{"Type":"Movie","MetadataFetchers":["Chosen"],"MetadataFetcherOrder":["Chosen"]}]}`)
+	lib := storage.Library{
+		ID: "lib-movies", Name: "Movies", CollectionType: storage.CollectionTypeMovies,
+		Paths: []string{root}, LibraryOptions: options,
+	}
+	if err := st.UpsertLibrary(context.Background(), lib); err != nil {
+		t.Fatalf("UpsertLibrary: %v", err)
+	}
+	stats, err := s.ScanLibrary(context.Background(), lib)
+	if err != nil || stats.ItemsScanned != 1 {
+		t.Fatalf("ScanLibrary = %+v, %v", stats, err)
+	}
+	if gotOptions != string(options) {
+		t.Fatalf("ProviderFor options = %q, want %q", gotOptions, options)
+	}
+	if len(selected.queries) != 1 || selected.queries[0].Kind != metadata.KindMovie {
+		t.Fatalf("selected provider queries = %+v", selected.queries)
+	}
+	if len(defaultProvider.queries) != 0 {
+		t.Fatalf("default provider was called %d times, want 0", len(defaultProvider.queries))
+	}
+	page, err := st.QueryItems(context.Background(), storage.ItemFilter{
+		LibraryID: &lib.ID, ItemTypes: []storage.ItemType{storage.ItemTypeMovie}, Limit: 10,
+	})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("QueryItems = %+v, %v", page, err)
+	}
+	if page.Items[0].Name != "Selected by library" || page.Items[0].Overview != "Library-specific provider" {
+		t.Fatalf("item after scan = %+v", page.Items[0])
+	}
+}
+
+func TestRefreshItemUsesProviderSelectedFromItsLibraryOptions(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "The Matrix (1999)", "movie.mkv"), "dummy")
+
+	st := newTestStore(t)
+	defaultProvider := &fakeProvider{}
+	selected := &fixedProvider{result: metadata.Result{Title: "Refreshed by library", Overview: "Refresh provider"}}
+	s := New(st, defaultProvider, Config{
+		ProviderFor: func(lib storage.Library) metadata.Provider { return selected },
+	})
+	lib := storage.Library{
+		ID: "lib-movies", Name: "Movies", CollectionType: storage.CollectionTypeMovies, Paths: []string{root},
+	}
+	if err := st.UpsertLibrary(context.Background(), lib); err != nil {
+		t.Fatalf("UpsertLibrary: %v", err)
+	}
+	if _, err := s.ScanLibrary(context.Background(), lib); err != nil {
+		t.Fatalf("initial ScanLibrary: %v", err)
+	}
+	page, err := st.QueryItems(context.Background(), storage.ItemFilter{
+		LibraryID: &lib.ID, ItemTypes: []storage.ItemType{storage.ItemTypeMovie}, Limit: 10,
+	})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("QueryItems = %+v, %v", page, err)
+	}
+	lib.LibraryOptions = []byte(`{"TypeOptions":[{"Type":"Movie","MetadataFetchers":["Chosen"]}]}`)
+	if err := st.UpsertLibrary(context.Background(), lib); err != nil {
+		t.Fatalf("UpsertLibrary options: %v", err)
+	}
+	before := len(selected.queries)
+	if err := s.RefreshItem(context.Background(), page.Items[0].ID, false); err != nil {
+		t.Fatalf("RefreshItem: %v", err)
+	}
+	if len(selected.queries) != before+1 {
+		t.Fatalf("selected provider queries after refresh = %d, want %d", len(selected.queries), before+1)
+	}
+	item, err := st.GetItem(context.Background(), page.Items[0].ID)
+	if err != nil {
+		t.Fatalf("GetItem: %v", err)
+	}
+	if item.Name != "Refreshed by library" || item.Overview != "Refresh provider" {
+		t.Fatalf("item after refresh = %+v", item)
+	}
+}

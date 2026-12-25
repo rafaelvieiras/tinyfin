@@ -202,7 +202,7 @@ func (s *Scanner) RescanFolder(ctx context.Context, itemID storage.ItemID) (bool
 		return true, nil
 	}
 
-	ctx = withLibOptions(withPassState(withDirCache(ctx)), lib)
+	ctx = s.withProviderFor(withLibOptions(withPassState(withDirCache(ctx)), lib), lib)
 	pool := newJobPool(s.concurrency)
 	dir := item.Path
 	parentDir := filepath.Dir(dir)
@@ -269,7 +269,7 @@ func (s *Scanner) RescanPath(ctx context.Context, lib storage.Library, root, top
 	if entries, err := os.ReadDir(root); err != nil || len(entries) == 0 {
 		return nil // the library folder is gone or empty: not a reason to forget
 	}
-	ctx = withOnly(withLibOptions(withPassState(withDirCache(ctx)), lib), root, top)
+	ctx = s.withProviderFor(withOnly(withLibOptions(withPassState(withDirCache(ctx)), lib), root, top), lib)
 	pool := newJobPool(s.concurrency)
 	rootRow := rootRowID(lib.ID, root)
 	switch lib.CollectionType {

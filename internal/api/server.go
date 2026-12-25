@@ -29,6 +29,7 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/chapterimg"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/imagefetch"
+	"github.com/rafaelvieiras/tinyfin/internal/metadata"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scan"
@@ -364,6 +365,9 @@ func NewServer(store storage.Store, cfg Config) *Server {
 			ProbeConcurrency: cfg.ScanProbeConcurrency,
 			ForceProbe:       cfg.ScanForceProbe,
 			DataDir:          cfg.DataDir,
+			ProviderFor: func(lib storage.Library) metadata.Provider {
+				return newLibraryMetadataProvider(providerManager, lib.LibraryOptions)
+			},
 		}),
 		personImageFetcher: imagefetch.New(cfg.ImageHosts),
 		personImageClock:   time.Now,

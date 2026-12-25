@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Library setup lists the live metadata provider catalog (decision D22): `GET /Libraries/AvailableOptions`
+  now fills `MetadataFetchers`/`ImageFetchers` for Movie/Series/Season/Episode from enabled installed
+  metadata plugins (manifest name, id order) followed by the bundled/in-process TMDB provider as
+  `TheMovieDb`; disabling/uninstalling a plugin removes it, and the stock jellyfin-web dialog renders
+  the provider checkboxes and priority buttons. `LibraryOptions.TypeOptions` selection and order
+  (`MetadataFetchers`, `MetadataFetcherOrder`, `ImageFetchers`, `ImageFetcherOrder`) are round-tripped
+  by library creation/update and applied by library scans, folder rescans and item refresh through
+  `scan.Config.ProviderFor`: absent lists default to all providers, explicit empty lists disable a
+  pipeline, saved priority orders lookup and field/image-kind merging.
 - TMDB artwork for movies, series, seasons and episodes: the provider folds TMDB's images
   resource into detail requests (`append_to_response=images`, `include_image_language=pt,en,null`),
   skips SVG files, picks the highest-voted usable image and returns `Primary` poster, `Backdrop` and
@@ -109,6 +118,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- `GET /Libraries/AvailableOptions` matched `LibraryContentType` case-sensitively while jellyfin-web
+  sends `libraryContentType` lowercase (the reference binder is case-insensitive), so the library
+  dialog fell back to the mixed four-kind provider list after choosing Movies or TV Shows. The
+  parameter is matched regardless of case now, and the dialog lists only the chosen kind's providers.
 - TMDB series lookups used `Query.SeriesTitle` only, but the scanner supplies a series name in
   `Query.Title`; a real scan therefore asked `/search/tv?query=` with an empty query and never
   enriched a series. The provider now accepts `SeriesTitle` or `Title` for the series name, so

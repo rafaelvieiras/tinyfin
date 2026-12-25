@@ -32,8 +32,10 @@ import (
 // and RefreshStatus now included — see their own comments — while
 // PrimaryImageItemId is set only for a library that actually has a card
 // image). LibraryOptions is the raw blob POST
-// /Library/VirtualFolders/LibraryOptions last saved, echoed back as-is
-// (Tinyfin doesn't interpret it — see storage.Library.LibraryOptions).
+// /Library/VirtualFolders or /Library/VirtualFolders/LibraryOptions last
+// saved, echoed back as-is. Scans read its TypeOptions provider selection/
+// order (internal/api/library_provider.go) and the handful of scan options
+// in internal/scan/liboptions.go; every other member is preserved opaquely.
 type virtualFolderInfo struct {
 	Name           string          `json:"Name"`
 	Locations      []string        `json:"Locations"`
@@ -221,11 +223,11 @@ func (s *Server) handleRemoveVirtualFolder(w http.ResponseWriter, r *http.Reques
 
 // handleSaveLibraryOptions is POST /Library/VirtualFolders/LibraryOptions —
 // saves a library's LibraryOptions blob, addressed by Id (unlike
-// DELETE/rename, which address by Name). The reference server's
-// LibraryOptions has ~35 fields (metadata providers, trickplay, etc.) this
-// project doesn't act on — see the package doc comment — so the blob is
-// persisted opaquely (storage.Library.LibraryOptions) and simply echoed
-// back by GET /Library/VirtualFolders rather than modeled field-by-field.
+// DELETE/rename, which address by Name). Provider selection and priority
+// (TypeOptions.MetadataFetchers/MetadataFetcherOrder/ImageFetchers/
+// ImageFetcherOrder) take effect on the next scan or item refresh; the
+// remaining ~35 fields are persisted opaquely (storage.Library.LibraryOptions)
+// and echoed back by GET /Library/VirtualFolders.
 func (s *Server) handleSaveLibraryOptions(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Id             string          `json:"Id"`

@@ -99,6 +99,65 @@ func TestAddVirtualFolder_BodyPathInfosWins(t *testing.T) {
 	}
 }
 
+func TestAddVirtualFolder_PreservesProviderSelectionAndOrder(t *testing.T) {
+	ts, st := newTestServer(t)
+	admin := createTestAdminUser(t, st, "admin", "adminpass")
+	token := loginToken(t, ts.URL, admin.Name, "adminpass")
+	client := adminClient(t, ts.URL, token)
+
+	body := map[string]any{
+		"LibraryOptions": map[string]any{
+			"PathInfos": []map[string]string{{"Path": "/media/movies"}},
+			"TypeOptions": []map[string]any{{
+				"Type":                 "Movie",
+				"MetadataFetchers":     []string{"TheMovieDb"},
+				"MetadataFetcherOrder": []string{"TheMovieDb"},
+				"ImageFetchers":        []string{"TheMovieDb"},
+				"ImageFetcherOrder":    []string{"TheMovieDb"},
+			}},
+		},
+	}
+	resp := client(http.MethodPost, "/Library/VirtualFolders?collectionType=movies&refreshLibrary=false&name=Movies", body)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("POST status = %d, want 204", resp.StatusCode)
+	}
+
+	libs, err := st.QueryLibraries(t.Context())
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("QueryLibraries = %+v, %v", libs, err)
+	}
+	if len(libs[0].LibraryOptions) == 0 {
+		t.Fatal("created library lost its LibraryOptions")
+	}
+	getResp := client(http.MethodGet, "/Library/VirtualFolders", nil)
+	defer getResp.Body.Close()
+	if getResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", getResp.StatusCode)
+	}
+	var folders []virtualFolderInfo
+	if err := json.NewDecoder(getResp.Body).Decode(&folders); err != nil {
+		t.Fatal(err)
+	}
+	var opts struct {
+		TypeOptions []struct {
+			Type                 string   `json:"Type"`
+			MetadataFetchers     []string `json:"MetadataFetchers"`
+			MetadataFetcherOrder []string `json:"MetadataFetcherOrder"`
+			ImageFetchers        []string `json:"ImageFetchers"`
+			ImageFetcherOrder    []string `json:"ImageFetcherOrder"`
+		} `json:"TypeOptions"`
+	}
+	if err := json.Unmarshal(folders[0].LibraryOptions, &opts); err != nil {
+		t.Fatalf("unmarshal LibraryOptions: %v", err)
+	}
+	if len(opts.TypeOptions) != 1 || opts.TypeOptions[0].Type != "Movie" ||
+		len(opts.TypeOptions[0].MetadataFetcherOrder) != 1 || opts.TypeOptions[0].MetadataFetcherOrder[0] != "TheMovieDb" ||
+		len(opts.TypeOptions[0].ImageFetcherOrder) != 1 || opts.TypeOptions[0].ImageFetcherOrder[0] != "TheMovieDb" {
+		t.Fatalf("round-tripped TypeOptions = %+v", opts.TypeOptions)
+	}
+}
+
 func TestAddVirtualFolder_BodyPathsOverrideQueryPaths(t *testing.T) {
 	ts, st := newTestServer(t)
 	admin := createTestAdminUser(t, st, "admin", "adminpass")

@@ -225,10 +225,20 @@ func (m *Manager) setEnabledByID(ctx context.Context, id string, enabled bool) e
 	return r.setEnabled(ctx, enabled, m.pluginConfigRaw(ctx, id))
 }
 
-// ActiveMetadataProviders returns the enabled installed providers in id order.
-// A failed enabled provider is included so its error stays visible instead of
+// MetadataProviderEntry is one enabled installed metadata plugin: its id,
+// the library-facing provider name (the plugin's manifest name, falling
+// back to the id) and the live provider handle.
+type MetadataProviderEntry struct {
+	ID       string
+	Name     string
+	Provider metadata.Provider
+}
+
+// ActiveMetadataProviderEntries returns the enabled installed providers in
+// id order, with the provider name shown in the library setup dialog. A
+// failed enabled provider is included so its error stays visible instead of
 // turning into a silent miss (docs/18).
-func (m *Manager) ActiveMetadataProviders() []metadata.Provider {
+func (m *Manager) ActiveMetadataProviderEntries() []MetadataProviderEntry {
 	if m == nil {
 		return nil
 	}
@@ -243,11 +253,29 @@ func (m *Manager) ActiveMetadataProviders() []metadata.Provider {
 		rts = append(rts, m.runtimes[id])
 	}
 	m.mu.RUnlock()
-	out := make([]metadata.Provider, 0, len(rts))
+	out := make([]MetadataProviderEntry, 0, len(rts))
 	for _, r := range rts {
-		if p := r.activeProvider(); p != nil {
-			out = append(out, p)
+		meta, p := r.activeProviderEntry()
+		if p == nil {
+			continue
 		}
+		name := strings.TrimSpace(meta.Name)
+		if name == "" {
+			name = meta.ID
+		}
+		out = append(out, MetadataProviderEntry{ID: meta.ID, Name: name, Provider: p})
+	}
+	return out
+}
+
+// ActiveMetadataProviders returns the enabled installed providers in id order.
+// A failed enabled provider is included so its error stays visible instead of
+// turning into a silent miss (docs/18).
+func (m *Manager) ActiveMetadataProviders() []metadata.Provider {
+	entries := m.ActiveMetadataProviderEntries()
+	out := make([]metadata.Provider, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Provider)
 	}
 	return out
 }

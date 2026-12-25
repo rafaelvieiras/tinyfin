@@ -182,6 +182,55 @@ func (m *metadataProviderManager) Reload(ctx context.Context) error {
 	return m.reload(ctx, false)
 }
 
+// namedMetadataProvider is one provider available to scans, with the name
+// the library setup dialog displays and stores in LibraryOptions.TypeOptions.
+type namedMetadataProvider struct {
+	ID       string
+	Name     string
+	Provider metadata.Provider
+}
+
+// NamedProviders returns the provider catalog in default priority order:
+// enabled installed metadata plugins in id order, then the bundled/in-process
+// TMDB provider. The TMDB entry is kept even while disabled by a missing key
+// so it remains selectable in the library setup dialog. Provider descriptors
+// carry no configuration values or secrets.
+func (m *metadataProviderManager) NamedProviders() []namedMetadataProvider {
+	if m == nil {
+		return nil
+	}
+	var out []namedMetadataProvider
+	seen := map[string]bool{}
+	if m.pluginMgr != nil {
+		for _, entry := range m.pluginMgr.ActiveMetadataProviderEntries() {
+			if entry.Provider == nil {
+				continue
+			}
+			name := strings.TrimSpace(entry.Name)
+			if name == "" {
+				name = entry.ID
+			}
+			if seen[name] {
+				name = entry.ID
+			}
+			seen[name] = true
+			out = append(out, namedMetadataProvider{ID: entry.ID, Name: name, Provider: entry.Provider})
+		}
+	}
+	m.mu.RLock()
+	p := m.provider
+	m.mu.RUnlock()
+	if p != nil {
+		name := "TheMovieDb"
+		if seen[name] {
+			name = "tmdb"
+		}
+		seen[name] = true
+		out = append(out, namedMetadataProvider{ID: "tmdb", Name: name, Provider: p})
+	}
+	return out
+}
+
 func (m *metadataProviderManager) Lookup(ctx context.Context, q metadata.Query) (metadata.Result, error) {
 	if m.pluginMgr != nil {
 		for _, p := range m.pluginMgr.ActiveMetadataProviders() {
