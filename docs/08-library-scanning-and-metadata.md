@@ -251,6 +251,38 @@ reason that guard exists: it is a URL from a file inside the library, often on a
 without the guard it is a server-side request forgery primitive (loopback, the container network,
 cloud metadata). The reference server performs the request unguarded (`docs/13`'s DIV-34).
 
+## Provider artwork: what the TMDB provider returns
+
+The TMDB provider enriches four item kinds and carries artwork as absolute URLs in `Result.Images`
+(`metadata.Image`); the scanner downloads each URL through `internal/imagefetch`, so the plugin and
+the in-process provider share one artwork path without changing the plugin protocol:
+
+- **Movie and Series**: `Primary` poster, `Backdrop` and `Logo`. The provider asks TMDB's details
+  endpoint for `append_to_response=images` (folded into the same call as credits/external IDs) with
+  `include_image_language=pt,en,null`, skips every SVG file, and takes the highest-voted candidate
+  per kind (`vote_average`, then `vote_count`, then area). If the images list is missing or has only
+  unusable entries, the detail response's `poster_path`/`backdrop_path` is the fallback. Logos are
+  fetched from TMDB's `w500` bucket (`https://image.tmdb.org/t/p/w500`) rather than the original
+  file, which can be a multi-megabyte PNG.
+- **Season**: `Primary` from TMDB's `images.posters` (highest voted, SVG skipped), falling back to
+  `poster_path`.
+- **Episode**: `Primary` from TMDB's `images.stills` (highest voted, SVG skipped), falling back to
+  `still_path`.
+- **People**: each credit keeps the profile URL (`https://image.tmdb.org/t/p/w300` + `profile_path`)
+  and is downloaded lazily on the first client request (previous section).
+
+A `KindSeries` lookup accepts the series name in `Title` — the field the scanner sets for a series
+— and in `SeriesTitle` (the field it sets for a season or episode's parent series); TMDB's
+`/search/tv` receives that name. A season or episode also reuses `ExternalIDs["Tmdb"]` when a prior
+series lookup already resolved it.
+
+Stored provider images use the extension that matches the downloaded body (PNG logo stays `.png`,
+JPEG stays `.jpg`, WebP stays `.webp`), not a hardcoded `.jpg`. The scanner records the image's
+dimensions, a cache tag derived from the stored file, and a BlurHash when the picture decodes. A
+local image of the same kind still wins during a normal scan (`ReplaceAllImages=false`); a refresh
+with `ReplaceAllImages=true` replaces it with the provider's picture. This is the same precedence
+and refresh behavior as any local artwork (`docs/contract/specs/images.md`).
+
 ## What the scanner does not do
 
 - Does not maintain its own competing "source of truth" for titles, artwork, or user overrides —

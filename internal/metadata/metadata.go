@@ -82,13 +82,14 @@ const (
 type Query struct {
 	Kind Kind `json:"kind"`
 
-	// Title/Year identify a Movie, or the parent Series of an Episode.
+	// Title/Year identify a Movie or a Series (the scanner sets Title/Year
+	// for both KindMovie and KindSeries).
 	Title string `json:"title,omitempty"`
 	Year  int    `json:"year,omitempty"`
 
-	// SeriesTitle/SeasonNumber/EpisodeNumber are set (Title/Year left
-	// zero) when Kind is KindEpisode. KindSeason sets SeriesTitle and
-	// SeasonNumber the same way, leaving EpisodeNumber zero.
+	// SeriesTitle/SeasonNumber/EpisodeNumber are set when Kind is KindSeason
+	// or KindEpisode. Providers also accept Title as the series name for
+	// these kinds when SeriesTitle is empty.
 	SeriesTitle   string `json:"series_title,omitempty"`
 	SeasonNumber  int    `json:"season_number,omitempty"`
 	EpisodeNumber int    `json:"episode_number,omitempty"`

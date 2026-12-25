@@ -26,6 +26,7 @@ import (
 	_ "image/png"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -2085,19 +2086,44 @@ func (s *Scanner) storeProviderImage(ctx context.Context, itemID storage.ItemID,
 		log.Printf("scan: downloading %s image for %s: %v", img.Kind, itemID, err)
 		return
 	}
-	path := filepath.Join(s.imageDir, fmt.Sprintf("%s-%s.jpg", itemID, img.Kind))
+	path := filepath.Join(s.imageDir, fmt.Sprintf("%s-%s%s", itemID, img.Kind, providerImageExt(data)))
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		log.Printf("scan: writing %s image for %s: %v", img.Kind, itemID, err)
 		return
 	}
 	width, height := imageDimensions(bytes.NewReader(data))
+	fi, err := os.Stat(path)
+	if err != nil {
+		log.Printf("scan: stat %s image for %s: %v", img.Kind, itemID, err)
+		return
+	}
 	ref := storage.ImageRef{
 		ID:     storage.ImageRefID(deterministicID("image-" + string(itemID) + "-" + img.Kind)),
-		ItemID: itemID, Kind: storage.ImageKind(img.Kind),
+		ItemID: itemID, Kind: storage.ImageKind(img.Kind), Index: 0,
 		Path: path, Size: int64(len(data)), Width: width, Height: height,
+		Tag:      imageTag(path, fi.Size(), fi.ModTime().UnixNano()),
+		BlurHash: imageFileBlurHash(path),
 	}
 	if err := s.store.UpsertImageRef(ctx, ref); err != nil {
 		log.Printf("scan: storing %s image ref for %s: %v", img.Kind, itemID, err)
+	}
+}
+
+// providerImageExt picks the file extension from the downloaded body, not
+// from the URL: TMDB (and other providers) can return PNG, JPEG, WebP or GIF
+// artwork, and the API sets Content-Type from the stored file's extension.
+// SVG is refused earlier by imagefetch; anything unrecognized is stored as
+// JPEG, the same default the fetcher's image sniff accepts.
+func providerImageExt(data []byte) string {
+	switch http.DetectContentType(data) {
+	case "image/png":
+		return ".png"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	default:
+		return ".jpg"
 	}
 }
 

@@ -94,8 +94,8 @@ func TestTMDBProviderLookupMovieIncludesCredits(t *testing.T) {
 		writeJSON(t, w, tmdbSearchResponse{Results: []tmdbSearchResult{{ID: 603, Title: "The Matrix"}}})
 	})
 	mux.HandleFunc("/movie/603", func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("append_to_response"); got != "credits" {
-			t.Errorf("append_to_response = %q, want credits", got)
+		if got := r.URL.Query().Get("append_to_response"); got != "credits,images" {
+			t.Errorf("append_to_response = %q, want credits,images", got)
 		}
 		writeJSON(t, w, tmdbDetailsResponse{
 			tmdbSearchResult: tmdbSearchResult{ID: 603, Title: "The Matrix", ReleaseDate: "1999-03-31"},
@@ -224,8 +224,8 @@ func TestTMDBProviderLookupSeriesIncludesStudiosCreditsAndImdb(t *testing.T) {
 		writeJSON(t, w, tmdbSearchResponse{Results: []tmdbSearchResult{{ID: 1396, Name: "Breaking Bad"}}})
 	})
 	mux.HandleFunc("/tv/1396", func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("append_to_response"); got != "credits,external_ids" {
-			t.Errorf("append_to_response = %q, want credits,external_ids", got)
+		if got := r.URL.Query().Get("append_to_response"); got != "credits,external_ids,images" {
+			t.Errorf("append_to_response = %q, want credits,external_ids,images", got)
 		}
 		writeJSON(t, w, tmdbDetailsResponse{
 			tmdbSearchResult: tmdbSearchResult{
@@ -411,6 +411,190 @@ func TestTMDBProviderLookupRateLimited(t *testing.T) {
 	}
 	if !asProviderError(err, &pe) || pe.Code != "rate_limited" {
 		t.Errorf("err = %v, want ProviderError{Code: rate_limited}", err)
+	}
+}
+
+func TestTMDBProviderLookupMovieSelectsArtworkFromImages(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/movie", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, map[string]any{
+			"results": []map[string]any{{"id": 550, "title": "Fight Club"}},
+		})
+	})
+	mux.HandleFunc("/movie/550", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("append_to_response"); got != "credits,images" {
+			t.Errorf("append_to_response = %q, want %q", got, "credits,images")
+		}
+		if got := r.URL.Query().Get("include_image_language"); got != "pt,en,null" {
+			t.Errorf("include_image_language = %q, want %q", got, "pt,en,null")
+		}
+		writeJSON(t, w, map[string]any{
+			"id": 550, "title": "Fight Club", "release_date": "1999-10-15",
+			"poster_path": "/fallback-poster.jpg", "backdrop_path": "/fallback-backdrop.jpg",
+			"images": map[string]any{
+				"posters": []map[string]any{
+					{"file_path": "/low-poster.jpg", "vote_average": 2.0, "width": 500, "height": 750},
+					{"file_path": "/best-poster.jpg", "vote_average": 8.0, "width": 2000, "height": 3000},
+				},
+				"backdrops": []map[string]any{
+					{"file_path": "/low-backdrop.jpg", "vote_average": 3.0, "width": 1280, "height": 720},
+					{"file_path": "/best-backdrop.jpg", "vote_average": 7.0, "width": 3840, "height": 2160},
+				},
+				"logos": []map[string]any{
+					{"file_path": "/high-vote.svg", "vote_average": 9.9, "width": 1000, "height": 300},
+					{"file_path": "/other-logo.png", "vote_average": 4.0, "width": 800, "height": 250},
+					{"file_path": "/best-logo.png", "vote_average": 6.0, "width": 500, "height": 200},
+				},
+			},
+		})
+	})
+
+	p := newTestTMDBProvider(t, mux)
+	res, err := p.Lookup(context.Background(), Query{Kind: KindMovie, Title: "Fight Club", Year: 1999})
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if len(res.Images) != 3 {
+		t.Fatalf("Images = %+v, want Primary, Backdrop and Logo", res.Images)
+	}
+	want := []Image{
+		{Kind: "Primary", URL: tmdbImageBase + "/best-poster.jpg"},
+		{Kind: "Backdrop", URL: tmdbImageBase + "/best-backdrop.jpg"},
+		{Kind: "Logo", URL: "https://image.tmdb.org/t/p/w500/best-logo.png"},
+	}
+	for i := range want {
+		if res.Images[i] != want[i] {
+			t.Errorf("Images[%d] = %+v, want %+v", i, res.Images[i], want[i])
+		}
+	}
+}
+
+func TestTMDBProviderLookupSeriesUsesTitleAndSelectsArtwork(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/tv", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("query"); got != "Breaking Bad" {
+			t.Errorf("search/tv query = %q, want %q (scan supplies Title for a series)", got, "Breaking Bad")
+		}
+		writeJSON(t, w, map[string]any{
+			"results": []map[string]any{{"id": 1396, "name": "Breaking Bad"}},
+		})
+	})
+	mux.HandleFunc("/tv/1396", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("append_to_response"); got != "credits,external_ids,images" {
+			t.Errorf("append_to_response = %q, want %q", got, "credits,external_ids,images")
+		}
+		if got := r.URL.Query().Get("include_image_language"); got != "pt,en,null" {
+			t.Errorf("include_image_language = %q, want %q", got, "pt,en,null")
+		}
+		writeJSON(t, w, map[string]any{
+			"id": 1396, "name": "Breaking Bad", "overview": "Chemistry teacher.",
+			"first_air_date": "2008-01-20", "status": "Ended",
+			"networks": []map[string]any{{"name": "AMC"}},
+			"credits": map[string]any{
+				"cast": []map[string]any{{"id": 17419, "name": "Bryan Cranston", "character": "Walter White", "order": 0, "profile_path": "/cranston.jpg"}},
+			},
+			"external_ids": map[string]any{"imdb_id": "tt0903747"},
+			"images": map[string]any{
+				"posters": []map[string]any{
+					{"file_path": "/series-poster.jpg", "vote_average": 7.0, "width": 1000, "height": 1500},
+				},
+				"backdrops": []map[string]any{
+					{"file_path": "/series-backdrop.jpg", "vote_average": 6.4, "width": 1920, "height": 1080},
+				},
+				"logos": []map[string]any{
+					{"file_path": "/series-logo.png", "vote_average": 6.3, "width": 1000, "height": 600},
+				},
+			},
+		})
+	})
+
+	p := newTestTMDBProvider(t, mux)
+	res, err := p.Lookup(context.Background(), Query{Kind: KindSeries, Title: "Breaking Bad", Year: 2008})
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if res.Title != "Breaking Bad" || res.ExternalIDs["Tmdb"] != "1396" {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(res.People) != 1 || res.People[0].ImageURL != tmdbProfileBase+"/cranston.jpg" {
+		t.Errorf("People = %+v, want Bryan Cranston with profile photo", res.People)
+	}
+	want := []Image{
+		{Kind: "Primary", URL: tmdbImageBase + "/series-poster.jpg"},
+		{Kind: "Backdrop", URL: tmdbImageBase + "/series-backdrop.jpg"},
+		{Kind: "Logo", URL: "https://image.tmdb.org/t/p/w500/series-logo.png"},
+	}
+	if len(res.Images) != len(want) {
+		t.Fatalf("Images = %+v, want %+v", res.Images, want)
+	}
+	for i := range want {
+		if res.Images[i] != want[i] {
+			t.Errorf("Images[%d] = %+v, want %+v", i, res.Images[i], want[i])
+		}
+	}
+}
+
+func TestTMDBProviderLookupSeasonSelectsPosterFromImages(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/tv/1396/season/1", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("append_to_response"); got != "images" {
+			t.Errorf("append_to_response = %q, want images", got)
+		}
+		if got := r.URL.Query().Get("include_image_language"); got != "pt,en,null" {
+			t.Errorf("include_image_language = %q, want %q", got, "pt,en,null")
+		}
+		writeJSON(t, w, map[string]any{
+			"name": "Season 1", "overview": "The first season.", "poster_path": "/fallback-season.jpg",
+			"images": map[string]any{
+				"posters": []map[string]any{
+					{"file_path": "/low-season.jpg", "vote_average": 2.0},
+					{"file_path": "/best-season.jpg", "vote_average": 8.0},
+				},
+			},
+		})
+	})
+	p := newTestTMDBProvider(t, mux)
+	res, err := p.Lookup(context.Background(), Query{
+		Kind: KindSeason, SeriesTitle: "Breaking Bad", SeasonNumber: 1,
+		ExternalIDs: map[string]string{"Tmdb": "1396"},
+	})
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if len(res.Images) != 1 || res.Images[0] != (Image{Kind: "Primary", URL: tmdbImageBase + "/best-season.jpg"}) {
+		t.Errorf("Images = %+v, want the highest-voted season poster", res.Images)
+	}
+}
+
+func TestTMDBProviderLookupEpisodeSelectsStillFromImages(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/tv/1396/season/1/episode/1", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("append_to_response"); got != "images" {
+			t.Errorf("append_to_response = %q, want images", got)
+		}
+		if got := r.URL.Query().Get("include_image_language"); got != "pt,en,null" {
+			t.Errorf("include_image_language = %q, want %q", got, "pt,en,null")
+		}
+		writeJSON(t, w, map[string]any{
+			"name": "Pilot", "overview": "First episode.", "still_path": "/fallback-still.jpg",
+			"images": map[string]any{
+				"stills": []map[string]any{
+					{"file_path": "/low-still.jpg", "vote_average": 2.0},
+					{"file_path": "/best-still.jpg", "vote_average": 9.0},
+				},
+			},
+		})
+	})
+	p := newTestTMDBProvider(t, mux)
+	res, err := p.Lookup(context.Background(), Query{
+		Kind: KindEpisode, SeriesTitle: "Breaking Bad", SeasonNumber: 1, EpisodeNumber: 1,
+		ExternalIDs: map[string]string{"Tmdb": "1396"},
+	})
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if len(res.Images) != 1 || res.Images[0] != (Image{Kind: "Primary", URL: tmdbImageBase + "/best-still.jpg"}) {
+		t.Errorf("Images = %+v, want the highest-voted still", res.Images)
 	}
 }
 

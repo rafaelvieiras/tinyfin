@@ -121,7 +121,10 @@ only on the `metadata.Provider` interface.
 ## First plugin: TMDB
 
 `cmd/tinyfin-plugin-tmdb` wraps the existing direct provider (`internal/metadata.TMDBProvider`)
-behind the protocol without changing its lookup behavior or its tests. Its `initialize` config is:
+behind the protocol without changing its lookup behavior or its tests. `Result.Images` crosses the
+protocol as-is, so posters, backdrops, logos, season posters and episode stills follow the artwork
+rules in [`docs/08`](08-library-scanning-and-metadata.md) whether the provider runs in-process or as
+the bundled/standalone plugin. Its `initialize` config is:
 
 ```json
 {"api_key":"...","base_url":"https://api.themoviedb.org/3"}
@@ -162,6 +165,9 @@ plugin for external hosts and protocol tests.
 - `internal/api`: `TestMetadataProviderSelection` asserts the Noop/in-process/broken-plugin
   choices and `TestMetadataProviderUsesTMDBPlugin` builds the real plugin, points it at a local
   TMDB fake and checks a lookup through `newMetadataProvider` (the server wiring).
+- `cmd/tinyfin-plugin-tmdb`: the real plugin binary is also checked for artwork crossing the host
+  boundary: a movie with poster/backdrop/logo and a series looked up by `Title` return the same
+  images through `pluginhost.Provider.Lookup`.
 - `internal/plugin/bundled` and `cmd/tinyfin`: bundled plugin names/command, dispatch and
   self-execution through `cmd/tinyfin`'s test binary, lookup against a local TMDB fake,
   registry `source: "bundled"` and restart (`docs/20`).

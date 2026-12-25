@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- TMDB artwork for movies, series, seasons and episodes: the provider folds TMDB's images
+  resource into detail requests (`append_to_response=images`, `include_image_language=pt,en,null`),
+  skips SVG files, picks the highest-voted usable image and returns `Primary` poster, `Backdrop` and
+  `Logo` (`w500`) for movies/series, the highest-voted season poster, and the highest-voted episode
+  still; a missing images list falls back to the detail's poster/backdrop/still path. Downloaded
+  provider images keep the extension matching their body (PNG stays `.png`, WebP stays `.webp`), so
+  the image route serves the right `Content-Type`, and record a cache tag, dimensions and BlurHash.
+  The plugin protocol carries the same `Images` across the bundled/standalone TMDB plugin boundary.
 - Full native plugin manager and reference-parity plugins page (decision D21,
   [`docs/21-plugin-manager.md`](docs/21-plugin-manager.md)): `internal/pluginmanager` and migration
   `0074_plugins.sql` add repositories, catalog manifests, checksum-verified download/install,
@@ -101,6 +109,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- TMDB series lookups used `Query.SeriesTitle` only, but the scanner supplies a series name in
+  `Query.Title`; a real scan therefore asked `/search/tv?query=` with an empty query and never
+  enriched a series. The provider now accepts `SeriesTitle` or `Title` for the series name, so
+  series metadata, cast photos and artwork apply end to end; seasons and episodes keep resolving
+  their parent series by `SeriesTitle` and by an already-known `Tmdb` ID.
+- Provider images were always written as `.jpg` even when the downloaded body was PNG or WebP,
+  making the image route answer the wrong `Content-Type` and leaving the provider's image refs with
+  no cache tag or BlurHash. Provider images now use the sniffed extension and record tag, dimensions
+  and BlurHash; `Logo` artwork from TMDB can therefore be served and resized as a real PNG.
 - `GET /Shows/NextUp` ("A seguir" on the Android TV home) takes the last episode the user **played** as its starting
   point instead of the last one with a play count, and drops a series for `EnableResumable=false` only when the candidate
   itself has a playback position above zero (`items.nextup.R1`–`R4`, read from the reference source at 12.2). A series

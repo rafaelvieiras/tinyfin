@@ -51,6 +51,7 @@ func writeFile(t *testing.T, path string, content string) {
 // stored Item.
 type fakeProvider struct {
 	imageURL string
+	images   []metadata.Image
 
 	mu      sync.Mutex
 	queries []metadata.Query
@@ -62,10 +63,14 @@ func (f *fakeProvider) Lookup(ctx context.Context, q metadata.Query) (metadata.R
 	f.mu.Unlock()
 	switch q.Kind {
 	case metadata.KindMovie:
+		images := f.images
+		if len(images) == 0 {
+			images = []metadata.Image{{Kind: "Primary", URL: f.imageURL}}
+		}
 		return metadata.Result{
 			Overview:    "A hacker discovers reality is a simulation.",
 			Genres:      []string{"Action", "Science Fiction"},
-			Images:      []metadata.Image{{Kind: "Primary", URL: f.imageURL}},
+			Images:      images,
 			ExternalIDs: map[string]string{"Tmdb": "603"},
 		}, nil
 	case metadata.KindSeries:
@@ -175,6 +180,68 @@ func TestScanLibraryMovies(t *testing.T) {
 // resolver behavior). Two movies are written newest-name-first but with
 // mtimes set to the opposite order, so a pass that only reflects scan order
 // would get this backwards.
+func TestScanLibraryStoresProviderLogoPNGWithMatchingExtension(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "The Matrix (1999)", "movie.mkv"), "not a real video")
+
+	poster := testPosterBytes(t)
+	imgSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		switch r.URL.Path {
+		case "/poster.jpg", "/logo.png":
+			_, _ = w.Write(poster)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer imgSrv.Close()
+
+	st := newTestStore(t)
+	provider := &fakeProvider{images: []metadata.Image{
+		{Kind: "Primary", URL: imgSrv.URL + "/poster.jpg"},
+		{Kind: "Logo", URL: imgSrv.URL + "/logo.png"},
+	}}
+	imageDir := t.TempDir()
+	s := New(st, provider, Config{ImageDir: imageDir, ImageHosts: imageHostsFor(imgSrv)})
+	lib := storage.Library{ID: "lib-movies", Name: "Movies", CollectionType: storage.CollectionTypeMovies, Paths: []string{root}}
+	if err := st.UpsertLibrary(context.Background(), lib); err != nil {
+		t.Fatalf("UpsertLibrary: %v", err)
+	}
+	if _, err := s.ScanLibrary(context.Background(), lib); err != nil {
+		t.Fatalf("ScanLibrary: %v", err)
+	}
+	page, err := st.QueryItems(context.Background(), storage.ItemFilter{
+		LibraryID: &lib.ID, ItemTypes: []storage.ItemType{storage.ItemTypeMovie}, Limit: 10,
+	})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("QueryItems = %+v, %v", page, err)
+	}
+	item := page.Items[0]
+	refs, err := st.GetImageRefs(context.Background(), item.ID, "Logo")
+	if err != nil {
+		t.Fatalf("GetImageRefs(Logo): %v", err)
+	}
+	if len(refs) != 1 {
+		t.Fatalf("len(Logo refs) = %d, want 1", len(refs))
+	}
+	if got := filepath.Ext(refs[0].Path); got != ".png" {
+		t.Errorf("Logo image path extension = %q, want .png (got %s)", got, refs[0].Path)
+	}
+	got, err := os.ReadFile(refs[0].Path)
+	if err != nil {
+		t.Fatalf("reading stored logo: %v", err)
+	}
+	if !bytes.Equal(got, poster) {
+		t.Error("stored PNG logo bytes differ from the downloaded body")
+	}
+	if refs[0].Tag == "" {
+		t.Error("provider image Tag is empty, want a stable non-empty cache tag")
+	}
+	if refs[0].BlurHash == "" {
+		t.Error("provider image BlurHash is empty, want a placeholder hash when decodable")
+	}
+}
+
 func TestScanLibraryMovieDateCreatedFollowsFileModTime(t *testing.T) {
 	root := t.TempDir()
 	olderPath := filepath.Join(root, "A Older Movie (2000)", "movie.mkv")

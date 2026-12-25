@@ -24,6 +24,17 @@ const tmdbImageBase = "https://image.tmdb.org/t/p/original"
 // would be several megabytes for a thumbnail no page ever shows bigger.
 const tmdbProfileBase = "https://image.tmdb.org/t/p/w300"
 
+// tmdbLogoBase is the fixed image bucket for Logo artwork. TMDB's original
+// logo PNGs can be several megabytes wide (often wider than 4000px); w500 is
+// plenty for any client brand strip and stays well inside imagefetch's body
+// ceiling.
+const tmdbLogoBase = "https://image.tmdb.org/t/p/w500"
+
+// tmdbImageLanguage asks TMDB's images resource for the languages this
+// project serves: Brazilian Portuguese, English and language-neutral art.
+// TMDB returns no other language when this is set.
+const tmdbImageLanguage = "pt,en,null"
+
 // TMDBProvider is the direct-provider reference implementation D3 calls
 // for (docs/00-decision-log.md, docs/08) — queries The Movie Database's
 // public v3 REST API directly over HTTP. This is ordinary third-party API
@@ -104,11 +115,34 @@ type tmdbNetwork struct {
 	Name string `json:"name"`
 }
 
+// tmdbImage is one entry of TMDB's images resource. Only the fields the
+// selection rules use are decoded; iso_639_1 is carried for diagnostics and
+// tests even though the request already filters to tmdbImageLanguage.
+type tmdbImage struct {
+	FilePath    string  `json:"file_path"`
+	Width       int     `json:"width"`
+	Height      int     `json:"height"`
+	AspectRatio float64 `json:"aspect_ratio"`
+	Language    string  `json:"iso_639_1"`
+	VoteAverage float64 `json:"vote_average"`
+	VoteCount   int     `json:"vote_count"`
+}
+
+// tmdbImagesResponse mirrors the images resource folded into details via
+// append_to_response=images (season and episode details support it too).
+type tmdbImagesResponse struct {
+	Backdrops []tmdbImage `json:"backdrops"`
+	Posters   []tmdbImage `json:"posters"`
+	Logos     []tmdbImage `json:"logos"`
+	Stills    []tmdbImage `json:"stills"`
+}
+
 type tmdbDetailsResponse struct {
 	tmdbSearchResult
-	Genres   []tmdbGenre   `json:"genres"`
-	Tagline  string        `json:"tagline"`
-	Networks []tmdbNetwork `json:"networks"`
+	Genres   []tmdbGenre        `json:"genres"`
+	Tagline  string             `json:"tagline"`
+	Networks []tmdbNetwork      `json:"networks"`
+	Images   tmdbImagesResponse `json:"images"`
 
 	// LastAirDate/Status are TV-only fields GET /tv/{id} returns natively
 	// — Status feeds lookupSeries' "only set EndDate once the series has
@@ -246,11 +280,12 @@ func creditsToPeople(c tmdbCredits) []Person {
 }
 
 type tmdbEpisodeResponse struct {
-	Name        string  `json:"name"`
-	Overview    string  `json:"overview"`
-	AirDate     string  `json:"air_date"`
-	VoteAverage float64 `json:"vote_average"`
-	StillPath   string  `json:"still_path"`
+	Name        string             `json:"name"`
+	Overview    string             `json:"overview"`
+	AirDate     string             `json:"air_date"`
+	VoteAverage float64            `json:"vote_average"`
+	StillPath   string             `json:"still_path"`
+	Images      tmdbImagesResponse `json:"images"`
 }
 
 // tmdbSeasonResponse mirrors GET /tv/{id}/season/{season_number} — Name is
@@ -260,9 +295,10 @@ type tmdbEpisodeResponse struct {
 // sets a language parameter today, so TMDB's own default (en-US) applies
 // throughout — a possible later enhancement, not this task's scope).
 type tmdbSeasonResponse struct {
-	Name       string `json:"name"`
-	Overview   string `json:"overview"`
-	PosterPath string `json:"poster_path"`
+	Name       string             `json:"name"`
+	Overview   string             `json:"overview"`
+	PosterPath string             `json:"poster_path"`
+	Images     tmdbImagesResponse `json:"images"`
 }
 
 func (p *TMDBProvider) lookupMovie(ctx context.Context, q Query) (Result, error) {
@@ -281,11 +317,14 @@ func (p *TMDBProvider) lookupMovie(ctx context.Context, q Query) (Result, error)
 		return Result{}, ErrNotFound
 	}
 
-	// append_to_response=credits folds /movie/{id}/credits into this same
-	// call — simpler to integrate than a second request, and TMDB's own
-	// documented way to do exactly this (this method's one call stays a
-	// single HTTP round trip either way).
-	details, err := p.get(ctx, fmt.Sprintf("/movie/%d", sr.Results[0].ID), url.Values{"append_to_response": {"credits"}})
+	// append_to_response folds credits and images into this same call —
+	// TMDB's documented way to do exactly this (this method stays a single
+	// HTTP round trip either way). include_image_language limits posters,
+	// backdrops and logos to pt/en/language-neutral art.
+	details, err := p.get(ctx, fmt.Sprintf("/movie/%d", sr.Results[0].ID), url.Values{
+		"append_to_response":     {"credits,images"},
+		"include_image_language": {tmdbImageLanguage},
+	})
 	if err != nil {
 		return Result{}, err
 	}
@@ -312,11 +351,13 @@ func (p *TMDBProvider) lookupSeries(ctx context.Context, q Query) (Result, error
 		return Result{}, err
 	}
 
-	// append_to_response=credits,external_ids folds both /tv/{id}/credits
-	// and /tv/{id}/external_ids into this same call, same technique
-	// lookupMovie uses for credits alone — TMDB accepts a comma-separated
-	// list of resources in one append_to_response parameter.
-	details, err := p.get(ctx, fmt.Sprintf("/tv/%d", id), url.Values{"append_to_response": {"credits,external_ids"}})
+	// append_to_response folds credits, external_ids and images into this
+	// same call, same technique lookupMovie uses — TMDB accepts a
+	// comma-separated list of resources in one append_to_response parameter.
+	details, err := p.get(ctx, fmt.Sprintf("/tv/%d", id), url.Values{
+		"append_to_response":     {"credits,external_ids,images"},
+		"include_image_language": {tmdbImageLanguage},
+	})
 	if err != nil {
 		return Result{}, err
 	}
@@ -361,7 +402,10 @@ func (p *TMDBProvider) lookupEpisode(ctx context.Context, q Query) (Result, erro
 		return Result{}, err
 	}
 
-	body, err := p.get(ctx, fmt.Sprintf("/tv/%d/season/%d/episode/%d", seriesID, q.SeasonNumber, q.EpisodeNumber), nil)
+	body, err := p.get(ctx, fmt.Sprintf("/tv/%d/season/%d/episode/%d", seriesID, q.SeasonNumber, q.EpisodeNumber), url.Values{
+		"append_to_response":     {"images"},
+		"include_image_language": {tmdbImageLanguage},
+	})
 	if err != nil {
 		return Result{}, err
 	}
@@ -373,10 +417,7 @@ func (p *TMDBProvider) lookupEpisode(ctx context.Context, q Query) (Result, erro
 		return Result{}, ErrNotFound
 	}
 
-	var images []Image
-	if e.StillPath != "" {
-		images = append(images, Image{Kind: "Primary", URL: tmdbImageBase + e.StillPath})
-	}
+	images := primaryArtwork(e.Images.Stills, e.StillPath, tmdbImageBase)
 	return Result{
 		Title:            e.Name,
 		Overview:         e.Overview,
@@ -397,7 +438,10 @@ func (p *TMDBProvider) lookupSeason(ctx context.Context, q Query) (Result, error
 		return Result{}, err
 	}
 
-	body, err := p.get(ctx, fmt.Sprintf("/tv/%d/season/%d", seriesID, q.SeasonNumber), nil)
+	body, err := p.get(ctx, fmt.Sprintf("/tv/%d/season/%d", seriesID, q.SeasonNumber), url.Values{
+		"append_to_response":     {"images"},
+		"include_image_language": {tmdbImageLanguage},
+	})
 	if err != nil {
 		return Result{}, err
 	}
@@ -409,10 +453,7 @@ func (p *TMDBProvider) lookupSeason(ctx context.Context, q Query) (Result, error
 		return Result{}, ErrNotFound
 	}
 
-	var images []Image
-	if sn.PosterPath != "" {
-		images = append(images, Image{Kind: "Primary", URL: tmdbImageBase + sn.PosterPath})
-	}
+	images := primaryArtwork(sn.Images.Posters, sn.PosterPath, tmdbImageBase)
 	return Result{
 		Title:       sn.Name,
 		Overview:    sn.Overview,
@@ -433,7 +474,13 @@ func (p *TMDBProvider) resolveSeriesID(ctx context.Context, q Query) (int, error
 		}
 	}
 
-	search, err := p.get(ctx, "/search/tv", url.Values{"query": {q.SeriesTitle}})
+	// Scan sets Title/Year for a series and SeriesTitle for a season or an
+	// episode's parent series; both spellings name the same search term.
+	title := q.SeriesTitle
+	if title == "" {
+		title = q.Title
+	}
+	search, err := p.get(ctx, "/search/tv", url.Values{"query": {title}})
 	if err != nil {
 		return 0, err
 	}
@@ -456,13 +503,7 @@ func detailsToResult(d tmdbDetailsResponse) Result {
 	for _, n := range d.Networks {
 		studios = append(studios, n.Name)
 	}
-	var images []Image
-	if d.PosterPath != "" {
-		images = append(images, Image{Kind: "Primary", URL: tmdbImageBase + d.PosterPath})
-	}
-	if d.BackdropPath != "" {
-		images = append(images, Image{Kind: "Backdrop", URL: tmdbImageBase + d.BackdropPath})
-	}
+	images := artworkImages(d.Images, d.PosterPath, d.BackdropPath)
 	return Result{
 		Overview:        d.Overview,
 		Genres:          genres,
@@ -470,6 +511,82 @@ func detailsToResult(d tmdbDetailsResponse) Result {
 		CommunityRating: d.VoteAverage,
 		Images:          images,
 	}
+}
+
+// tmdbImageUsable rejects empty paths and SVG files. imagefetch only accepts
+// raster image bodies, and a logo in SVG format is not something the client
+// image pipeline can decode as a bitmap anyway.
+func tmdbImageUsable(img tmdbImage) bool {
+	p := strings.ToLower(strings.TrimSpace(img.FilePath))
+	if p == "" || !strings.HasPrefix(p, "/") {
+		return false
+	}
+	return !strings.HasSuffix(p, ".svg")
+}
+
+// betterTMDBImage ranks artwork deterministically: highest TMDB vote first,
+// then vote count, then pixel area, then path. TMDB offers no popularity for
+// artwork beyond those; voting is the community signal it publishes for the
+// image itself.
+func betterTMDBImage(a, b tmdbImage) bool {
+	if a.VoteAverage != b.VoteAverage {
+		return a.VoteAverage > b.VoteAverage
+	}
+	if a.VoteCount != b.VoteCount {
+		return a.VoteCount > b.VoteCount
+	}
+	if a.Width*a.Height != b.Width*b.Height {
+		return a.Width*a.Height > b.Width*b.Height
+	}
+	return a.FilePath < b.FilePath
+}
+
+func pickTMDBImage(candidates []tmdbImage) (tmdbImage, bool) {
+	var best tmdbImage
+	found := false
+	for _, img := range candidates {
+		if !tmdbImageUsable(img) {
+			continue
+		}
+		if !found || betterTMDBImage(img, best) {
+			best, found = img, true
+		}
+	}
+	return best, found
+}
+
+// artworkImages builds the Result.Images list in a stable order: Primary,
+// Backdrop, Logo. Each kind takes TMDB's highest-voted usable image from the
+// folded images resource and falls back to the details response's own path
+// when the images list is absent or contains only SVG files.
+func artworkImages(images tmdbImagesResponse, posterPath, backdropPath string) []Image {
+	var out []Image
+	if img, ok := pickTMDBImage(images.Posters); ok {
+		out = append(out, Image{Kind: "Primary", URL: tmdbImageBase + img.FilePath})
+	} else if posterPath != "" {
+		out = append(out, Image{Kind: "Primary", URL: tmdbImageBase + posterPath})
+	}
+	if img, ok := pickTMDBImage(images.Backdrops); ok {
+		out = append(out, Image{Kind: "Backdrop", URL: tmdbImageBase + img.FilePath})
+	} else if backdropPath != "" {
+		out = append(out, Image{Kind: "Backdrop", URL: tmdbImageBase + backdropPath})
+	}
+	if img, ok := pickTMDBImage(images.Logos); ok {
+		out = append(out, Image{Kind: "Logo", URL: tmdbLogoBase + img.FilePath})
+	}
+	return out
+}
+
+// primaryArtwork is artworkImages for a single picture kind (season posters
+// and episode stills): highest-voted usable image or the detail path.
+func primaryArtwork(candidates []tmdbImage, fallbackPath, base string) []Image {
+	if img, ok := pickTMDBImage(candidates); ok {
+		return []Image{{Kind: "Primary", URL: base + img.FilePath}}
+	}
+	if fallbackPath != "" {
+		return []Image{{Kind: "Primary", URL: base + fallbackPath}}
+	}
+	return nil
 }
 
 func yearParam(year int) string {
