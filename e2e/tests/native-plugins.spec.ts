@@ -56,8 +56,8 @@ test('native plugins: drawer link, running TMDB plugin and confirmed restart', a
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	await expect(card.locator('[data-tfp-status="ready"]')).toHaveText('Ready');
 	await expect(card).toContainText('subprocess');
-	await expect(card).toContainText('configured');
-	await expect(card).toContainText('tinyfin-plugin-tmdb');
+	await expect(card).toContainText('bundled');
+	await expect(card).not.toContainText('tinyfin-plugin-tmdb');
 	await expect(page.locator('.tfp-wrap')).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -93,7 +93,7 @@ test('native plugins: failed, disabled, empty and error states', async ({ page, 
 	const readyItem = {
 		id: 'tmdb', kind: 'metadata', name: 'tmdb', display_name: 'TMDB',
 		description: 'Fetch movie, series and episode metadata and artwork from TMDB.',
-		mode: 'subprocess', source: 'configured', status: 'ready',
+		mode: 'subprocess', source: 'bundled', status: 'ready',
 		executable: '/opt/tinyfin/plugins/tinyfin-plugin-tmdb', version: '1', protocol: 1,
 		restartable: true, restarts: 0, started_at: '2026-12-24T12:00:00Z', last_error: '',
 	};
@@ -131,7 +131,6 @@ test('native plugins: failed, disabled, empty and error states', async ({ page, 
 	await page.getByRole('button', { name: 'Refresh' }).click();
 	card = page.locator('[data-tfp-plugin="tmdb"]');
 	await expect(card.locator('[data-tfp-status="disabled"]')).toHaveText('Disabled');
-	await expect(card).toContainText('TINYFIN_METADATA_PLUGIN');
 	await expect(card).toContainText('TINYFIN_TMDB_API_KEY');
 	await expect(card.getByRole('button', { name: 'Restart plugin' })).toHaveCount(0);
 

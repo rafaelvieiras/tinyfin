@@ -21,6 +21,7 @@ func openMetadataProvider(ctx context.Context, cfg Config) (metadata.Provider, i
 	if cfg.MetadataPluginPath != "" {
 		p, err := pluginhost.Open(ctx, pluginhost.Options{
 			Path:   cfg.MetadataPluginPath,
+			Args:   cfg.MetadataPluginArgs,
 			Config: json.RawMessage(cfg.MetadataPluginConfig),
 		})
 		if err != nil {
@@ -157,9 +158,13 @@ func (s *Server) registerMetadataPlugin(cfg Config, mgr *metadataProviderManager
 				}
 				return pluginregistry.Status{Mode: "disabled", Source: "built-in", State: "disabled"}
 			}
+			source := "configured"
+			if cfg.MetadataPluginBundled {
+				source = "bundled"
+			}
 			st := pluginregistry.Status{
 				Mode:       "subprocess",
-				Source:     "configured",
+				Source:     source,
 				Executable: cfg.MetadataPluginPath,
 			}
 			ps := mgr.Status()

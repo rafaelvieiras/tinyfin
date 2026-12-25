@@ -24,9 +24,9 @@ The registry entry reports:
 | `display_name` | Human label (`TMDB`) |
 | `description` | One sentence about what the plugin provides |
 | `mode` | `subprocess`, `in-process` or `disabled` |
-| `source` | `configured` for a subprocess executable, `built-in` for the in-process/disabled fallback |
+| `source` | `configured` for an external subprocess executable, `bundled` for the embedded plugin launched from the server executable (`docs/20`), `built-in` for the in-process/disabled fallback |
 | `status` | `ready`, `failed` or `disabled` |
-| `executable` | Absolute path of the configured subprocess (empty for in-process/disabled) |
+| `executable` | Absolute path of the subprocess executable; for a bundled plugin, the server executable itself re-entered as `plugin <name>` (empty for in-process/disabled) |
 | `version` | Version reported by the plugin handshake (empty when unavailable) |
 | `protocol` | Protocol version reported by the handshake (0 when unavailable) |
 | `restartable` | True when the entry owns a subprocess that can be restarted |
@@ -34,9 +34,11 @@ The registry entry reports:
 | `started_at` | Time of the most recent successful start (`null` when unavailable) |
 | `last_error` | Last startup/transport failure message (empty while healthy) |
 
-Provider selection remains the one in `docs/18`: a configured plugin path and TMDB key run the
-subprocess plugin; no plugin path and a TMDB key run the in-process provider; a configured plugin
-that fails to start becomes a `plugin_unavailable` provider; no key leaves enrichment disabled.
+Provider selection remains the one in `docs/18` and `docs/20`: an explicit plugin path and TMDB
+key run the external subprocess plugin (`configured`); no plugin path and a TMDB key run the
+bundled TMDB plugin from the server executable (`bundled`); an unresolvable executable path falls
+back to the in-process provider; a plugin that fails to start becomes a `plugin_unavailable`
+provider; no key leaves enrichment disabled.
 
 A subprocess entry's status reads the live host client: `ready` while the child is alive, `failed`
 with the last transport or startup error while it is dead or failed to initialize, and `restarts`
@@ -110,7 +112,7 @@ as `tinyfin-keys.js`:
   process is replaced; after success the card refreshes and shows a status message, after failure
   the problem detail is shown inline;
 - for the disabled state, a callout explaining that metadata enrichment needs
-  `TINYFIN_METADATA_PLUGIN`/`-metadata-plugin` and `TINYFIN_TMDB_API_KEY`/`-tmdb-api-key`;
+  `TINYFIN_TMDB_API_KEY`/`-tmdb-api-key` (an external plugin path remains optional);
 - keyboard focus visible, labels on every action, touch targets at least 38 px, one column below
   700 px, and no horizontal overflow at 1440, 1024 and 390 px.
 
@@ -150,7 +152,8 @@ page only reports whether a plugin is configured and whether it is healthy.
   non-admin session `403`, key without scope `403` plus usage row, `404`/`409`/`500` problems,
   configuration pages list both entries, fragments/modules resolve, shell asset tests.
 - `cmd/tinyfin`: wired integration creates a session key, reads the plugin registry, restarts the
-  real TMDB plugin subprocess, and checks the page routes and `-native-ui=false` fallback.
+  real TMDB plugin subprocess, checks the page routes and `-native-ui=false` fallback, and
+  exercises the bundled plugin via self-execution (registry `source: "bundled"`).
 - `e2e/tests/native-plugins.spec.ts`: real jellyfin-web shell shows the Plugins link, the page
-  renders the running plugin, restart confirmation dialog works, and the disabled/error/empty
-  states and responsive layout are checked with Playwright.
+  renders the running bundled plugin, restart confirmation dialog works, and the
+  disabled/error/empty states and responsive layout are checked with Playwright.

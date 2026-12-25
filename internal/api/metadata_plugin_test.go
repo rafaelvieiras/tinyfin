@@ -212,6 +212,27 @@ func TestPluginRegistryModes(t *testing.T) {
 			t.Fatalf("snapshot leaked the plugin config: %+v", snap)
 		}
 	})
+	t.Run("bundled subprocess", func(t *testing.T) {
+		bin := buildTMDBPlugin(t)
+		reg := pluginregistry.New()
+		srv := startTestServer(t, newStore(t), Config{
+			Plugins: reg, MetadataPluginPath: bin, MetadataPluginArgs: []string{"plugin", "tmdb"},
+			MetadataPluginBundled: true, MetadataPluginConfig: `{"api_key":"bundled-secret"}`, DataDir: t.TempDir(),
+		})
+		snap := one(t, reg)
+		if snap.Status.Mode != "subprocess" || snap.Status.Source != "bundled" || snap.Status.State != "ready" ||
+			!snap.Restartable || snap.Status.Executable != bin {
+			t.Fatalf("bundled snapshot = %+v", snap)
+		}
+		if strings.Contains(fmt.Sprintf("%+v", snap), "bundled-secret") {
+			t.Fatalf("snapshot leaked the plugin config: %+v", snap)
+		}
+		restarted, err := reg.Restart(context.Background(), "tmdb")
+		if err != nil || restarted.Status.State != "ready" || restarted.Status.Restarts != 1 {
+			t.Fatalf("Restart = %+v, %v", restarted, err)
+		}
+		srv.Shutdown()
+	})
 	t.Run("running subprocess and restart", func(t *testing.T) {
 		bin := buildTMDBPlugin(t)
 		reg := pluginregistry.New()

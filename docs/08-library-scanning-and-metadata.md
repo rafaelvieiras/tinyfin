@@ -28,11 +28,14 @@ composes the result into the shape the API surface needs.
   redesign, ahead of opening the project to outside users — see **D11** in `00-decision-log.md`
   for the specific constraints this imposes.
 - That move is implemented: `docs/18-metadata-plugins.md` defines the stdio JSON-RPC protocol
-  (decision **D18**), the host in `internal/metadata/pluginhost`, and the first plugin
-  `cmd/tinyfin-plugin-tmdb` (the existing TMDB provider behind the protocol). The in-process
-  provider remains the standalone fallback when no plugin path is configured. The configured plugin's status is exposed through the native registry
-  (`GET /v1/plugins`, [`docs/19-plugins-registry.md`](19-plugins-registry.md)) and the
-  `tinyfin-plugins` dashboard page.
+  (decision **D18**), the host in `internal/metadata/pluginhost`, and the first plugin from the
+  existing TMDB provider. `docs/20-bundled-plugins.md` (decision **D20**) embeds that plugin in
+  the server executable (`tinyfin plugin tmdb`) so every install ships the supported set; the
+  standalone `cmd/tinyfin-plugin-tmdb` and an explicit `-metadata-plugin` path remain for
+  external plugins. The in-process provider remains the fallback when no plugin can start. The
+  plugin's status is exposed through the native registry (`GET /v1/plugins`,
+  [`docs/19-plugins-registry.md`](19-plugins-registry.md)) and the `tinyfin-plugins` dashboard
+  page.
 
 ## Local-vs-remote precedence (validated against the reference server)
 

@@ -43,11 +43,13 @@ a store the API/metadata role reads and writes, implemented in-process by defaul
   mode, a network call in a split deployment) and streams the result back to the client.
 - Reads/writes session and realtime state (`06`) — active sessions, SyncPlay groups, live
   progress — through its own pluggable interface, independent of the storage driver choice.
-- Metadata enrichment uses the small `Provider` interface (`08`). It is in-process by default;
-  a configured plugin runs as a child process speaking stdio JSON-RPC (`18`), so a plugin fault
-  is isolated from the server process. A process-local registry reports the configured metadata plugin to the native `/v1` surface
-  and the dashboard page (`19`); the provider manager lets a restart replace the child without
-  rebuilding the scanner.
+- Metadata enrichment uses the small `Provider` interface (`08`). The supported TMDB plugin is
+  bundled inside the server executable and runs as a child process speaking stdio JSON-RPC (`18`,
+  `20`); an external executable can replace it with `-metadata-plugin`. A plugin fault is
+  isolated from the server process, and the in-process provider remains a fallback. A
+  process-local registry reports the metadata plugin to the native `/v1` surface and the
+  dashboard page (`19`); the provider manager lets a restart replace the child without rebuilding
+  the scanner.
 
 ## Transcode worker role
 

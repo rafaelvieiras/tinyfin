@@ -48,9 +48,10 @@ publicly observable wire protocol, the same way Samba implements SMB.
 - **No media organizer.** Cataloging, artwork curation and multi-source metadata belong to an
   external tool used as an optional provider.
 - **No Live TV, DVR, DLNA, general-purpose plugin loader or offline sync.** Out of scope for now.
-  A configured metadata provider can run as a subprocess plugin
-  ([`docs/18`](docs/18-metadata-plugins.md)), with a native status/restart API and a dashboard page
-  ([`docs/19`](docs/19-plugins-registry.md)).
+  The supported metadata plugin runs as a subprocess plugin
+  ([`docs/18`](docs/18-metadata-plugins.md)), is embedded in the server executable in every
+  install ([`docs/20`](docs/20-bundled-plugins.md)), and has a native status/restart API and a
+  dashboard page ([`docs/19`](docs/19-plugins-registry.md)).
 
 ## Quick start
 
@@ -136,7 +137,7 @@ Every flag has a default. `-h` prints the authoritative list.
 | `-scan-library-parallelism` | `TINYFIN_SCAN_LIBRARY_PARALLELISM` | `3` | Libraries scanned at once |
 | `-scan-force-probe` | `TINYFIN_SCAN_FORCE_PROBE` | off | Probe every file again, even when size and mtime did not change |
 | `-tmdb-api-key` | `TINYFIN_TMDB_API_KEY` | empty | Turns on TMDB enrichment. Without it the scan is catalog-only |
-| `-metadata-plugin` | `TINYFIN_METADATA_PLUGIN` | built-in image path | Metadata plugin executable (`tinyfin-plugin-tmdb`); empty falls back to the in-process TMDB provider |
+| `-metadata-plugin` | `TINYFIN_METADATA_PLUGIN` | empty | External metadata plugin executable. Empty uses the bundled TMDB plugin embedded in the `tinyfin` binary when a TMDB key is set; without a key enrichment is off |
 
 ## How it works
 
@@ -200,6 +201,7 @@ Per controller and per subsystem, with what the reference does and what Tinyfin 
 | [`docs/13-divergences.md`](docs/13-divergences.md) | Every deliberate difference from the reference |
 | [`docs/18-metadata-plugins.md`](docs/18-metadata-plugins.md) | Metadata provider subprocess protocol and the first plugin |
 | [`docs/19-plugins-registry.md`](docs/19-plugins-registry.md) | Metadata plugin registry, native routes and plugins page |
+| [`docs/20-bundled-plugins.md`](docs/20-bundled-plugins.md) | Bundled plugins shipped inside the server executable |
 | [`docs/COVERAGE.md`](docs/COVERAGE.md) | Route by route, feature by feature |
 | [`docs/contract/README.md`](docs/contract/README.md) | Executable contract: specs, scenarios and runner |
 

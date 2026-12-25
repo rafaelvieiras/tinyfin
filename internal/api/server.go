@@ -106,9 +106,19 @@ type Config struct {
 	TMDBAPIKey string
 
 	// MetadataPluginPath is a metadata plugin executable started as a
-	// subprocess (docs/18-metadata-plugins.md, D18). Empty uses the
-	// in-process TMDBProvider or NoopProvider above.
+	// subprocess (docs/18-metadata-plugins.md, D18, docs/20-bundled-plugins.md).
+	// Empty uses the in-process TMDBProvider or NoopProvider above.
 	MetadataPluginPath string
+
+	// MetadataPluginArgs are arguments passed to MetadataPluginPath. For the
+	// bundled plugin they are `plugin tmdb` (docs/20); configuration never
+	// travels here.
+	MetadataPluginArgs []string
+
+	// MetadataPluginBundled marks MetadataPluginPath as the server executable
+	// re-entered as a bundled plugin, reported as source "bundled" in the
+	// registry instead of "configured".
+	MetadataPluginBundled bool
 
 	// MetadataPluginConfig is the raw JSON object passed once to the
 	// plugin's initialize request. It may carry credentials (for the TMDB

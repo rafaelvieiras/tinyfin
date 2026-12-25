@@ -14,6 +14,9 @@ The host starts the plugin executable directly, with no shell and no argument in
 tinyfin --metadata-plugin /path/to/tinyfin-plugin-tmdb
 ```
 
+The server executable also carries the bundled TMDB plugin (`docs/20-bundled-plugins.md`); the
+host starts it as `tinyfin plugin tmdb`, using the same protocol described below.
+
 The plugin's stdin and stdout carry newline-delimited JSON-RPC 2.0 messages. Stdout is reserved for
 protocol messages; logs go to stderr. There is no listening socket, no TCP port, no handshake
 cookie and no shared address space. Pipes are private to the parent and child, so no local
@@ -127,23 +130,24 @@ behind the protocol without changing its lookup behavior or its tests. Its `init
 `api_key` is required. `base_url` is optional (empty means the public TMDB API); it exists for a
 compatible proxy and for deterministic tests. The plugin reports `name: "tmdb"`, `version: "1"`.
 
-The server selects the provider in this order:
+The server selects the provider in this order (fully specified in `docs/20-bundled-plugins.md`):
 
-1. `-metadata-plugin` (env `TINYFIN_METADATA_PLUGIN`, or the image's default
-   `/usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb` when that file exists) **and** a non-empty
-   `-tmdb-api-key` / `TINYFIN_TMDB_API_KEY`: start the subprocess plugin with
-   `{"api_key": "..."}`.
-2. No plugin path and a TMDB key: use the existing in-process `metadata.TMDBProvider` (standalone
-   single-binary development, and the pre-plugin behavior).
-3. A configured plugin that fails to start or initialize: use a provider that returns a
-   `plugin_unavailable` `ProviderError` on every lookup and log the startup error. A
+1. `-metadata-plugin` (env `TINYFIN_METADATA_PLUGIN`) names an external executable **and** a
+   non-empty `-tmdb-api-key` / `TINYFIN_TMDB_API_KEY`: start that subprocess plugin with
+   `{"api_key": "..."}` (`source: "configured"`).
+2. No explicit plugin path and a TMDB key: start the bundled TMDB plugin from the server
+   executable as `tinyfin plugin tmdb` (`source: "bundled"`).
+3. If the server executable path cannot be resolved while a key is set: fall back to the
+   in-process `metadata.TMDBProvider` (`source: "built-in"`).
+4. No key: `metadata.NoopProvider`.
+5. A configured or bundled plugin that fails to start or initialize: use a provider that returns
+   a `plugin_unavailable` `ProviderError` on every lookup and log the startup error. A
    misconfigured optional provider must not take the compatibility server down, and must not
    silently count as a successful miss.
-4. No key: `metadata.NoopProvider`.
 
-The build image compiles `tinyfin-plugin-tmdb` and places it at the default path, so Docker
-deployments use the subprocess automatically; building only the `tinyfin` binary still works
-without the plugin.
+The Docker image no longer copies a separate plugin file; the server executable carries the
+bundled set (`docs/20-bundled-plugins.md`). `cmd/tinyfin-plugin-tmdb` still builds the standalone
+plugin for external hosts and protocol tests.
 
 ## Tests
 
@@ -158,11 +162,16 @@ without the plugin.
 - `internal/api`: `TestMetadataProviderSelection` asserts the Noop/in-process/broken-plugin
   choices and `TestMetadataProviderUsesTMDBPlugin` builds the real plugin, points it at a local
   TMDB fake and checks a lookup through `newMetadataProvider` (the server wiring).
+- `internal/plugin/bundled` and `cmd/tinyfin`: bundled plugin names/command, dispatch and
+  self-execution through `cmd/tinyfin`'s test binary, lookup against a local TMDB fake,
+  registry `source: "bundled"` and restart (`docs/20`).
 
 ## Deliberate scope limits
 
 This is not a general-purpose plugin loader (D8 remains in force). The metadata provider registry
-and its dashboard page are specified separately in [`docs/19-plugins-registry.md`](19-plugins-registry.md)
-(decision **D19**); there is still no package installation, repository or configuration editor. One
-executable configured by one flag is the whole execution surface here. A plugin is operator-supplied code
+and its dashboard page are specified in [`docs/19-plugins-registry.md`](19-plugins-registry.md)
+(decision **D19**); bundled shipping is specified in
+[`docs/20-bundled-plugins.md`](20-bundled-plugins.md) (decision **D20**). There is still no package
+installation, repository or configuration editor. External plugins are selected by one flag;
+bundled plugins are compiled into the server executable. A plugin is operator-supplied code
 running with the server's OS permissions; Tinyfin does not sandbox it beyond process isolation.

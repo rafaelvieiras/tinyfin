@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"io"
@@ -23,6 +22,7 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/api"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/logfile"
+	"github.com/rafaelvieiras/tinyfin/internal/plugin/bundled"
 	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
 )
 
@@ -74,6 +74,13 @@ func splitList(raw string) []string {
 }
 
 func main() {
+	if handled, err := runBundledPlugin(os.Args[1:]); handled {
+		if err != nil {
+			log.Printf("tinyfin %s: %v", bundled.CommandName, err)
+			os.Exit(1)
+		}
+		return
+	}
 	dataPath := flag.String("data", "tinyfin.db", "path to the SQLite database file")
 	addr := flag.String("addr", ":8096", "address to listen on")
 	// Client discovery: the UDP port a Jellyfin client broadcasts to when it
@@ -110,10 +117,9 @@ func main() {
 			"empty disables remote enrichment — the scanner still catalogs every item from "+
 			"filename-derived data alone (internal/scan's package doc comment). Overridable via TINYFIN_TMDB_API_KEY.")
 	metadataPlugin := flag.String("metadata-plugin", envOrDefault("TINYFIN_METADATA_PLUGIN", ""),
-		"path to a metadata provider plugin executable (docs/18-metadata-plugins.md). "+
-			"Empty uses /usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb when that file exists; "+
-			"without a plugin path the in-process TMDB provider remains the fallback. "+
-			"Overridable via TINYFIN_METADATA_PLUGIN.")
+		"path to an external metadata provider plugin executable (docs/18-metadata-plugins.md). "+
+			"Empty uses the bundled TMDB plugin embedded in this executable when a TMDB key is set; "+
+			"without a key remote enrichment is disabled. Overridable via TINYFIN_METADATA_PLUGIN.")
 	noQuickConnect := flag.Bool("no-quickconnect", envOrDefault("TINYFIN_NO_QUICKCONNECT", "") != "",
 		"disable the QuickConnect sign-in flow (enabled by default). Set TINYFIN_NO_QUICKCONNECT to any non-empty value for the same effect.")
 	scanConc := flag.Int("scan-concurrency", envInt("TINYFIN_SCAN_CONCURRENCY", 0),
@@ -139,23 +145,8 @@ func main() {
 			"mount on every request. Overridable via TINYFIN_IMAGE_CACHE_MB.")
 	flag.Parse()
 
-	resolvedMetadataPlugin := *metadataPlugin
-	if resolvedMetadataPlugin == "" {
-		const bundledMetadataPlugin = "/usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb"
-		if info, err := os.Stat(bundledMetadataPlugin); err == nil && !info.IsDir() {
-			resolvedMetadataPlugin = bundledMetadataPlugin
-		}
-	}
-	metadataPluginConfig := ""
-	if resolvedMetadataPlugin != "" && *tmdbAPIKey != "" {
-		raw, err := json.Marshal(map[string]string{"api_key": *tmdbAPIKey})
-		if err != nil {
-			log.Fatalf("tinyfin: encoding metadata plugin config: %v", err)
-		}
-		metadataPluginConfig = string(raw)
-	} else if *tmdbAPIKey == "" {
-		resolvedMetadataPlugin = ""
-	}
+	resolvedMetadataPlugin, resolvedMetadataPluginArgs, metadataPluginConfig, metadataPluginBundled :=
+		resolveMetadataPlugin(*metadataPlugin, *tmdbAPIKey)
 
 	// Tee the log into <data dir>/log/log_YYYYMMDD.log so the admin log
 	// routes (GET /System/Logs) have files to serve.
@@ -229,6 +220,8 @@ func main() {
 		TrickplayConcurrency:   *trickplayConc,
 		TMDBAPIKey:             *tmdbAPIKey,
 		MetadataPluginPath:     resolvedMetadataPlugin,
+		MetadataPluginArgs:     resolvedMetadataPluginArgs,
+		MetadataPluginBundled:  metadataPluginBundled,
 		MetadataPluginConfig:   metadataPluginConfig,
 		DataDir:                filepath.Dir(*dataPath),
 		WebDir:                 resolvedWebDir,

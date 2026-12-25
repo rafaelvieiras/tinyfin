@@ -222,10 +222,10 @@ what starting Phase 1 actually requires next.
       `internal/plugin` implements newline-delimited JSON-RPC 2.0 over stdin/stdout (handshake with
       version/config, multiplexed lookup, cancel notification, shutdown, crash isolation/restart);
       `internal/metadata/pluginhost` maps it to `metadata.Provider`; `cmd/tinyfin-plugin-tmdb` wraps
-      the existing TMDB provider as the first plugin. `-metadata-plugin` selects the executable,
-      the image bundles it at the default path, and the in-process provider remains the fallback.
-      Covered by subprocess tests (multiplexing, cancellation, crash/restart, error mapping) and an
-      end-to-end plugin binary test against a local TMDB fake.
+      the existing TMDB provider as the first plugin. `-metadata-plugin` selects an external
+      executable; D20 below later embeds it in the server executable. The in-process provider
+      remains the fallback. Covered by subprocess tests (multiplexing, cancellation, crash/restart,
+      error mapping) and an end-to-end plugin binary test against a local TMDB fake.
 - [x] Metadata plugin registry and plugins page (**D19**, `docs/19-plugins-registry.md`):
       `internal/pluginregistry` holds the TMDB entry with live status and restart callbacks;
       `GET /v1/plugins`, `GET /v1/plugins/{id}` and `POST /v1/plugins/{id}/restart` are scoped
@@ -235,6 +235,16 @@ what starting Phase 1 actually requires next.
       Advanced -> Plugins** link show mode/source/health/version/restarts and confirm restarts;
       compatibility `/Plugins`, `/Packages` and `/Repositories` stay empty. Covered by unit,
       HTTP, race, integration and Playwright tests.
+- [x] Bundled plugins in every install (**D20**, `docs/20-bundled-plugins.md`): the `tinyfin`
+      executable is multi-call (`tinyfin plugin tmdb`) and serves the bundled metadata plugin over
+      the unchanged stdio JSON-RPC protocol, dispatched before flag parsing or server setup.
+      `internal/plugin/bundled` holds the plugin set shared with `cmd/tinyfin-plugin-tmdb`. With a
+      TMDB key and no explicit `-metadata-plugin`, the server starts its own executable as the
+      plugin child (`source: "bundled"`); explicit external paths still win (`configured`), the
+      registry reports the live child and restarts it with the same args/config, and config never
+      enters argv. The Docker image no longer copies a separate plugin file; standalone binaries
+      and the image carry the same supported plugins. Covered by bundled-package, self-exec lookup,
+      registry/restart and Playwright tests.
 - [x] Library scanner (`internal/scan`, docs/08's "minimum needed to serve a browsable catalog" —
       previously only covered ad hoc by the throwaway, uncommitted `cmd/devseed`): walks a
       library's configured paths, identifies each item via the Kodi/Jellyfin filename convention

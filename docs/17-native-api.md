@@ -329,7 +329,7 @@ feedback, a revoke confirmation, and a usage summary plus recent-activity table 
 - `e2e/tests/native-keys.spec.ts` — Playwright against a real unmodified jellyfin-web build
   (drawer group, warning, page create/show-once/revoke, key over HTTP, revoke gives 401).
 - `e2e/tests/native-plugins.spec.ts` — Playwright for the plugins page: drawer link, running
-  TMDB plugin with confirmed restart, failed/disabled/empty/error states and mobile layout.
+  bundled TMDB plugin with confirmed restart, failed/disabled/empty/error states and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 

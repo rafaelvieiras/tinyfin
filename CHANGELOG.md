@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bundled metadata plugins in every install (decision D20, [`docs/20-bundled-plugins.md`](docs/20-bundled-plugins.md)):
+  the `tinyfin` executable is multi-call and serves the embedded TMDB plugin as `tinyfin plugin tmdb`
+  over the existing stdio JSON-RPC protocol, without an extracted file or a second build artifact. With a
+  TMDB key and no explicit `-metadata-plugin`, the server starts the bundled plugin from its own
+  executable, reports `mode: "subprocess"`, `source: "bundled"` and that executable path in the plugin
+  registry, and restarts it with the same arguments and configuration. An explicit `-metadata-plugin`
+  still selects an external executable (`source: "configured"`), and the standalone
+  `cmd/tinyfin-plugin-tmdb` remains. The Docker image stops copying a separate plugin file and uses the
+  embedded plugin; the plugins page disabled guidance now names only the TMDB API key. The fixed
+  `/usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb` default path is removed.
 - A native metadata plugin registry and dashboard page (decision D19, [`docs/19-plugins-registry.md`](docs/19-plugins-registry.md)):
   `GET /v1/plugins` and `GET /v1/plugins/{id}` require the admin-only `system:read` scope and report the
   TMDB plugin entry (mode, source, status, executable, handshake version/protocol, restart count, start time,
@@ -27,10 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   concurrent `lookup` calls, cancels in-flight calls on context end, drains stderr into the log, restarts a crashed
   plugin on a bounded backoff, and shuts it down on server Close. `ErrNotFound` and `*ProviderError` cross the wire as
   typed error codes; transport/protocol faults and context deadlines map to stable `ProviderError` codes. The first
-  plugin is `tinyfin-plugin-tmdb`, wrapping the existing TMDB provider; `-metadata-plugin` (or the image default
-  `/usr/lib/tinyfin/plugins/tinyfin-plugin-tmdb`) selects it when a TMDB key is configured, while an empty path keeps
-  the in-process provider and a broken plugin reports `plugin_unavailable` instead of silently missing. The Docker
-  image builds and bundles the plugin.
+  plugin is `tinyfin-plugin-tmdb`, wrapping the existing TMDB provider; `-metadata-plugin` selects an external
+  executable when a TMDB key is configured, while an empty path keeps the in-process fallback and a broken plugin
+  reports `plugin_unavailable` instead of silently missing. D20 below embeds the plugin in the server executable.
 - A native Tinyfin API under `/v1` (decision D17, [`docs/17-native-api.md`](docs/17-native-api.md)): API keys that belong
   to a user, carry a granular scope list, expire, hash their secret (shown once on creation and rotation) and keep a
   throttled usage trail of mutations and denials. `/v1` accepts only native keys (`Authorization: Bearer tfk_...`) and

@@ -383,7 +383,7 @@ function buildPage(view) {
         if (status === 'disabled') {
             const callout = el('div', 'tfp-callout');
             callout.appendChild(warningIcon());
-            const text = el('span', '', 'Metadata enrichment is off. Start Tinyfin with TINYFIN_METADATA_PLUGIN (-metadata-plugin) and TINYFIN_TMDB_API_KEY (-tmdb-api-key) to enable the bundled TMDB plugin.');
+            const text = el('span', '', 'Metadata enrichment is off. Set TINYFIN_TMDB_API_KEY (-tmdb-api-key) to enable the bundled TMDB plugin.');
             callout.appendChild(text);
             body.appendChild(callout);
         }
