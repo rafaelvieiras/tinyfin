@@ -330,3 +330,72 @@ func TestClientInitializeFailures(t *testing.T) {
 		t.Fatal("NewClient with missing executable succeeded")
 	}
 }
+
+func TestClientStatusAndRestart(t *testing.T) {
+	c, _ := startHelper(t, json.RawMessage(`{}`))
+	status := c.Status()
+	if !status.Running || status.Info.Name != "helper" || status.Info.Protocol != ProtocolVersion {
+		t.Fatalf("initial status = %+v", status)
+	}
+	if status.Restarts != 0 || status.LastError != "" || status.StartedAt.IsZero() {
+		t.Fatalf("initial status counters = %+v", status)
+	}
+	var first struct {
+		PID int `json:"pid"`
+	}
+	if err := c.Call(context.Background(), "pid", nil, &first); err != nil {
+		t.Fatalf("pid: %v", err)
+	}
+
+	// Crash the child and observe the failed status.
+	var dummy map[string]any
+	if err := c.Call(context.Background(), "echo", map[string]any{"crash": true}, &dummy); err == nil {
+		t.Fatal("crash call succeeded")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		status = c.Status()
+		if !status.Running && status.LastError != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status after crash = %+v", status)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Restart replaces the process immediately, resets the error and counts
+	// the successful start as a restart.
+	if err := c.Restart(context.Background()); err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	status = c.Status()
+	if !status.Running || status.Restarts != 1 || status.LastError != "" {
+		t.Fatalf("status after restart = %+v", status)
+	}
+	var second struct {
+		PID int `json:"pid"`
+	}
+	if err := c.Call(context.Background(), "pid", nil, &second); err != nil {
+		t.Fatalf("pid after restart: %v", err)
+	}
+	if second.PID == first.PID {
+		t.Fatalf("pid did not change: %d", first.PID)
+	}
+
+	if err := c.Restart(context.Background()); err != nil {
+		t.Fatalf("second Restart: %v", err)
+	}
+	if status = c.Status(); status.Restarts != 2 {
+		t.Fatalf("restarts after second restart = %d, want 2", status.Restarts)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := c.Restart(context.Background()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Restart after Close = %v, want ErrClosed", err)
+	}
+	if status = c.Status(); status.Running || status.LastError == "" {
+		t.Fatalf("status after Close = %+v", status)
+	}
+}

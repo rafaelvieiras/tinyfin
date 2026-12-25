@@ -29,8 +29,7 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/chapterimg"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/imagefetch"
-	"github.com/rafaelvieiras/tinyfin/internal/metadata"
-	"github.com/rafaelvieiras/tinyfin/internal/metadata/pluginhost"
+	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scan"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
@@ -115,6 +114,11 @@ type Config struct {
 	// plugin's initialize request. It may carry credentials (for the TMDB
 	// plugin: {"api_key":"..."}); it never appears in process arguments.
 	MetadataPluginConfig string
+
+	// Plugins is the process-local registry exposed by /v1/plugins and the
+	// plugins page (docs/19). Nil leaves the server's native surface with
+	// an empty registry.
+	Plugins *pluginregistry.Registry
 
 	// ScanFFprobePath is the ffprobe binary internal/scan uses to extract
 	// technical media info while cataloging. Empty means "ffprobe" on
@@ -293,28 +297,8 @@ type Server struct {
 	// providerCloser closes a metadata plugin subprocess on Shutdown.
 	providerCloser    io.Closer
 	providerCloseOnce sync.Once
-}
-
-// newMetadataProvider chooses the metadata provider from cfg (docs/18):
-// a configured plugin path wins, a start failure becomes a plugin_unavailable
-// provider instead of silently acting like a miss, and no plugin path keeps
-// the existing in-process TMDB or Noop provider.
-func newMetadataProvider(cfg Config) (metadata.Provider, io.Closer) {
-	if cfg.MetadataPluginPath != "" {
-		p, err := pluginhost.Open(context.Background(), pluginhost.Options{
-			Path:   cfg.MetadataPluginPath,
-			Config: json.RawMessage(cfg.MetadataPluginConfig),
-		})
-		if err != nil {
-			log.Printf("tinyfin: starting metadata plugin %s: %v", cfg.MetadataPluginPath, err)
-			return pluginhost.Failed(err), nil
-		}
-		return p, p
-	}
-	if cfg.TMDBAPIKey != "" {
-		return metadata.NewTMDBProvider(cfg.TMDBAPIKey), nil
-	}
-	return metadata.NoopProvider{}, nil
+	// plugins is the shared plugin registry (docs/19); nil is an empty one.
+	plugins *pluginregistry.Registry
 }
 
 // NewServer builds a Server backed by store, applying cfg defaults where
@@ -330,7 +314,7 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		cfg.ServerID = n
 	}
 
-	provider, providerCloser := newMetadataProvider(cfg)
+	providerManager := newMetadataProviderManager(cfg)
 
 	s := &Server{
 		store: store,
@@ -346,7 +330,7 @@ func NewServer(store storage.Store, cfg Config) *Server {
 			// directory nobody owns (issue #78 sweeps them at startup)
 			WorkDir: cfg.DataDir,
 		}),
-		scanner: scan.New(store, provider, scan.Config{
+		scanner: scan.New(store, providerManager, scan.Config{
 			FFprobePath:      cfg.ScanFFprobePath,
 			ImageDir:         cfg.ScanImageDir,
 			ImageHosts:       cfg.ImageHosts,
@@ -364,8 +348,10 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		quick:              newQuickConnectState(),
 		pinLimit:           newPinThrottle(),
 		native:             cfg.Native,
-		providerCloser:     providerCloser,
+		providerCloser:     providerManager,
+		plugins:            cfg.Plugins,
 	}
+	s.registerMetadataPlugin(cfg, providerManager)
 	// Sessions persisted by a previous run are listed again before any client
 	// reports (sessions.go's restore): a restart must not empty GET /Sessions.
 	s.sessions.restore(context.Background())

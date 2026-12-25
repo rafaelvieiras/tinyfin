@@ -172,19 +172,30 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 		t.Fatalf("GET /web/ConfigurationPages?enableInMainMenu=true = %d %s", status, raw)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPages", adminAuth, nil)
-	if status != http.StatusOK || !strings.Contains(string(raw), `"Name":"tinyfin-keys"`) || !strings.Contains(string(raw), `"EnableInMainMenu":false`) {
+	if status != http.StatusOK || !strings.Contains(string(raw), `"Name":"tinyfin-keys"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) || strings.Count(string(raw), `"EnableInMainMenu":false`) != 2 {
 		t.Fatalf("GET /web/ConfigurationPages = %d %s", status, raw)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-keys", adminAuth, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-keys.js"`) {
 		t.Fatalf("GET /web/ConfigurationPage fragment = %d %s", status, raw)
 	}
+	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-plugins", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-plugins.js"`) ||
+		!strings.Contains(string(raw), `class="page"`) {
+		t.Fatalf("GET /web/ConfigurationPage plugins fragment = %d %s", status, raw)
+	}
 	// The controller module is fetched by the browser's plain module loader
 	// (no Authorization header), so this route is anonymous like the reference.
-	status, hdr, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-keys.js", "", nil)
-	if status != http.StatusOK || !strings.HasPrefix(hdr.Get("Content-Type"), "text/javascript") ||
-		!strings.Contains(string(raw), "export default function TinyfinKeysPage") || !strings.Contains(string(raw), "localStorage") {
-		t.Fatalf("GET /web/ConfigurationPage module = %d %q len=%d", status, hdr.Get("Content-Type"), len(raw))
+	for _, tc := range []struct{ name, needle string }{
+		{"tinyfin-keys.js", "export default function TinyfinKeysPage"},
+		{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
+	} {
+		status, hdr, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name="+tc.name, "", nil)
+		if status != http.StatusOK || !strings.HasPrefix(hdr.Get("Content-Type"), "text/javascript") ||
+			!strings.Contains(string(raw), tc.needle) {
+			t.Fatalf("GET /web/ConfigurationPage %s = %d %q len=%d", tc.name, status, hdr.Get("Content-Type"), len(raw))
+		}
 	}
 	status, _, _ = e.request(http.MethodGet, "/web/ConfigurationPage?name=nope", adminAuth, nil)
 	if status != http.StatusNotFound {
@@ -199,6 +210,27 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 	status, _, raw = e.request(http.MethodGet, "/v1/me", adminAuth, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"credential":"user"`) {
 		t.Fatalf("GET /v1/me session = %d %s", status, raw)
+	}
+
+	// Plugin registry: the default test server has no metadata key, so the
+	// built-in TMDB entry is listed as disabled; admin session sees it and a
+	// non-admin session gets the scope denial.
+	status, _, raw = e.request(http.MethodGet, "/v1/plugins", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"id":"tmdb"`) ||
+		!strings.Contains(string(raw), `"mode":"disabled"`) || !strings.Contains(string(raw), `"status":"disabled"`) {
+		t.Fatalf("GET /v1/plugins = %d %s", status, raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/v1/plugins/tmdb", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"display_name":"TMDB"`) {
+		t.Fatalf("GET /v1/plugins/tmdb = %d %s", status, raw)
+	}
+	status, _, raw = e.request(http.MethodPost, "/v1/plugins/tmdb/restart", adminAuth, nil)
+	if status != http.StatusConflict || !strings.Contains(string(raw), `"code":"conflict"`) {
+		t.Fatalf("POST /v1/plugins/tmdb/restart disabled = %d %s", status, raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/v1/plugins", sessionAuth(e.plainSession), nil)
+	if status != http.StatusForbidden || !strings.Contains(string(raw), `"code":"scope_not_grantable"`) {
+		t.Fatalf("GET /v1/plugins non-admin = %d %s", status, raw)
 	}
 
 	// Create a scoped key; the secret is returned once.
@@ -408,11 +440,14 @@ func TestNativeSurfaceDisabledLeavesWebClientUnchanged(t *testing.T) {
 		t.Fatalf("shell route with -native-ui=false = %d, want 404", status)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPages?enableInMainMenu=true", adminAuth, nil)
-	if status != http.StatusOK || !strings.Contains(string(raw), `"EnableInMainMenu":true`) {
+	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 2 ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) {
 		t.Fatalf("fallback ConfigurationPages = %d %s", status, raw)
 	}
-	status, _, _ = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-keys.js", adminAuth, nil)
-	if status != http.StatusOK {
-		t.Fatalf("page module should stay reachable with -native-ui=false: %d", status)
+	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js"} {
+		status, _, _ = e.request(http.MethodGet, "/web/ConfigurationPage?name="+name, adminAuth, nil)
+		if status != http.StatusOK {
+			t.Fatalf("%s should stay reachable with -native-ui=false: %d", name, status)
+		}
 	}
 }

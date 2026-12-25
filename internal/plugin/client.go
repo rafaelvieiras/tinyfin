@@ -58,14 +58,27 @@ type Client struct {
 	baseBackoff time.Duration
 
 	startMu   sync.Mutex // serializes process start/initialize
-	mu        sync.Mutex // guards sess, closed, info, nextStart, backoff
+	mu        sync.Mutex // guards sess, closed, info, nextStart, backoff, counters
 	sess      *session
 	closed    bool
 	info      Info
 	nextStart time.Time
 	backoff   time.Duration
+	started   bool
+	startedAt time.Time
+	restarts  int
+	lastErr   string
 
 	nextID atomic.Int64
+}
+
+// Status is a snapshot of the host client's process state.
+type Status struct {
+	Running   bool
+	Info      Info
+	Restarts  int
+	LastError string
+	StartedAt time.Time
 }
 
 // NewClient starts and initializes the configured plugin executable. It
@@ -143,16 +156,79 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 	if err != nil {
 		var pe *Error
 		if errors.As(err, &pe) && pe.Code == CodeTransport {
-			c.noteTransportFailure()
+			c.noteTransportFailure(pe.Message)
 		}
+	} else {
+		c.mu.Lock()
+		c.lastErr = ""
+		c.mu.Unlock()
 	}
 	return err
+}
+
+// Status returns the current process state: running while the child is
+// alive, the last transport/startup error otherwise, the successful restart
+// count and the last successful start time.
+func (c *Client) Status() Status {
+	c.mu.Lock()
+	s := c.sess
+	st := Status{
+		Info:      c.info,
+		Restarts:  c.restarts,
+		LastError: c.lastErr,
+		StartedAt: c.startedAt,
+	}
+	closed := c.closed
+	c.mu.Unlock()
+	if s != nil {
+		if s.isAlive() {
+			st.Running = true
+			return st
+		}
+		if err := s.deadError(); err != nil && st.LastError == "" {
+			st.LastError = err.Error()
+		}
+		return st
+	}
+	if closed && st.LastError == "" {
+		st.LastError = "plugin is closed"
+	}
+	return st
+}
+
+// Restart stops the current child (if any) and starts and initializes a new
+// one immediately with the same configuration, replacing the current
+// session. In-flight calls fail with a transport error. After Close it
+// returns ErrClosed.
+func (c *Client) Restart(ctx context.Context) error {
+	c.startMu.Lock()
+	defer c.startMu.Unlock()
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ErrClosed
+	}
+	old := c.sess
+	c.sess = nil
+	c.backoff = c.baseBackoff
+	c.nextStart = time.Time{}
+	c.mu.Unlock()
+	if old != nil {
+		old.closeGraceful()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.ensureStartedLocked(ctx)
 }
 
 func (c *Client) ensureStarted(ctx context.Context) error {
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
+	return c.ensureStartedLocked(ctx)
+}
 
+func (c *Client) ensureStartedLocked(ctx context.Context) error {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -174,28 +250,33 @@ func (c *Client) ensureStarted(ctx context.Context) error {
 
 	s, err := c.spawn()
 	if err != nil {
-		c.noteStartFailure(wait)
-		return &Error{Code: CodeTransport, Message: "starting plugin: " + err.Error()}
+		msg := "starting plugin: " + err.Error()
+		c.noteStartFailure(wait, msg)
+		return &Error{Code: CodeTransport, Message: msg}
 	}
 	initCtx, cancel := context.WithTimeout(ctx, c.cfg.InitTimeout)
 	defer cancel()
 	var res initializeResult
 	if err := s.call(initCtx, "initialize", initializeParams{Protocol: c.cfg.ProtocolVersion, Config: c.cfg.Config}, &res); err != nil {
 		s.kill()
-		c.noteStartFailure(wait)
+		msg := err.Error()
 		var pe *Error
 		if errors.As(err, &pe) {
+			if pe.Message != "" {
+				msg = pe.Message
+			}
+			c.noteStartFailure(wait, msg)
 			return pe
 		}
-		return &Error{Code: CodeTransport, Message: "initializing plugin: " + err.Error()}
+		wrapped := "initializing plugin: " + msg
+		c.noteStartFailure(wait, wrapped)
+		return &Error{Code: CodeTransport, Message: wrapped}
 	}
 	if res.Protocol != c.cfg.ProtocolVersion {
 		s.kill()
-		c.noteStartFailure(wait)
-		return &Error{
-			Code:    CodeIncompatibleProtocol,
-			Message: fmt.Sprintf("plugin negotiated protocol %d, want %d", res.Protocol, c.cfg.ProtocolVersion),
-		}
+		msg := fmt.Sprintf("plugin negotiated protocol %d, want %d", res.Protocol, c.cfg.ProtocolVersion)
+		c.noteStartFailure(wait, msg)
+		return &Error{Code: CodeIncompatibleProtocol, Message: msg}
 	}
 	s.setInfo(Info{Name: res.Name, Version: res.Version, Protocol: res.Protocol})
 	c.mu.Lock()
@@ -203,11 +284,18 @@ func (c *Client) ensureStarted(ctx context.Context) error {
 	c.info = s.getInfo()
 	c.backoff = c.baseBackoff
 	c.nextStart = time.Time{}
+	if c.started {
+		c.restarts++
+	} else {
+		c.started = true
+	}
+	c.startedAt = time.Now()
+	c.lastErr = ""
 	c.mu.Unlock()
 	return nil
 }
 
-func (c *Client) noteStartFailure(wait time.Duration) {
+func (c *Client) noteStartFailure(wait time.Duration, msg string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if wait <= 0 {
@@ -219,14 +307,16 @@ func (c *Client) noteStartFailure(wait time.Duration) {
 		next = maxRestartBackoff
 	}
 	c.backoff = next
+	c.lastErr = msg
 }
 
-func (c *Client) noteTransportFailure() {
+func (c *Client) noteTransportFailure(msg string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return
 	}
+	c.lastErr = msg
 	if c.nextStart.IsZero() {
 		c.nextStart = time.Now().Add(c.backoff)
 		c.backoff = min(c.backoff*2, maxRestartBackoff)
@@ -320,6 +410,12 @@ func (s *session) isAlive() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.alive
+}
+
+func (s *session) deadError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.deadErr
 }
 
 func (s *session) setInfo(info Info) {

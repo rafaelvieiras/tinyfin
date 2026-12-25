@@ -48,7 +48,9 @@ publicly observable wire protocol, the same way Samba implements SMB.
 - **No media organizer.** Cataloging, artwork curation and multi-source metadata belong to an
   external tool used as an optional provider.
 - **No Live TV, DVR, DLNA, general-purpose plugin loader or offline sync.** Out of scope for now.
-  A configured metadata provider can run as a subprocess plugin ([`docs/18`](docs/18-metadata-plugins.md)).
+  A configured metadata provider can run as a subprocess plugin
+  ([`docs/18`](docs/18-metadata-plugins.md)), with a native status/restart API and a dashboard page
+  ([`docs/19`](docs/19-plugins-registry.md)).
 
 ## Quick start
 
@@ -197,6 +199,7 @@ Per controller and per subsystem, with what the reference does and what Tinyfin 
 | [`docs/12-clean-room-behavior-specs.md`](docs/12-clean-room-behavior-specs.md) | Behavioral rules the contract enforces |
 | [`docs/13-divergences.md`](docs/13-divergences.md) | Every deliberate difference from the reference |
 | [`docs/18-metadata-plugins.md`](docs/18-metadata-plugins.md) | Metadata provider subprocess protocol and the first plugin |
+| [`docs/19-plugins-registry.md`](docs/19-plugins-registry.md) | Metadata plugin registry, native routes and plugins page |
 | [`docs/COVERAGE.md`](docs/COVERAGE.md) | Route by route, feature by feature |
 | [`docs/contract/README.md`](docs/contract/README.md) | Executable contract: specs, scenarios and runner |
 

@@ -88,7 +88,7 @@ Twelve scopes, `resource:action`. `internal/scopes` is the single list both pack
 | `sessions:control` | session commands, remote control, device options, device deletion | only with `EnableRemoteControlOfOtherUsers` |
 | `users:read` | user listing and detail | administrators only |
 | `users:write` | create/modify/delete users, policy, password, user images | administrators only |
-| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, backups, environment browser, configuration pages | administrators only |
+| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, metadata plugin registry, backups, environment browser, configuration pages | administrators only |
 | `system:write` | server configuration, task control, backup operations | administrators only |
 | `keys:read` | list and inspect native keys, usage trail | yes |
 | `keys:write` | create, rename, narrow, rotate, revoke native keys | yes |
@@ -156,6 +156,9 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `POST` | `/v1/keys/{id}/rotate` | `keys:write` | replace the secret in place; new secret shown once |
 | `DELETE` | `/v1/keys/{id}` | `keys:write` | revoke (`204`), row kept |
 | `GET` | `/v1/keys/{id}/usage` | `keys:read` | counters and the most recent uses |
+| `GET` | `/v1/plugins` | `system:read` | metadata plugin registry ([`19`](19-plugins-registry.md)) |
+| `GET` | `/v1/plugins/{id}` | `system:read` | one plugin entry |
+| `POST` | `/v1/plugins/{id}/restart` | `system:write` | restart a plugin subprocess |
 
 Create body:
 `{"name":"...","scopes":["catalog:read"],"expires_at":"2027-02-01T00:00:00Z"}` (`expires_at`
@@ -257,18 +260,19 @@ delegates the page content to the `NativeBridge`; no compatibility client sees a
 change.
 
 - `GET /web/ConfigurationPages` answers the reference's array shape:
-  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
-  With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` so the
-  stock "Plugins" drawer section does not gain a second Tinyfin item; with `-native-ui=false`
-  it is `true`, making the page reachable under "Plugins" with no injection. A request with
+  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
+  With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on both
+  entries so the stock "Plugins" drawer section does not gain duplicates; with `-native-ui=false`
+  both are `true`, making the pages reachable under "Plugins" with no injection. A request with
   `enableInMainMenu=true` filters to entries with that flag set.
 - `GET /web/ConfigurationPage?name=tinyfin-keys` is anonymous (the client imports the
   controller module as a plain browser module fetch, which carries no Authorization header)
   and answers the HTML fragment
   `<div data-role="page" class="page" id="tinyfinKeysPage" data-controller="__plugin/tinyfin-keys.js"></div>`;
-  `?name=tinyfin-keys.js` answers the ES module (`export default function (view) { ... }`,
-  `text/javascript`), because the client resolves `__plugin/x.js` through this same route.
-  An unknown `name` is `404`. `name` missing is `400`.
+  `?name=tinyfin-keys.js` answers the ES module. `name=tinyfin-plugins` and
+  `name=tinyfin-plugins.js` do the same for the plugins page
+  (`id="tinyfinPluginsPage"`, [`19`](19-plugins-registry.md)). An unknown `name` is `404`.
+  `name` missing is `400`.
 
 ### Shell (`/web/tinyfin/shell.js`)
 
@@ -283,9 +287,10 @@ never editing jellyfin-web's files. It is route-aware and re-applies on `hashcha
 
 1. inserts a **Tinyfin** group in the drawer below the server branding and before the
    stock navigation groups (`ul.MuiList-root` with its own heading, accent colour and
-   inline icon) containing an expanded, toggleable **Advanced** entry and an **API keys**
-   item linking to `#/configurationpage?name=tinyfin-keys`; the item carries
-   `aria-current="page"` while that page is open;
+   inline icon) containing an expanded, toggleable **Advanced** entry, an **API keys**
+   item (`#/configurationpage?name=tinyfin-keys`) and a **Plugins** item
+   (`#/configurationpage?name=tinyfin-plugins`); the active item carries
+   `aria-current="page"` while its page is open;
 2. on `#/dashboard/keys`, inserts a warning callout above the stock keys table explaining
    that the keys there are full administrator credentials with no scope and no expiry,
    and pointing to Tinyfin → Advanced → API keys.
@@ -315,12 +320,16 @@ feedback, a revoke confirmation, and a usage summary plus recent-activity table 
 - `internal/api` — scope mapping lint over every registered route, synthetic unmapped route
   denies, one allow/deny case per scope, compatibility `/Auth/Keys` refusal and denial row,
   route list unchanged.
+- `internal/pluginregistry` — list/get/restart, ordering, live status, missing/non-restartable
+  errors (`docs/19`).
 - `cmd/tinyfin` — end-to-end integration test over the real wired handler: web index injection,
-  configuration pages, key creation through the session credential, key on compatibility
-  routes (allow/deny), rotation/revocation, usage trail, and `-native-ui=false` byte-for-byte
-  client output.
+  configuration pages (keys and plugins), key creation through the session credential, key on
+  compatibility routes (allow/deny), rotation/revocation, usage trail, the plugin registry and
+  restart, and `-native-ui=false` byte-for-byte client output.
 - `e2e/tests/native-keys.spec.ts` — Playwright against a real unmodified jellyfin-web build
   (drawer group, warning, page create/show-once/revoke, key over HTTP, revoke gives 401).
+- `e2e/tests/native-plugins.spec.ts` — Playwright for the plugins page: drawer link, running
+  TMDB plugin with confirmed restart, failed/disabled/empty/error states and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 

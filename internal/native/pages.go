@@ -7,13 +7,19 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/native/ui"
 )
 
-// nativeKeysPageName is the configuration page advertised through
-// GET /web/ConfigurationPages and served by GET /web/ConfigurationPage.
-const nativeKeysPageName = "tinyfin-keys"
+// Configuration page names advertised through GET /web/ConfigurationPages
+// and served by GET /web/ConfigurationPage.
+const (
+	nativeKeysPageName    = "tinyfin-keys"
+	nativePluginsPageName = "tinyfin-plugins"
+)
 
-// nativeKeysPluginID is the stable opaque id the client keys the drawer item
-// on (docs/14 measured that any guid works; this one is ours).
-const nativeKeysPluginID = "7f6d2c9a4b8e4f1a9c3d5e7f9a1b2c3d"
+// Stable opaque ids the client keys drawer items on (docs/14 measured that
+// any guid works; these two are ours).
+const (
+	nativeKeysPluginID    = "7f6d2c9a4b8e4f1a9c3d5e7f9a1b2c3d"
+	nativePluginsPluginID = "b3e7c1a92f4d4e6b8a0c2d4e6f8a1b3c"
+)
 
 type configurationPageInfo struct {
 	Name             string `json:"Name"`
@@ -23,19 +29,31 @@ type configurationPageInfo struct {
 }
 
 // ConfigurationPagesJSON answers GET /web/ConfigurationPages for the
-// compatibility layer (api.NativeBridge). With the shell enabled the entry is
-// kept out of the stock "Plugins" drawer section (EnableInMainMenu false);
-// with -native-ui=false it is listed there as the reachable fallback.
+// compatibility layer (api.NativeBridge). With the shell enabled the entries
+// are kept out of the stock "Plugins" drawer section (EnableInMainMenu
+// false); with -native-ui=false they are listed there as the reachable
+// fallback.
 func (s *Server) ConfigurationPagesJSON(enableInMainMenu bool) []byte {
-	pages := []configurationPageInfo{}
-	entry := configurationPageInfo{
-		Name:             nativeKeysPageName,
-		DisplayName:      "Tinyfin",
-		EnableInMainMenu: !s.uiEnabled,
-		PluginId:         nativeKeysPluginID,
+	enable := !s.uiEnabled
+	all := []configurationPageInfo{
+		{
+			Name:             nativeKeysPageName,
+			DisplayName:      "Tinyfin",
+			EnableInMainMenu: enable,
+			PluginId:         nativeKeysPluginID,
+		},
+		{
+			Name:             nativePluginsPageName,
+			DisplayName:      "Tinyfin plugins",
+			EnableInMainMenu: enable,
+			PluginId:         nativePluginsPluginID,
+		},
 	}
-	if !enableInMainMenu || entry.EnableInMainMenu {
-		pages = append(pages, entry)
+	pages := []configurationPageInfo{}
+	for _, entry := range all {
+		if !enableInMainMenu || entry.EnableInMainMenu {
+			pages = append(pages, entry)
+		}
 	}
 	body, err := json.Marshal(pages)
 	if err != nil {
@@ -45,8 +63,8 @@ func (s *Server) ConfigurationPagesJSON(enableInMainMenu bool) []byte {
 }
 
 // ConfigurationPage answers GET /web/ConfigurationPage?name= for the
-// compatibility layer: the HTML fragment for tinyfin-keys, and the ES module
-// when the client asks for tinyfin-keys.js (it resolves __plugin/<name>.js
+// compatibility layer: the HTML fragment for a page name, or the ES module
+// when name names its .js controller (the client resolves __plugin/<name>.js
 // through this same route).
 func (s *Server) ConfigurationPage(name string) ([]byte, string, bool) {
 	switch name {
@@ -54,6 +72,10 @@ func (s *Server) ConfigurationPage(name string) ([]byte, string, bool) {
 		return []byte(ui.KeysFragment), "text/html; charset=utf-8", true
 	case nativeKeysPageName + ".js":
 		return ui.KeysModule, "text/javascript; charset=utf-8", true
+	case nativePluginsPageName:
+		return []byte(ui.PluginsFragment), "text/html; charset=utf-8", true
+	case nativePluginsPageName + ".js":
+		return ui.PluginsModule, "text/javascript; charset=utf-8", true
 	default:
 		return nil, "", false
 	}

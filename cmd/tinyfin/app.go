@@ -6,6 +6,7 @@ import (
 
 	"github.com/rafaelvieiras/tinyfin/internal/api"
 	"github.com/rafaelvieiras/tinyfin/internal/native"
+	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
 
@@ -21,10 +22,17 @@ type app struct {
 // buildApp constructs the three surfaces without starting a listener, so
 // cmd/tinyfin's integration test drives the exact same wiring as main.
 func buildApp(store storage.Store, cfg api.Config, webDir string, nativeUI bool) *app {
+	plugins := pluginregistry.New()
+	if cfg.Plugins == nil {
+		cfg.Plugins = plugins
+	} else {
+		plugins = cfg.Plugins
+	}
 	apiSrv := api.NewServer(store, cfg)
 	nativeSrv := native.New(native.Config{
 		Store:     store,
 		Policy:    apiSrv,
+		Plugins:   plugins,
 		UIEnabled: nativeUI,
 	})
 	apiSrv.SetNative(nativeSrv)

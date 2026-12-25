@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A native metadata plugin registry and dashboard page (decision D19, [`docs/19-plugins-registry.md`](docs/19-plugins-registry.md)):
+  `GET /v1/plugins` and `GET /v1/plugins/{id}` require the admin-only `system:read` scope and report the
+  TMDB plugin entry (mode, source, status, executable, handshake version/protocol, restart count, start time,
+  last error; no configuration or secrets). `POST /v1/plugins/{id}/restart` requires `system:write` and
+  restarts the subprocess with its existing configuration through a provider manager, so the scanner uses
+  the new process; a failed startup can be retried, in-process/disabled entries answer `409 conflict`, and
+  route scopes now apply to session credentials as well as native keys. The dashboard gains a second
+  server-supplied configuration page `tinyfin-plugins` and the injected shell adds **Tinyfin -> Advanced ->
+  Plugins** beside API keys. The page shows per-plugin cards with status badges, a details grid, disabled/
+  failed guidance, a Refresh action and a confirmed Restart dialog, with loading, empty and error states and
+  a responsive layout. The compatibility `/Plugins`, `/Packages` and `/Repositories` answers stay empty.
 - A subprocess metadata-plugin host and the first plugin (decision D18, [`docs/18-metadata-plugins.md`](docs/18-metadata-plugins.md)):
   newline-delimited JSON-RPC 2.0 over stdin/stdout (protocol version 1), implemented on the standard library instead of
   a gRPC/`go-plugin` dependency. The host starts the executable directly, sends config once (`initialize`), multiplexes

@@ -161,7 +161,8 @@ without the plugin.
 
 ## Deliberate scope limits
 
-This is not a general-purpose plugin loader (D8 remains in force). There is no plugin registry,
-installation UI or repository protocol yet; those are the next steps in the plugin roadmap. One
-executable configured by one flag is the whole surface here. A plugin is operator-supplied code
+This is not a general-purpose plugin loader (D8 remains in force). The metadata provider registry
+and its dashboard page are specified separately in [`docs/19-plugins-registry.md`](19-plugins-registry.md)
+(decision **D19**); there is still no package installation, repository or configuration editor. One
+executable configured by one flag is the whole execution surface here. A plugin is operator-supplied code
 running with the server's OS permissions; Tinyfin does not sandbox it beyond process isolation.

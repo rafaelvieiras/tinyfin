@@ -3,8 +3,12 @@
 // Tinyfin drawer group and the warning on the stock API keys page, re-applying
 // after client-side navigation because React replaces routed content.
 
-const PAGE_NAME = 'tinyfin-keys';
-const PAGE_HASH = '#/configurationpage?name=' + encodeURIComponent(PAGE_NAME);
+const PAGES = [
+    { name: 'tinyfin-keys', label: 'API keys' },
+    { name: 'tinyfin-plugins', label: 'Plugins' },
+];
+const KEYS_PAGE_NAME = 'tinyfin-keys';
+const PAGE_HASH = '#/configurationpage?name=' + encodeURIComponent(KEYS_PAGE_NAME);
 const DRAWER_FLAG = 'data-tinyfin-drawer';
 const WARNING_FLAG = 'data-tinyfin-warning';
 const STYLE_ID = 'tinyfin-shell-style';
@@ -170,19 +174,21 @@ function makeDrawerSection() {
     subList.className = 'tinyfin-sublist';
     subList.id = 'tinyfin-submenu';
     subList.hidden = !drawerOpen;
-    const linkItem = document.createElement('li');
-    const link = document.createElement('a');
-    link.className = 'tinyfin-link';
-    link.href = PAGE_HASH;
-    link.setAttribute('data-tinyfin-page', PAGE_NAME);
-    const dot = document.createElement('span');
-    dot.className = 'tinyfin-link-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.textContent = 'API keys';
-    link.append(dot, label);
-    linkItem.appendChild(link);
-    subList.appendChild(linkItem);
+    PAGES.forEach((page) => {
+        const linkItem = document.createElement('li');
+        const link = document.createElement('a');
+        link.className = 'tinyfin-link';
+        link.href = '#/configurationpage?name=' + encodeURIComponent(page.name);
+        link.setAttribute('data-tinyfin-page', page.name);
+        const dot = document.createElement('span');
+        dot.className = 'tinyfin-link-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.textContent = page.label;
+        link.append(dot, label);
+        linkItem.appendChild(link);
+        subList.appendChild(linkItem);
+    });
     subItem.appendChild(subList);
     section.appendChild(subItem);
 
@@ -211,12 +217,13 @@ function placeSection(drawer, section) {
 }
 
 function syncActive(section) {
-    const link = section.querySelector('[data-tinyfin-page]');
-    if (!link) return;
     const query = (window.location.hash || '').split('?')[1] || '';
     const params = new URLSearchParams(query);
-    if (params.get('name') === PAGE_NAME) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+    const current = params.get('name');
+    section.querySelectorAll('[data-tinyfin-page]').forEach((link) => {
+        if (link.getAttribute('data-tinyfin-page') === current) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    });
 }
 
 function ensureDrawer() {

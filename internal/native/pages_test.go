@@ -10,43 +10,56 @@ import (
 
 func TestConfigurationPagesAndPageContent(t *testing.T) {
 	for _, tc := range []struct {
-		uiEnabled        bool
-		wantEnable       bool
-		wantDrawerFilter bool
+		uiEnabled       bool
+		wantEnable      bool
+		wantDrawerCount int
 	}{
-		{true, false, false},
-		{false, true, true},
+		{true, false, 0},
+		{false, true, 2},
 	} {
 		s := New(Config{UIEnabled: tc.uiEnabled})
 		all := string(s.ConfigurationPagesJSON(false))
-		if !strings.Contains(all, `"Name":"tinyfin-keys"`) {
-			t.Errorf("ui=%v all pages = %s", tc.uiEnabled, all)
+		for _, needle := range []string{
+			`"Name":"tinyfin-keys"`, `"DisplayName":"Tinyfin"`,
+			`"Name":"tinyfin-plugins"`, `"DisplayName":"Tinyfin plugins"`,
+		} {
+			if !strings.Contains(all, needle) {
+				t.Errorf("ui=%v pages missing %s: %s", tc.uiEnabled, needle, all)
+			}
 		}
 		wantFlag := `"EnableInMainMenu":false`
 		if tc.wantEnable {
 			wantFlag = `"EnableInMainMenu":true`
 		}
-		if !strings.Contains(all, wantFlag) {
-			t.Errorf("ui=%v all pages missing %s: %s", tc.uiEnabled, wantFlag, all)
+		if strings.Count(all, wantFlag) != 2 {
+			t.Errorf("ui=%v pages missing two %s flags: %s", tc.uiEnabled, wantFlag, all)
 		}
 		filtered := string(s.ConfigurationPagesJSON(true))
 		var pages []map[string]any
 		if err := json.Unmarshal([]byte(filtered), &pages); err != nil {
 			t.Fatalf("filtered pages not JSON: %v (%s)", err, filtered)
 		}
-		if tc.wantDrawerFilter && len(pages) != 1 || !tc.wantDrawerFilter && len(pages) != 0 {
+		if len(pages) != tc.wantDrawerCount {
 			t.Errorf("ui=%v filtered pages = %s", tc.uiEnabled, filtered)
 		}
 	}
 
 	s := New(Config{UIEnabled: true})
-	frag, ct, ok := s.ConfigurationPage("tinyfin-keys")
-	if !ok || !strings.Contains(ct, "text/html") || !strings.Contains(string(frag), `data-controller="__plugin/tinyfin-keys.js"`) {
-		t.Fatalf("fragment = %q %q %v", frag, ct, ok)
-	}
-	mod, ct, ok := s.ConfigurationPage("tinyfin-keys.js")
-	if !ok || !strings.Contains(ct, "javascript") || !strings.Contains(string(mod), "export default function TinyfinKeysPage") {
-		t.Fatalf("module = %q %v", ct, ok)
+	for _, tc := range []struct {
+		name, fragmentNeedle, moduleNeedle string
+	}{
+		{"tinyfin-keys", `data-controller="__plugin/tinyfin-keys.js"`, "export default function TinyfinKeysPage"},
+		{"tinyfin-plugins", `data-controller="__plugin/tinyfin-plugins.js"`, "export default function TinyfinPluginsPage"},
+	} {
+		frag, ct, ok := s.ConfigurationPage(tc.name)
+		if !ok || !strings.Contains(ct, "text/html") || !strings.Contains(string(frag), tc.fragmentNeedle) ||
+			!strings.Contains(string(frag), `class="page"`) {
+			t.Fatalf("%s fragment = %q %q %v", tc.name, frag, ct, ok)
+		}
+		mod, ct, ok := s.ConfigurationPage(tc.name + ".js")
+		if !ok || !strings.Contains(ct, "javascript") || !strings.Contains(string(mod), tc.moduleNeedle) {
+			t.Fatalf("%s module = %q %v", tc.name, ct, ok)
+		}
 	}
 	if _, _, ok := s.ConfigurationPage("other"); ok {
 		t.Fatal("unknown page name resolved")
@@ -54,16 +67,22 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 
 	// UI handler: assets under both prefixes, shell gated by UIEnabled.
 	for _, prefix := range []string{"/tinyfin/", "/web/tinyfin/"} {
-		req := httptest.NewRequest(http.MethodGet, prefix+"tinyfin-keys.js", nil)
+		for _, asset := range []struct{ name, needle string }{
+			{"tinyfin-keys.js", "export default function TinyfinKeysPage"},
+			{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
+		} {
+			req := httptest.NewRequest(http.MethodGet, prefix+asset.name, nil)
+			rec := httptest.NewRecorder()
+			s.UIHandler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), asset.needle) {
+				t.Errorf("%s%s = %d", prefix, asset.name, rec.Code)
+			}
+		}
+		req := httptest.NewRequest(http.MethodGet, prefix+"shell.js", nil)
 		rec := httptest.NewRecorder()
 		s.UIHandler().ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "export default function") {
-			t.Errorf("%s tinyfin-keys.js = %d", prefix, rec.Code)
-		}
-		req = httptest.NewRequest(http.MethodGet, prefix+"shell.js", nil)
-		rec = httptest.NewRecorder()
-		s.UIHandler().ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Tinyfin") {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Tinyfin") ||
+			!strings.Contains(rec.Body.String(), "tinyfin-plugins") || !strings.Contains(rec.Body.String(), "Plugins") {
 			t.Errorf("%s shell.js = %d", prefix, rec.Code)
 		}
 	}

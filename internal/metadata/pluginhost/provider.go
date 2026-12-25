@@ -71,6 +71,27 @@ func (p *Provider) Close() error {
 	return p.client.Close()
 }
 
+// Status is the live process status from the host client.
+type Status = plugin.Status
+
+// Status reports whether the plugin process is running, its handshake info,
+// restart count, last error and start time.
+func (p *Provider) Status() Status {
+	if p == nil || p.client == nil {
+		return Status{}
+	}
+	return p.client.Status()
+}
+
+// Restart replaces the plugin process immediately with a new child using the
+// same configuration.
+func (p *Provider) Restart(ctx context.Context) error {
+	if p == nil || p.client == nil {
+		return plugin.ErrClosed
+	}
+	return p.client.Restart(ctx)
+}
+
 // Info returns the plugin identity reported at initialize.
 func (p *Provider) Info() plugin.Info {
 	if p == nil || p.client == nil {
@@ -98,6 +119,10 @@ func (f *failedProvider) Lookup(ctx context.Context, q metadata.Query) (metadata
 }
 
 func (f *failedProvider) Close() error { return nil }
+
+func (f *failedProvider) Status() Status {
+	return Status{Running: false, LastError: f.pe.Message}
+}
 
 func mapOpenError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {

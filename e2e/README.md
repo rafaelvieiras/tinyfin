@@ -70,3 +70,13 @@ injected Tinyfin drawer group (Advanced -> API keys), the warning above the
 stock `#/dashboard/keys` table, creating a key on the `tinyfin-keys`
 configuration page, the show-once secret dialog, using the key over HTTP on
 the compatibility routes (200 read, 403 write), and revoking it (401 after).
+
+## Metadata plugins (`native-plugins.spec.ts`)
+
+`run-server.sh` builds `cmd/tinyfin-plugin-tmdb` and starts the server with
+it, so `tests/native-plugins.spec.ts` drives the real subprocess against the
+same jellyfin-web build (`docs/19-plugins-registry.md`): the Tinyfin drawer
+group's Advanced -> Plugins link, the `tinyfin-plugins` page listing the
+running TMDB plugin, the confirmed Restart dialog updating the restart count,
+and mocked failed, disabled, empty and error states with desktop and mobile
+overflow checks.

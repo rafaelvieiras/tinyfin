@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
 
@@ -37,6 +38,9 @@ type Config struct {
 	UsageKeepPerKey int
 	// RevokedRetention deletes keys revoked longer ago than this (default 90 days).
 	RevokedRetention time.Duration
+	// Plugins is the shared process-local plugin registry exposed by
+	// /v1/plugins and the plugins page (docs/19). Nil is an empty registry.
+	Plugins *pluginregistry.Registry
 	// UIEnabled turns on the dashboard shell injection and its drawer entry
 	// (docs/17-native-api.md, the -native-ui flag). When false the page is
 	// registered under "Plugins" (EnableInMainMenu true) and the shell route
@@ -56,6 +60,7 @@ type Server struct {
 	revokedRetention time.Duration
 	pruneInterval    time.Duration
 	uiEnabled        bool
+	plugins          *pluginregistry.Registry
 }
 
 // New builds a native Server.
@@ -81,6 +86,10 @@ func New(cfg Config) *Server {
 		revokedRetention: cfg.RevokedRetention,
 		pruneInterval:    24 * time.Hour,
 		uiEnabled:        cfg.UIEnabled,
+		plugins:          cfg.Plugins,
+	}
+	if s.plugins == nil {
+		s.plugins = pluginregistry.New()
 	}
 	s.usage = newUsageTracker(cfg.Store, cfg.UsageCapacity, cfg.UsageThrottle, cfg.Now)
 	return s
@@ -164,6 +173,11 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 		return s.routeMeta(), methodCheck(method, http.MethodGet, ""), ""
 	case "/v1/me":
 		return s.routeMe(), methodCheck(method, http.MethodGet, ""), ""
+	case "/v1/plugins":
+		if method == http.MethodGet {
+			return s.routePluginsList(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
 	case "/v1/keys":
 		if method == http.MethodGet {
 			return s.routeKeysList(), 0, ""
@@ -172,6 +186,30 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			return s.routeKeysCreate(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET, POST"
+	}
+	const pluginPrefix = "/v1/plugins/"
+	if strings.HasPrefix(path, pluginPrefix) {
+		rest := strings.TrimPrefix(path, pluginPrefix)
+		if rest == "" {
+			return nil, http.StatusNotFound, ""
+		}
+		parts := strings.Split(rest, "/")
+		switch {
+		case len(parts) == 1:
+			if parts[0] == "" {
+				return nil, http.StatusNotFound, ""
+			}
+			if method == http.MethodGet {
+				return s.routePluginGet(parts[0]), 0, ""
+			}
+			return nil, http.StatusMethodNotAllowed, "GET"
+		case len(parts) == 2 && parts[0] != "" && parts[1] == "restart":
+			if method == http.MethodPost {
+				return s.routePluginRestart(parts[0]), 0, ""
+			}
+			return nil, http.StatusMethodNotAllowed, "POST"
+		}
+		return nil, http.StatusNotFound, ""
 	}
 	const prefix = "/v1/keys/"
 	if !strings.HasPrefix(path, prefix) {
@@ -245,9 +283,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.Kind == "key" && rt.scope != "" && !containsScope(p.Scopes, rt.scope) {
-		sw.usageHandled = true
-		s.recordUsageRow(r.Context(), p.Key.ID, r.Method, r.URL.Path, http.StatusForbidden, "missing_scope:"+rt.scope, r)
+	if rt.scope != "" && !containsScope(p.Scopes, rt.scope) {
+		if p.Kind == "key" {
+			sw.usageHandled = true
+			s.recordUsageRow(r.Context(), p.Key.ID, r.Method, r.URL.Path, http.StatusForbidden, "missing_scope:"+rt.scope, r)
+		}
 		writeProblem(sw, newProblem(http.StatusForbidden, CodeScopeNotGrantable,
 			"the credential does not hold the scope \""+rt.scope+"\""))
 		return

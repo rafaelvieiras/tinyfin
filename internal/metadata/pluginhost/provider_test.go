@@ -207,3 +207,50 @@ func TestProviderStartupFailureAndFailedProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderStatusAndRestart(t *testing.T) {
+	p := openHelper(t, `{}`)
+	status := p.Status()
+	if !status.Running || status.Info.Name != "metadata-helper" || status.Restarts != 0 || status.LastError != "" {
+		t.Fatalf("initial status = %+v", status)
+	}
+	_, err := p.Lookup(context.Background(), metadata.Query{Kind: metadata.KindMovie, Title: "crash"})
+	var pe *metadata.ProviderError
+	if !errors.As(err, &pe) || pe.Code != "plugin_transport" {
+		t.Fatalf("crash error = %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		status = p.Status()
+		if !status.Running && status.LastError != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status after crash = %+v", status)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := p.Restart(context.Background()); err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	status = p.Status()
+	if !status.Running || status.Restarts != 1 || status.LastError != "" {
+		t.Fatalf("status after restart = %+v", status)
+	}
+	res, err := p.Lookup(context.Background(), metadata.Query{Kind: metadata.KindMovie, Title: "after-restart"})
+	if err != nil || res.Title != "Plugin: after-restart" {
+		t.Fatalf("lookup after restart = %+v, %v", res, err)
+	}
+}
+
+func TestFailedProviderStatus(t *testing.T) {
+	failed := Failed(errors.New("startup broke"))
+	st, ok := failed.(interface{ Status() plugin.Status })
+	if !ok {
+		t.Fatal("Failed provider does not expose Status")
+	}
+	status := st.Status()
+	if status.Running || !strings.Contains(status.LastError, "startup broke") {
+		t.Fatalf("failed status = %+v", status)
+	}
+}

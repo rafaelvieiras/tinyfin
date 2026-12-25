@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scopes"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
@@ -60,16 +61,17 @@ func (c *testClock) advance(d time.Duration) {
 }
 
 type nativeTestEnv struct {
-	t      *testing.T
-	st     *sqlite.Store
-	srv    *Server
-	ts     *httptest.Server
-	clock  *testClock
-	policy *fakePolicy
-	admin  storage.User
-	user   storage.User
-	adminT string
-	userT  string
+	t       *testing.T
+	st      *sqlite.Store
+	srv     *Server
+	ts      *httptest.Server
+	clock   *testClock
+	policy  *fakePolicy
+	plugins *pluginregistry.Registry
+	admin   storage.User
+	user    storage.User
+	adminT  string
+	userT   string
 }
 
 func newNativeEnv(t *testing.T) *nativeTestEnv {
@@ -104,13 +106,14 @@ func newNativeEnv(t *testing.T) *nativeTestEnv {
 	if err != nil {
 		t.Fatalf("IssueSessionToken user: %v", err)
 	}
-	srv := New(Config{Store: st, Policy: policy, Now: clock.now})
+	plugins := pluginregistry.New()
+	srv := New(Config{Store: st, Policy: policy, Plugins: plugins, Now: clock.now})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(func() {
 		srv.FlushUsage(context.Background())
 		ts.Close()
 	})
-	return &nativeTestEnv{t: t, st: st, srv: srv, ts: ts, clock: clock, policy: policy,
+	return &nativeTestEnv{t: t, st: st, srv: srv, ts: ts, clock: clock, policy: policy, plugins: plugins,
 		admin: admin, user: user, adminT: adminTok.Token, userT: userTok.Token}
 }
 

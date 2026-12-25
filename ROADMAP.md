@@ -226,6 +226,15 @@ what starting Phase 1 actually requires next.
       the image bundles it at the default path, and the in-process provider remains the fallback.
       Covered by subprocess tests (multiplexing, cancellation, crash/restart, error mapping) and an
       end-to-end plugin binary test against a local TMDB fake.
+- [x] Metadata plugin registry and plugins page (**D19**, `docs/19-plugins-registry.md`):
+      `internal/pluginregistry` holds the TMDB entry with live status and restart callbacks;
+      `GET /v1/plugins`, `GET /v1/plugins/{id}` and `POST /v1/plugins/{id}/restart` are scoped
+      `system:read` / `system:write`, enforced for sessions as well as keys. The provider manager
+      lets a restart replace the subprocess without rebuilding the scanner, including retrying a
+      failed startup. A second configuration page `tinyfin-plugins` and the shell's **Tinyfin ->
+      Advanced -> Plugins** link show mode/source/health/version/restarts and confirm restarts;
+      compatibility `/Plugins`, `/Packages` and `/Repositories` stay empty. Covered by unit,
+      HTTP, race, integration and Playwright tests.
 - [x] Library scanner (`internal/scan`, docs/08's "minimum needed to serve a browsable catalog" —
       previously only covered ad hoc by the throwaway, uncommitted `cmd/devseed`): walks a
       library's configured paths, identifies each item via the Kodi/Jellyfin filename convention
