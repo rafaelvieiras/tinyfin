@@ -316,12 +316,17 @@
   {
    "id": "playback.segments",
    "title": "Media segments",
-   "status": "partial",
-   "description": "`GET /MediaSegments/{itemId}` validates the id and `includeSegmentTypes` and answers an empty list; no segment data is produced (no intro/credits detection).",
+   "status": "supported",
+   "description": "`GET /MediaSegments/{itemId}` returns persisted segments with `includeSegmentTypes` filtering and per-library provider enablement. The bundled Chapter Segments Provider extracts `Intro`/`Commercial`/`Preview`/`Recap`/`Outro` from stored chapter titles with configurable regexes through `TaskExtractMediaSegments`; media-source responses report `HasSegments`.",
    "reference": "Segments from providers or plugins.",
-   "notes": "Always an honest empty list.",
+   "notes": "Rows are produced only by the media-segment task (never by a library scan); invalid/stale rows are replaced per provider, unchanged sets keep row ids and deleting the item cascades rows.",
    "code": [
-    "internal/api/sessions_playback.go"
+    "internal/api/sessions_playback.go",
+    "internal/api/media_segments.go",
+    "internal/mediasegments/patterns.go",
+    "internal/mediasegments/provider.go",
+    "internal/mediasegments/generator.go",
+    "internal/storage/sqlite/segments.go"
    ],
    "spec_rules": [
     "chapters.segments.R1",
@@ -336,7 +341,7 @@
    "routes": [
     "GET /MediaSegments/{itemId}"
    ],
-   "priority": "low"
+   "priority": "medium"
   },
   {
    "id": "playback.bitrate-test",

@@ -167,10 +167,25 @@ func TestPluginRegistryModes(t *testing.T) {
 	one := func(t *testing.T, reg *pluginregistry.Registry) pluginregistry.Snapshot {
 		t.Helper()
 		list := reg.List()
-		if len(list) != 1 || list[0].ID != "tmdb" || list[0].Kind != "metadata" {
+		var tmdb *pluginregistry.Snapshot
+		var chapter *pluginregistry.Snapshot
+		for i := range list {
+			switch list[i].ID {
+			case "tmdb":
+				tmdb = &list[i]
+			case "chapter-segments":
+				chapter = &list[i]
+			}
+		}
+		if tmdb == nil || tmdb.Kind != "metadata" {
 			t.Fatalf("registry list = %+v", list)
 		}
-		return list[0]
+		if chapter == nil || chapter.Kind != "mediasegment" || chapter.DisplayName != "Chapter Segments Provider" ||
+			chapter.Status.State != "ready" || chapter.Status.Mode != "in-process" || chapter.Status.Source != "built-in" ||
+			!chapter.Configurable || chapter.Restartable || chapter.Toggleable {
+			t.Fatalf("chapter segments snapshot = %+v (list %+v)", chapter, list)
+		}
+		return *tmdb
 	}
 
 	t.Run("disabled", func(t *testing.T) {

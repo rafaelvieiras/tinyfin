@@ -236,7 +236,7 @@ func (s *Server) profileFor(r *http.Request, body playbackInfoRequestBody) (devi
 // than read off item directly since handlePlaybackInfo's caller wants
 // decision.Container (a possibly profile-transcoded value) while
 // mediaSourcesFor wants the item's own on-disk container.
-func baseMediaSourceInfo(item storage.Item, container string) mediaSourceInfoDto {
+func baseMediaSourceInfo(item storage.Item, container string, hasSegments bool) mediaSourceInfoDto {
 	// The reference names a media source after its file, not after the item.
 	name := item.Name
 	if item.Path != "" {
@@ -252,6 +252,7 @@ func baseMediaSourceInfo(item storage.Item, container string) mediaSourceInfoDto
 		Size:            item.Size,
 		Name:            name,
 		RunTimeTicks:    item.RunTimeTicks,
+		HasSegments:     hasSegments,
 		SupportsProbing: true,
 		MediaStreams:    mediaStreamDtos(item.MediaStreams),
 	}
@@ -367,7 +368,7 @@ func (s *Server) handlePlaybackInfo(w http.ResponseWriter, r *http.Request) {
 		if IsStrmItem(item) && item.VideoType == "" && s.offerForcedStrm(w, r, item) {
 			return
 		}
-		source := baseMediaSourceInfo(item, item.Container)
+		source := baseMediaSourceInfo(item, item.Container, s.sourceHasSegments(r.Context(), item))
 		source.SupportsDirectPlay, source.SupportsDirectStream, source.SupportsTranscoding = true, true, true
 		source.TranscodingSubProtocol = "http"
 		_, inline := s.profileFor(r, readPlaybackBody(r))
@@ -469,7 +470,7 @@ func (s *Server) handlePlaybackInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := playbackInfoResponse{PlaySessionID: randomID()}
 
-	source := baseMediaSourceInfo(item, decision.Container)
+	source := baseMediaSourceInfo(item, decision.Container, s.sourceHasSegments(r.Context(), item))
 	source.DefaultAudioStreamIndex = audioIdx
 	source.DefaultSubtitleStreamIndex = subIdx
 	if inline {

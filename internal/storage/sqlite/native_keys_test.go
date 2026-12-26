@@ -248,10 +248,11 @@ func TestNativeKeysMigrationFreshAndUpgrade(t *testing.T) {
 	}
 	// Roll the schema back to the state just before 0073, then reopen.
 	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS media_segments`,
 		`DROP TABLE installed_plugins`,
 		`DROP TABLE native_key_usage`,
 		`DROP TABLE native_keys`,
-		`DELETE FROM schema_migrations WHERE version IN (73, 74)`,
+		`DELETE FROM schema_migrations WHERE version >= 73`,
 	} {
 		if _, err := st.db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)

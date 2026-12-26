@@ -379,7 +379,7 @@ func (s *Server) offerForcedStrm(w http.ResponseWriter, r *http.Request, item st
 	}
 	reasons = append(reasons, "VideoCodecNotSupported")
 
-	source := baseMediaSourceInfo(item, item.Container)
+	source := baseMediaSourceInfo(item, item.Container, s.sourceHasSegments(r.Context(), item))
 	source.SupportsDirectPlay, source.SupportsDirectStream, source.SupportsTranscoding = false, false, true
 	playSession := randomID()
 	offer := buildTranscodeOffer(offerInput{

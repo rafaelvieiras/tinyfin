@@ -30,7 +30,7 @@ const STATUS_FILTERS = [
 const STRINGS = {
     en: {
         'plugins.title': 'Plugins',
-        'plugins.subtitle': 'Metadata plugins registered by this server.',
+        'plugins.subtitle': 'Plugins registered on this server.',
         'plugins.manageRepositories': 'Manage repositories',
         'plugins.upload': 'Upload plugin',
         'plugins.search': 'Search',
@@ -105,6 +105,17 @@ const STRINGS = {
         'plugins.removeKey': 'Remove stored key',
         'plugins.removeKeyDone': 'Removed stored TMDB configuration.',
         'plugins.configDone': 'Saved TMDB settings.',
+        'plugins.chapterConfigTitle': 'Chapter Segments Provider settings',
+        'plugins.chapterConfigIntro': 'Regular expressions are matched case-insensitively against chapter titles in the order Intro, Commercial, Preview, Recap, Outro; the first match wins. Leave a field empty to disable that pattern.',
+        'plugins.chapterIntro': 'Intro pattern',
+        'plugins.chapterCommercial': 'Commercial pattern',
+        'plugins.chapterPreview': 'Preview pattern',
+        'plugins.chapterRecap': 'Recap pattern',
+        'plugins.chapterOutro': 'Outro pattern',
+        'plugins.chapterConfigDone': 'Saved Chapter Segments settings.',
+        'plugins.chapterRestore': 'Restore defaults',
+        'plugins.chapterRestoreConfirm': 'Remove the stored chapter patterns and restore the shipped defaults?',
+        'plugins.chapterRestoreDone': 'Chapter Segments defaults restored.',
         'plugins.repositoriesTitle': 'Repositories',
         'plugins.repositoriesIntro': 'Repositories are JSON manifests of plugin packages. Only add sources you trust.',
         'plugins.repoName': 'Repository name',
@@ -139,7 +150,7 @@ const STRINGS = {
     },
     'pt-br': {
         'plugins.title': 'Plugins',
-        'plugins.subtitle': 'Plugins de metadados registrados neste servidor.',
+        'plugins.subtitle': 'Plugins registrados neste servidor.',
         'plugins.manageRepositories': 'Gerenciar repositórios',
         'plugins.upload': 'Enviar plugin',
         'plugins.search': 'Buscar',
@@ -214,6 +225,17 @@ const STRINGS = {
         'plugins.removeKey': 'Remover chave armazenada',
         'plugins.removeKeyDone': 'Configuração do TMDB removida.',
         'plugins.configDone': 'Configurações do TMDB salvas.',
+        'plugins.chapterConfigTitle': 'Configurações do Chapter Segments Provider',
+        'plugins.chapterConfigIntro': 'As expressões regulares são comparadas sem diferenciar maiúsculas de minúsculas com os títulos dos capítulos na ordem Intro, Commercial, Preview, Recap, Outro; o primeiro resultado vence. Deixe um campo vazio para desativar o padrão.',
+        'plugins.chapterIntro': 'Padrão de Intro',
+        'plugins.chapterCommercial': 'Padrão de Commercial',
+        'plugins.chapterPreview': 'Padrão de Preview',
+        'plugins.chapterRecap': 'Padrão de Recap',
+        'plugins.chapterOutro': 'Padrão de Outro',
+        'plugins.chapterConfigDone': 'Configurações do Chapter Segments Provider salvas.',
+        'plugins.chapterRestore': 'Restaurar padrões',
+        'plugins.chapterRestoreConfirm': 'Remover os padrões de capítulos armazenados e restaurar os padrões originais?',
+        'plugins.chapterRestoreDone': 'Padrões do Chapter Segments Provider restaurados.',
         'plugins.repositoriesTitle': 'Repositórios',
         'plugins.repositoriesIntro': 'Repositórios são manifestos JSON de pacotes de plugins. Adicione apenas fontes confiáveis.',
         'plugins.repoName': 'Nome do repositório',
@@ -1400,6 +1422,10 @@ function configSourceLabel(source) {
 }
 
 function openConfigDialog(item) {
+    if (item.id === 'chapter-segments') {
+        openChapterConfigDialog(item);
+        return;
+    }
     const parts = openModal(t('plugins.configTitle', 'TMDB settings'));
     parts.body.appendChild(el('p', 'tfp-dialog-text', t('plugins.loading', 'Loading plugins…')));
     (async () => {
@@ -1493,6 +1519,93 @@ function openConfigDialog(item) {
         });
         parts.body.appendChild(form);
         (cfg.api_key_set ? baseInput : keyInput).focus();
+    })();
+}
+
+function openChapterConfigDialog(item) {
+    const parts = openModal(t('plugins.chapterConfigTitle', 'Chapter Segments Provider settings'));
+    parts.body.appendChild(el('p', 'tfp-dialog-text', t('plugins.loading', 'Loading plugins…')));
+    (async () => {
+        let cfg;
+        try {
+            cfg = await api('GET', '/plugins/' + encodeURIComponent(item.id) + '/config');
+        } catch (err) {
+            parts.body.textContent = '';
+            parts.body.appendChild(el('p', 'tfp-form-error', err.message));
+            return;
+        }
+        parts.body.textContent = '';
+        parts.body.appendChild(el('p', 'tfp-dialog-text', t('plugins.chapterConfigIntro',
+            'Regular expressions are matched case-insensitively against chapter titles in the order Intro, Commercial, Preview, Recap, Outro; the first match wins. Leave a field empty to disable that pattern.')));
+        const form = el('form', 'tfp-form');
+        const inputs = {};
+        const addField = (key, labelKey, fallback) => {
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'tfp-input';
+            input.spellcheck = false;
+            input.autocomplete = 'off';
+            input.value = cfg[key] || '';
+            inputs[key] = input;
+            form.appendChild(field(t(labelKey, fallback), input));
+        };
+        addField('intro', 'plugins.chapterIntro', 'Intro pattern');
+        addField('commercial', 'plugins.chapterCommercial', 'Commercial pattern');
+        addField('preview', 'plugins.chapterPreview', 'Preview pattern');
+        addField('recap', 'plugins.chapterRecap', 'Recap pattern');
+        addField('outro', 'plugins.chapterOutro', 'Outro pattern');
+        const formError = el('div', 'tfp-form-error');
+        formError.hidden = true;
+        form.appendChild(formError);
+        const actions = el('div', 'tfp-dialog-actions');
+        const cancel = button(t('plugins.cancel', 'Cancel'), '', () => closeDialog(parts.dialog));
+        const restore = button(t('plugins.chapterRestore', 'Restore defaults'), 'danger', async () => {
+            const confirmed = await confirmModal(
+                t('plugins.chapterRestore', 'Restore defaults'),
+                t('plugins.chapterRestoreConfirm', 'Remove the stored chapter patterns and restore the shipped defaults?'),
+                t('plugins.chapterRestore', 'Restore defaults'),
+                true,
+            );
+            if (!confirmed) return;
+            try {
+                await api('DELETE', '/plugins/' + encodeURIComponent(item.id) + '/config');
+                closeDialog(parts.dialog);
+                await loadData(true);
+                setNotice(t('plugins.chapterRestoreDone', 'Chapter Segments defaults restored.'));
+            } catch (err) {
+                formError.textContent = err.message;
+                formError.hidden = false;
+            }
+            renderAll();
+        });
+        restore.hidden = !cfg.configured;
+        const save = document.createElement('button');
+        save.type = 'submit';
+        save.className = 'tfp-btn primary';
+        save.textContent = t('plugins.save', 'Save settings');
+        actions.append(restore, cancel, save);
+        form.appendChild(actions);
+        form.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            formError.hidden = true;
+            const body = {};
+            for (const key of Object.keys(inputs)) body[key] = inputs[key].value;
+            save.disabled = true;
+            try {
+                await api('PUT', '/plugins/' + encodeURIComponent(item.id) + '/config', body);
+                closeDialog(parts.dialog);
+                await loadData(true);
+                setNotice(t('plugins.chapterConfigDone', 'Saved Chapter Segments settings.'));
+            } catch (err) {
+                formError.textContent = err.message;
+                formError.hidden = false;
+            } finally {
+                save.disabled = false;
+            }
+            renderAll();
+        });
+        parts.body.appendChild(form);
+        inputs.intro.focus();
     })();
 }
 
@@ -1721,7 +1834,7 @@ function buildPage(view) {
     const titleBlock = el('div', 'tfp-titleblock');
     const heading = el('h1', 'tfp-title', t('plugins.title', 'Plugins'));
     heading.id = 'tfp-title';
-    titleBlock.append(heading, el('p', 'tfp-sub', t('plugins.subtitle', 'Metadata plugins registered by this server.')));
+    titleBlock.append(heading, el('p', 'tfp-sub', t('plugins.subtitle', 'Plugins registered on this server.')));
     const headActions = el('div', 'tfp-head-actions');
 
     manageBtn = button(t('plugins.manageRepositories', 'Manage repositories'), '', openRepositoriesDialog);

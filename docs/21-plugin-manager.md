@@ -13,6 +13,13 @@ Tinyfin's own executable package format. The compatibility `GET /Plugins`, `/Pac
 `/Repositories` answers stay unchanged (`admin.plugins.R1`); the manager is a native `/v1` and
 dashboard surface.
 
+Bundled in-process plugins register in the same registry beside installed subprocess plugins: the
+TMDB metadata provider (`id: tmdb`, `kind: metadata`) and the clean-room **Chapter Segments
+Provider** (`id: chapter-segments`, `kind: mediasegment`, configurable). See [`22`](22-media-segments.md)
+for the segment provider's storage, extraction task, library-options integration and regex
+configuration; this document's repository/catalog/upload manager only handles executable metadata
+plugins.
+
 ## Model and storage
 
 The manager lives in `internal/pluginmanager`. It depends on `internal/storage`,
@@ -54,9 +61,9 @@ the complete plugin surface.
 | `PATCH` | `/v1/plugins/{id}` | `system:write` | `{"enabled":true|false}` on a toggleable entry |
 | `DELETE` | `/v1/plugins/{id}` | `system:write` | Uninstall an external plugin |
 | `POST` | `/v1/plugins/{id}/restart` | `system:write` | Restart an enabled subprocess |
-| `GET` | `/v1/plugins/{id}/config` | `system:read` | Non-secret configuration state (`tmdb` only) |
-| `PUT` | `/v1/plugins/{id}/config` | `system:write` | Save write-only configuration (`tmdb` only) |
-| `DELETE` | `/v1/plugins/{id}/config` | `system:write` | Remove stored configuration and fall back to flags/env |
+| `GET` | `/v1/plugins/{id}/config` | `system:read` | Non-secret configuration state (`tmdb`, `chapter-segments`) |
+| `PUT` | `/v1/plugins/{id}/config` | `system:write` | Save configuration (`tmdb` write-only key/base URL; `chapter-segments` regex fields) |
+| `DELETE` | `/v1/plugins/{id}/config` | `system:write` | Remove stored configuration (TMDB falls back to flags/env; chapter segments to defaults) |
 | `GET` | `/v1/plugins/repositories` | `system:read` | List configured repositories |
 | `PUT` | `/v1/plugins/repositories` | `system:write` | Replace the repository list |
 | `GET` | `/v1/plugins/catalog` | `system:read` | Fetch package catalogs from repositories |
@@ -71,7 +78,8 @@ problem with its underlying message; validation failures are `422 validation` wi
 Plugin DTO fields: `id`, `kind`, `name`, `display_name`, `description`, `developer`, `category`,
 `repository`, `mode`, `source`, `status`, `enabled`, `executable`, `version`, `protocol`,
 `restartable`, `toggleable`, `can_uninstall`, `configurable`, `restarts`, `started_at`,
-`last_error`, `installed_at`, `image_url`, `changelog`. Sources are `bundled`, `configured`,
+`last_error`, `installed_at`, `image_url`, `changelog`. `kind` is `metadata` for TMDB/installed
+metadata plugins and `mediasegment` for the bundled chapter provider. Sources are `bundled`, `configured`,
 `built-in` and `installed`. Status retains the closed `ready`/`failed`/`disabled` API values; the
 page maps them to the reference labels Active/Malfunctioned/Disabled (and NotSupported when the
 failure is a protocol mismatch).
@@ -151,6 +159,18 @@ restartable.
 The page's TMDB settings dialog is the configuration surface; there is no separate
 configuration page. The compatibility `/Plugins` endpoints stay empty.
 
+## Chapter Segments Provider configuration
+
+The bundled `chapter-segments` entry uses the same configurable-plugin route pair with a
+different schema: `GET` returns `plugin_id`, `configured`, the five effective expressions
+(`intro`, `commercial`, `preview`, `recap`, `outro`) and optional `updated_at`; `PUT` accepts any
+subset of those five string fields (or `null`/empty to clear a pattern) and rejects invalid Go
+regular expressions with `422 validation` naming the field; `DELETE` removes the stored object
+and restores the shipped defaults. Captured expressions live in `plugin_config:chapter-segments`;
+the screenshot-visible dialog on the Plugins page edits all five fields and offers **Restore
+defaults** when a stored configuration exists. Details of matching, extraction and endpoint
+consumption are in [`22`](22-media-segments.md).
+
 ## Library setup integration
 
 Installed metadata plugins are also metadata providers in the Add/Edit Library dialog
@@ -227,7 +247,7 @@ Tests cover:
   installed provider composition, dynamic AvailableOptions provider list, library TypeOptions
   selection/order/merge and server scan wiring;
 - native: every route, scope denial/usage, validation, conflict/not-found, upload multipart,
-  config write-only, site/reserved ids, existing page routes;
+  config write-only and chapter-segment regex validation/clear, site/reserved ids, existing page routes;
 - cmd/tinyfin: wired manager and built-in TMDB config; e2e Playwright: search/filter, card/detail,
   settings save/clear, restart, enable/disable, uninstall, repositories, upload/catalog install,
   failed/disabled/empty/error states and mobile overflow.

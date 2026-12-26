@@ -551,7 +551,7 @@ func (s *Server) mediaSourcesFor(ctx context.Context, item storage.Item) []media
 	if !item.HasMediaFile() {
 		return nil
 	}
-	source := baseMediaSourceInfo(item, item.SourceContainer())
+	source := baseMediaSourceInfo(item, item.SourceContainer(), s.sourceHasSegments(ctx, item))
 	s.applyStreamDefaults(ctx, &source, item.MediaStreams)
 	// No device profile to negotiate against here (this function's doc
 	// comment) — SupportsDirectPlay/TranscodingSubProtocol mirror

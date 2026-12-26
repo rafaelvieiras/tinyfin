@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/mediasegments"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scopes"
@@ -171,6 +172,10 @@ func (s *Server) routePluginConfigGet(id string) *route {
 			writeProblem(w, newProblem(http.StatusNotFound, CodeNotFound, "plugin has no configurable settings"))
 			return
 		}
+		if id == mediasegments.PluginID {
+			s.chapterSegmentsConfigGet(w, r)
+			return
+		}
 		fallbackKey, fallbackRaw := s.pluginFallbackConfig(id)
 		state, err := s.pluginsManager.ConfigState(r.Context(), fallbackKey, fallbackRaw)
 		if err != nil {
@@ -209,6 +214,10 @@ func (s *Server) routePluginConfigPut(id string) *route {
 		}
 		if !snap.Configurable || s.pluginsManager == nil {
 			writeProblem(w, newProblem(http.StatusNotFound, CodeNotFound, "plugin has no configurable settings"))
+			return
+		}
+		if id == mediasegments.PluginID {
+			s.chapterSegmentsConfigPut(w, r)
 			return
 		}
 		var body struct {
@@ -274,6 +283,10 @@ func (s *Server) routePluginConfigDelete(id string) *route {
 		}
 		if !snap.Configurable || s.pluginsManager == nil {
 			writeProblem(w, newProblem(http.StatusNotFound, CodeNotFound, "plugin has no configurable settings"))
+			return
+		}
+		if id == mediasegments.PluginID {
+			s.chapterSegmentsConfigDelete(w, r)
 			return
 		}
 		if err := s.pluginsManager.DeletePluginConfig(r.Context(), id); err != nil {

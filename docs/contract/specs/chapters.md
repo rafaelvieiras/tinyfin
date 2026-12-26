@@ -70,6 +70,8 @@ Three members of the server configuration document decide what the stills of the
 * **Disc images and `.strm`.** Chapters are read from the file ffprobe probes at scan time. A `.strm` item (probed on play) has none.
 * **Existing databases.** Migration 0026 drops the scan signatures so every item is probed again once, to pick its chapters up.
 
+* **Media segments with the bundled provider.** Extraction is an installable/bundled plugin behavior in the reference and is not run during a library scan; Tinyfin bundles the Chapter Segments Provider and writes rows only when `TaskExtractMediaSegments` runs, so `chapters.segments.R1`–`R4` keep their empty/error expectations. Provider extraction, pattern rules, library provider selection and `HasSegments` are covered by Go tests in `internal/mediasegments`, `internal/api` and `internal/storage` [untestable: fixture run does not execute the media-segment task and the official plugin is absent].
+
 ## Rule → scenarios
 
 | Rule | Scenarios |

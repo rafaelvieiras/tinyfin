@@ -174,8 +174,8 @@ Measured against the Jellyfin 12.2.0 OpenAPI document (364 operations): **222 re
 
 | Route status | Count | Non-route features | Count |
 |---|---|---|---|
-| ✅ supported | 193 | ✅ supported | 68 |
-| 🟡 partial | 13 | 🟡 partial | 18 |
+| ✅ supported | 193 | ✅ supported | 69 |
+| 🟡 partial | 13 | 🟡 partial | 17 |
 | 🗓️ planned | 52 | 🗓️ planned | 10 |
 | ⛔ not-planned | 90 | ⛔ not-planned | 16 |
 | ↔️ divergent-by-design | 16 | ↔️ divergent-by-design | 0 |
@@ -205,6 +205,7 @@ Per controller and per subsystem, with what the reference does and what Tinyfin 
 | [`docs/19-plugins-registry.md`](docs/19-plugins-registry.md) | Metadata plugin registry, native routes and plugins page |
 | [`docs/20-bundled-plugins.md`](docs/20-bundled-plugins.md) | Bundled plugins shipped inside the server executable |
 | [`docs/21-plugin-manager.md`](docs/21-plugin-manager.md) | Plugin manager: repositories, catalog, install/upload, TMDB settings, full dashboard page |
+| [`docs/22-media-segments.md`](docs/22-media-segments.md) | Media segments, the bundled Chapter Segments Provider and its settings |
 | [`docs/COVERAGE.md`](docs/COVERAGE.md) | Route by route, feature by feature |
 | [`docs/contract/README.md`](docs/contract/README.md) | Executable contract: specs, scenarios and runner |
 

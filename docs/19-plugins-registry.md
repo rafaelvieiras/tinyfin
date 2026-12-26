@@ -7,9 +7,10 @@ the native `/v1` routes that expose it, and the dashboard page that shows it. De
 
 ## Registry model
 
-Tinyfin has one metadata-provider slot. At startup the server registers the built-in **TMDB**
-entry (`id: "tmdb"`, `kind: "metadata"`) in a process-local registry shared by the API server and
-the native `/v1` server. The registry stores the entry's static descriptor and a live status
+Tinyfin has one metadata-provider slot and one bundled segment provider. At startup the server
+registers the built-in **TMDB** entry (`id: "tmdb"`, `kind: "metadata"`) and the **Chapter Segments
+Provider** entry (`id: "chapter-segments"`, `kind: "mediasegment"`, see [`22`](22-media-segments.md))
+in a process-local registry shared by the API server and the native `/v1` server. The registry stores the entry's static descriptor and a live status
 callback, so a later read reflects the provider that is actually in use without a restart. The
 registry does not store plugin configuration or secrets; `MetadataPluginConfig` remains in the
 server process and is never returned by any route or logged.

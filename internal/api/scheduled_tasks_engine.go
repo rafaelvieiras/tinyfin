@@ -265,6 +265,23 @@ func (s *Server) taskStatus(def taskDef) (state string, pct float64, last *taskL
 			status = "Cancelled"
 		}
 		return "Idle", 0, &taskLastRun{start: r.Start, end: r.End, status: status}
+	case "TaskExtractMediaSegments":
+		if s.mediaSegments != nil && s.mediaSegments.TaskRunning() {
+			pct, _ := s.mediaSegments.TaskProgress()
+			return "Running", pct, nil
+		}
+		if s.mediaSegments == nil {
+			return "Idle", 0, nil
+		}
+		r := s.mediaSegments.TaskLast()
+		if r.Start.IsZero() {
+			return "Idle", 0, nil
+		}
+		status := "Completed"
+		if r.Cancelled {
+			status = "Cancelled"
+		}
+		return "Idle", 0, &taskLastRun{start: r.Start, end: r.End, status: status}
 	}
 	rt := s.taskRT()
 	rt.mu.Lock()
@@ -340,6 +357,18 @@ func (s *Server) startTaskOnce(ctx context.Context, def taskDef) (bool, error) {
 		s.notifyScheduledTasks(context.Background(), true)
 		s.watchBatch(def)
 		return true, nil
+	case "TaskExtractMediaSegments":
+		libs, err := s.store.QueryLibraries(ctx)
+		if err != nil {
+			return false, err
+		}
+		if s.mediaSegments == nil {
+			return false, nil
+		}
+		s.mediaSegments.RunTask(libs)
+		s.notifyScheduledTasks(context.Background(), true)
+		s.watchBatch(def)
+		return true, nil
 	default:
 		// CleanActivityLog and CleanLogFiles do real work; every other entry
 		// belongs to a subsystem Tinyfin does not have (plugins, live TV,
@@ -392,6 +421,11 @@ func (s *Server) watchBatch(def taskDef) {
 			case "RefreshTrickplayImages":
 				running = s.trickplay.TaskRunning()
 				pct, _ = s.trickplay.TaskProgress()
+			case "TaskExtractMediaSegments":
+				if s.mediaSegments != nil {
+					running = s.mediaSegments.TaskRunning()
+					pct, _ = s.mediaSegments.TaskProgress()
+				}
 			}
 			if !running {
 				break
@@ -441,6 +475,10 @@ func (s *Server) stopTask(def taskDef) {
 		s.chapterimg.CancelTask()
 	case "RefreshTrickplayImages":
 		s.trickplay.CancelTask()
+	case "TaskExtractMediaSegments":
+		if s.mediaSegments != nil {
+			s.mediaSegments.CancelTask()
+		}
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rafaelvieiras/tinyfin/internal/mediasegments"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 )
 
@@ -92,17 +93,25 @@ func (s *Server) handleSessionsPlayingPing(w http.ResponseWriter, r *http.Reques
 // baseItemDtoQueryResult (dto.go), kept as its own type since its Items
 // element type differs.
 type mediaSegmentDtoQueryResult struct {
-	Items            []struct{} `json:"Items"`
-	TotalRecordCount int        `json:"TotalRecordCount"`
-	StartIndex       int        `json:"StartIndex"`
+	Items            []mediaSegmentDto `json:"Items"`
+	TotalRecordCount int               `json:"TotalRecordCount"`
+	StartIndex       int               `json:"StartIndex"`
+}
+
+// mediaSegmentDto is one persisted segment as returned by
+// GET /MediaSegments/{itemId} (docs/22).
+type mediaSegmentDto struct {
+	ID         string `json:"Id"`
+	ItemID     string `json:"ItemId"`
+	Type       string `json:"Type"`
+	StartTicks int64  `json:"StartTicks"`
+	EndTicks   int64  `json:"EndTicks"`
 }
 
 // handleMediaSegments is GET /MediaSegments/{itemId}: the intro/outro/
-// commercial markers of an item. Tinyfin has no segment provider, so the
-// answer is always an empty list (chapters are not turned into segments, as
-// the reference does not either). The id and the includeSegmentTypes filter
-// are validated like the reference does: a malformed id or type is a 400
-// (checked before the lookup), an unknown item a 404.
+// commercial markers of an item. Stored rows are returned filtered by
+// includeSegmentTypes and by the item library's provider enablement
+// (docs/22, chapters.segments.R1-R4).
 func (s *Server) handleMediaSegments(w http.ResponseWriter, r *http.Request) {
 	rawID := r.PathValue("itemId")
 	norm, ok := normalizeGUID(rawID)
@@ -110,20 +119,67 @@ func (s *Server) handleMediaSegments(w http.ResponseWriter, r *http.Request) {
 		writeInvalidID(w, "itemId", rawID)
 		return
 	}
+	filter := map[storage.SegmentType]bool{}
 	for _, v := range r.URL.Query()["includeSegmentTypes"] {
 		if msg := segmentTypesProblem(v); msg != "" {
 			writeValidationProblem(w, "includeSegmentTypes", "The value '"+v+"' is "+msg+".")
 			return
 		}
+		for _, tok := range strings.Split(v, ",") {
+			typ, ok := parseSegmentTypeToken(tok)
+			if ok {
+				filter[typ] = true
+			}
+		}
 	}
 	ctx := r.Context()
-	if _, err := s.store.GetItem(ctx, storage.ItemID(norm)); err != nil {
+	item, err := s.store.GetItem(ctx, storage.ItemID(norm))
+	if err != nil {
 		if _, libErr := s.store.GetLibrary(ctx, storage.LibraryID(norm)); libErr != nil {
 			writeItemsProblem(w, http.StatusNotFound, "Not Found")
 			return
 		}
+		writeJSON(w, http.StatusOK, mediaSegmentDtoQueryResult{Items: []mediaSegmentDto{}})
+		return
 	}
-	writeJSON(w, http.StatusOK, mediaSegmentDtoQueryResult{Items: []struct{}{}})
+	opts := mediasegments.LibraryOptions{}
+	if lib, err := s.store.GetLibrary(ctx, item.LibraryID); err == nil {
+		opts = mediasegments.ParseLibraryOptions(lib.LibraryOptions)
+	}
+	rows, err := s.store.ListMediaSegments(ctx, item.ID)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	items := make([]mediaSegmentDto, 0, len(rows))
+	for _, row := range rows {
+		if !opts.ProviderEnabled(row.Provider) {
+			continue
+		}
+		if len(filter) > 0 && !filter[row.Type] {
+			continue
+		}
+		items = append(items, mediaSegmentDto{
+			ID: row.ID, ItemID: string(row.ItemID), Type: row.Type.String(),
+			StartTicks: row.StartTicks, EndTicks: row.EndTicks,
+		})
+	}
+	writeJSON(w, http.StatusOK, mediaSegmentDtoQueryResult{
+		Items: items, TotalRecordCount: len(items), StartIndex: 0,
+	})
+}
+
+// parseSegmentTypeToken maps one validated includeSegmentTypes token (name
+// in any case or number 0-5) to its enum value.
+func parseSegmentTypeToken(tok string) (storage.SegmentType, bool) {
+	tok = strings.TrimSpace(tok)
+	if typ, ok := storage.ParseSegmentTypeName(tok); ok {
+		return typ, true
+	}
+	if n, err := strconv.Atoi(tok); err == nil && storage.SegmentType(n).Valid() {
+		return storage.SegmentType(n), true
+	}
+	return storage.SegmentTypeUnknown, false
 }
 
 // segmentTypesProblem validates one includeSegmentTypes value: a comma list

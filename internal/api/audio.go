@@ -352,7 +352,7 @@ func (s *Server) handleAudioHLSPlaylist(w http.ResponseWriter, r *http.Request) 
 // profile is direct play.
 func (s *Server) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, item storage.Item, profile deviceprofile.DeviceProfile, inline bool, body playbackInfoRequestBody) {
 	resp := playbackInfoResponse{PlaySessionID: randomID()}
-	source := baseMediaSourceInfo(item, item.Container)
+	source := baseMediaSourceInfo(item, item.Container, s.sourceHasSegments(r.Context(), item))
 	source.TranscodingSubProtocol = "http"
 	ac, _ := AuthFromContext(r.Context())
 

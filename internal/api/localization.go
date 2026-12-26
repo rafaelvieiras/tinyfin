@@ -352,7 +352,7 @@ func (s *Server) handleLibrariesAvailableOptions(w http.ResponseWriter, r *http.
 		MetadataReaders:       readers,
 		SubtitleFetchers:      []libraryFetcherInfo{},
 		LyricFetchers:         []libraryFetcherInfo{},
-		MediaSegmentProviders: []libraryFetcherInfo{},
+		MediaSegmentProviders: mediaSegmentProviderOptions(),
 		TypeOptions:           typeOptions,
 	})
 }

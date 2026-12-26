@@ -123,7 +123,36 @@ test('native plugins: grid, search, detail, settings, restart, upload and uninst
 	await expect(page.getByRole('status').filter({ hasText: 'Restarted TMDB.' })).toBeVisible({ timeout: 20_000 });
 	await expect(page.locator('.tfp-tech dt:text-is("Restarts") + dd')).toHaveText('1');
 
-	// Back to the list, then upload an executable plugin and uninstall it.
+	// Back to the list, then configure the bundled Chapter Segments Provider.
+	await page.getByRole('button', { name: 'Back to plugins' }).click();
+	await expect(card).toBeVisible();
+	const chapterCard = page.locator('[data-tfp-plugin="chapter-segments"]');
+	await expect(chapterCard).toBeVisible({ timeout: 15_000 });
+	await expect(chapterCard).toHaveAttribute('data-tfp-status', 'ready');
+	await chapterCard.locator('[data-tfp-open="chapter-segments"]').click();
+	await expect(page.getByRole('heading', { name: 'Chapter Segments Provider' })).toBeVisible();
+	await expect(page.locator('.tfp-details-table')).toContainText('Active');
+	await expect(page.locator('.tfp-details-table')).toContainText('Tinyfin');
+	await expect(page.locator('.tfp-details-table')).toContainText('Bundled');
+	await expect(page.getByRole('button', { name: 'Restart plugin' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	dialog = page.locator('dialog[open]');
+	await expect(dialog.getByRole('heading', { name: 'Chapter Segments Provider settings' })).toBeVisible();
+	await expect(dialog.getByLabel('Intro pattern')).toHaveValue('intro|opening|^OP$');
+	await expect(dialog.getByLabel('Outro pattern')).toHaveValue('outro|closing|credits|ending|^ED$');
+	await dialog.getByLabel('Intro pattern').fill('Opening');
+	await dialog.getByRole('button', { name: 'Save settings' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved Chapter Segments settings.' })).toBeVisible({ timeout: 20_000 });
+	await expect(page.locator('dialog[open]')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	dialog = page.locator('dialog[open]');
+	await expect(dialog.getByLabel('Intro pattern')).toHaveValue('Opening');
+	await dialog.getByRole('button', { name: 'Restore defaults' }).click();
+	const confirmRestore = page.locator('dialog[open]').last();
+	await expect(confirmRestore.getByRole('heading', { name: 'Restore defaults' })).toBeVisible();
+	await confirmRestore.getByRole('button', { name: 'Restore defaults' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Chapter Segments defaults restored.' })).toBeVisible({ timeout: 20_000 });
+	await expect(page.locator('dialog[open]')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Back to plugins' }).click();
 	await expect(card).toBeVisible();
 	await page.getByRole('button', { name: 'Upload plugin' }).click();

@@ -29,6 +29,7 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/chapterimg"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/imagefetch"
+	"github.com/rafaelvieiras/tinyfin/internal/mediasegments"
 	"github.com/rafaelvieiras/tinyfin/internal/metadata"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
@@ -263,6 +264,7 @@ type Server struct {
 	personImageClock func() time.Time
 	trickplay        *trickplay.Generator
 	chapterimg       *chapterimg.Generator
+	mediaSegments    *mediasegments.Generator
 	scanState        *scanTracker
 	taskRTOnce       sync.Once
 	taskRTv          *taskRuntime
@@ -392,6 +394,8 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		func() trickplay.Options { return s.trickplayOptions(context.Background()) })
 	s.chapterimg = chapterimg.New(store, cfg.TranscodeFFmpegPath, cfg.DataDir,
 		func() chapterimg.Options { return s.chapterOptions(context.Background()) })
+	s.mediaSegments = mediasegments.New(store, s.chapterSegmentPatterns)
+	s.registerChapterSegmentsPlugin()
 	s.scanner.SetChapterOptions(func() chapterimg.Options { return s.chapterOptions(context.Background()) })
 	// the job directories of a previous run are nobody's: their ffmpeg is
 	// gone, so a directory that exists here is a film's worth of segments
@@ -438,9 +442,15 @@ func (s *Server) Shutdown() {
 	s.scanState.cancelAll()
 	s.chapterimg.CancelTask()
 	s.trickplay.CancelTask()
+	if s.mediaSegments != nil {
+		s.mediaSegments.CancelTask()
+	}
 	s.bg.Wait()
 	s.chapterimg.Wait()
 	s.trickplay.Wait()
+	if s.mediaSegments != nil {
+		s.mediaSegments.Wait()
+	}
 	s.providerCloseOnce.Do(func() {
 		if s.providerCloser != nil {
 			if err := s.providerCloser.Close(); err != nil {

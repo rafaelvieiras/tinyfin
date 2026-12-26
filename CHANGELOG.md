@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bundled Chapter Segments Provider plugin (decision D23): creates `Intro`, `Commercial`,
+  `Preview`, `Recap` and `Outro` media segments from stored chapter titles using server-wide
+  configurable regular expressions (defaults match the official Jellyfin plugin, empty clears a
+  pattern, invalid expressions are rejected), stored in migration `0075_media_segments.sql` and
+  managed through `GET/PUT/DELETE /v1/plugins/chapter-segments/config` and the Plugins page settings
+  dialog. `GET /Libraries/AvailableOptions` lists the provider in `MediaSegmentProviders`;
+  `LibraryOptions.DisabledMediaSegmentProviders` and `MediaSegmentProviderOrder` control it;
+  `TaskExtractMediaSegments` (Media Segment Scan) extracts and atomically replaces rows with
+  stable ids while unchanged, reports progress and can be cancelled; `GET /MediaSegments/{itemId}`
+  returns persisted rows with `includeSegmentTypes` filtering, and every media-source response
+  reports `HasSegments` when rows exist.
 - Library setup lists the live metadata provider catalog (decision D22): `GET /Libraries/AvailableOptions`
   now fills `MetadataFetchers`/`ImageFetchers` for Movie/Series/Season/Episode from enabled installed
   metadata plugins (manifest name, id order) followed by the bundled/in-process TMDB provider as

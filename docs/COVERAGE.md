@@ -23,7 +23,7 @@ How to read and edit this: [`docs/coverage/README.md`](coverage/README.md). Mach
 | Registered **and** a passing contract scenario | **189** (52%) |
 | Called by the official web client (docs/11) and registered | 149 of 176 (85%) |
 | Routes Tinyfin serves that the OpenAPI document lacks | 47 (legacy aliases the web client needs, `/socket`, HLS) |
-| Non-route features tracked | 112 (✅ 68 · 🟡 18 · 🗓️ 10 · ⛔ 16) |
+| Non-route features tracked | 112 (✅ 69 · 🟡 17 · 🗓️ 10 · ⛔ 16) |
 
 ### Routes by status
 
@@ -40,12 +40,12 @@ pie showData title Reference operations by status
 
 ### Non-route features by status
 
-✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️🗓️⛔⛔⛔ ✅ 68 · 🟡 18 · 🗓️ 10 · ⛔ 16
+✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️🗓️⛔⛔⛔ ✅ 69 · 🟡 17 · 🗓️ 10 · ⛔ 16
 
 ```mermaid
 pie showData title Features by status
-    "supported" : 68
-    "partial" : 18
+    "supported" : 69
+    "partial" : 17
     "planned" : 10
     "not-planned" : 16
 ```
@@ -126,7 +126,7 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | [Library types](coverage/library-types.md) | 11 | ✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🗓️🗓️⛔⛔⛔⛔⛔ | ✅ 5 · 🟡 2 · 🗓️ 1 · ⛔ 3 |
 | [Item metadata and DTO fields](coverage/metadata.md) | 8 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡 | ✅ 7 · 🟡 1 |
 | [Platform features and out-of-scope subsystems](coverage/platform.md) | 9 | ✅✅✅✅✅🟡🟡🗓️🗓️⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 2 · 🟡 1 · 🗓️ 1 · ⛔ 5 |
-| [Playback, streaming and transcoding](coverage/playback.md) | 16 | ✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔ | ✅ 8 · 🟡 4 · 🗓️ 2 · ⛔ 2 |
+| [Playback, streaming and transcoding](coverage/playback.md) | 16 | ✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔ | ✅ 9 · 🟡 3 · 🗓️ 2 · ⛔ 2 |
 | [Playlists](coverage/playlists.md) | 3 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅ | ✅ 3 |
 | [Sessions, WebSocket and play reporting](coverage/realtime.md) | 6 | ✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔⛔ | ✅ 3 · 🟡 1 · 🗓️ 1 · ⛔ 1 |
 | [Library scanning](coverage/scan.md) | 24 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🗓️⛔⛔ | ✅ 18 · 🟡 2 · 🗓️ 1 · ⛔ 3 |

@@ -37,6 +37,7 @@ type Store interface {
 	APIKeyStore
 	NativeKeyStore
 	PluginStore
+	SegmentStore
 	SettingStore
 
 	// Tx runs fn against a Store bound to a single transaction: everything

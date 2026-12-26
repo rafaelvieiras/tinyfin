@@ -152,10 +152,16 @@ func TestBundledPluginRegistryEntry(t *testing.T) {
 	t.Cleanup(application.api.Shutdown)
 
 	list := reg.List()
-	if len(list) != 1 || list[0].ID != "tmdb" {
+	var tmdb *pluginregistry.Snapshot
+	for i := range list {
+		if list[i].ID == "tmdb" {
+			tmdb = &list[i]
+		}
+	}
+	if tmdb == nil {
 		t.Fatalf("registry = %+v", list)
 	}
-	snap := list[0]
+	snap := *tmdb
 	if snap.Status.Mode != "subprocess" || snap.Status.Source != "bundled" ||
 		snap.Status.State != "ready" || !snap.Restartable || snap.Status.Executable != exe {
 		t.Fatalf("bundled snapshot = %+v", snap)
