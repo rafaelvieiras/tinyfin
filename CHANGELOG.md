@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Device-gated hardware test matrix (issue #86,
+  [`docs/07`](docs/07-transcoding-pipeline.md)): `TestHardwarePathMatrix` covers
+  `HardwareAccelerationType` x codec x decode/encode/both/tone-mapping rows behind
+  `TINYFIN_HWACCEL_TEST`, skips missing devices/encoders with a clear reason, and asserts that each
+  active job starts, produces segments and names the expected hardware component in its `ffmpeg.log`
+  (silent software fallback fails). `TestHardwarePathNoneGoldenArguments` keeps the `none` command
+  line pinned by a golden argument test. Each job log now starts with the exact command line the
+  server ran. Encode and tone-mapping rows skip until issues #84/#85; CI leaves the env var unset and
+  runs only the software cases.
 - Hardware decoding selection from the Transcoding page (issue #83,
   [`docs/07`](docs/07-transcoding-pipeline.md)): `HardwareAccelerationType` + `HardwareDecodingCodecs`
   choose the input decoder of a re-encoded picture through the web client's codec matrix, with

@@ -146,7 +146,37 @@ produces the same command line as `none`; the missing device or decoder never fa
 rather than operator choices (`cuda`, `drm`, ...) are refused (`admin.config.R7`/`R8`). The reference
 accepts the same eight names even when its ffmpeg lacks the decoder, so capability is a per-job fallback
 rather than a save-time rejection. Still inert: `EnableHardwareEncoding` (#84), the tone-mapping members
-(#85). `AllowHevcEncoding` and `AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec
+(#85).
+
+**Device-gated proof (issue #86).** The hardware paths are proved by a table-driven matrix in
+`internal/transcode/hwmatrix_test.go`: `HardwareAccelerationType` x source codec x path (decode only,
+encode only, both, tone mapping). A hardware case runs only when `TINYFIN_HWACCEL_TEST` names its
+accelerator (comma-separated names or `all`); without it the whole hardware matrix is skipped on a
+CPU-only host with a message naming the variable. Each active case synthesizes a tiny input with the
+ffmpeg encoder for that codec, skips when the host lacks the required source encoder, hwaccel, decoder
+or device, and then asserts that the job starts, writes non-empty segments and that its `ffmpeg.log`
+names the expected hardware component (`cuda`, `cuvid`, `qsv`, `vaapi`, `v4l2m2m`, `nvenc`, `rkmpp`,
+`amf` or `videotoolbox`). A silent software fallback leaves that component out of the log and fails the
+case. `none` is a first-class case in `TestHardwarePathNoneGoldenArguments`: a golden argument test
+asserts that the default accelerator writes the exact command line this server wrote before the
+hardware settings existed, even when every hardware field is set. Run the matrix on a host with an
+accelerator with, for example, `TINYFIN_HWACCEL_TEST=nvenc go test ./internal/transcode/...`. The rows
+for encode, decode+encode and tone mapping are present and skip with a pointer to issues #84/#85 until
+those paths exist. CI runs only the software cases (the golden arguments, the fake-ffmpeg tests and
+the real-ffmpeg smoke test); it leaves `TINYFIN_HWACCEL_TEST` unset.
+
+Every job writes its `ffmpeg.log` in the job directory with the full command line as its first line
+(`command: <ffmpeg> <arguments...>`), followed by ffmpeg's own stdout/stderr. The command line is what
+the matrix checks for the selected hardware component, and it lets an operator reproduce a failed job
+verbatim.
+
+The stock Transcoding page (`#/dashboard/playback/transcoding`) mirrors that matrix: all eight
+accelerator choices, the codec boxes the chosen accelerator supports, the 10-bit and HEVC RExt gates,
+the NVENC/QSV decoder switches, the VAAPI/QSV device fields, the hardware-encoding block and tone-mapping
+controls appear only where the server honours them. `e2e/tests/transcoding-ui.spec.ts` drives every
+accelerator against a real jellyfin-web build, saves a QSV configuration through the page and checks
+that `GET /System/Configuration/encoding` and a reload render it back, and asserts the mobile layout
+stays inside the viewport. `AllowHevcEncoding` and `AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec
 the client names in the URL: the reference still encodes a requested `hevc` or `av1` target with both
 switches off (measured), so the gate belongs to the device-profile decision (issue #76).
 `HlsAudioSeekStrategy` was measured to write the same arguments for both of its values.

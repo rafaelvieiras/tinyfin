@@ -385,8 +385,15 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 		return nil, fmt.Errorf("transcode: create ffmpeg log: %w", err)
 	}
 
+	// The job log starts with the exact command line the server ran. It is
+	// what the device-gated hardware matrix asserts on (docs/07): a silent
+	// fallback to software leaves the expected hardware component out of the
+	// log, and a running operator can reproduce the invocation verbatim.
+	args := buildArgs(req)
+	_, _ = fmt.Fprintf(logFile, "command: %s %s\n", m.cfg.ffmpegPath(), strings.Join(args, " "))
+
 	jobCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(jobCtx, m.cfg.ffmpegPath(), buildArgs(req)...)
+	cmd := exec.CommandContext(jobCtx, m.cfg.ffmpegPath(), args...)
 	// Run ffmpeg with its working directory set to jobDir rather than
 	// joining jobDir into each output path (see buildArgs's doc comment):
 	// this is what makes the playlist it writes reference segments by

@@ -128,6 +128,10 @@ jobs:
           key: jellyfin-ffmpeg-${{ runner.os }}-${{ env.JELLYFIN_FFMPEG_PORTABLE }}
       - name: Build
         run: go build ./...
+      # Hardware paths are opt-in (issue #86, docs/07): TINYFIN_HWACCEL_TEST is
+      # deliberately unset here, so TestHardwarePathMatrix skips its device-gated
+      # cases with a clear message. Set it to an accelerator name (nvenc, vaapi,
+      # qsv, ...) on a host that has that accelerator to run the matrix.
       - name: Test
         run: go test ./...
 

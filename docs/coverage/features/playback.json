@@ -100,7 +100,7 @@
    "status": "partial",
    "description": "Input-side hardware decoding follows the Transcoding page: `HardwareAccelerationType` + `HardwareDecodingCodecs` filtered by the web client codec matrix, the 10-bit HEVC/VP9 and HEVC RExt gates, the enhanced-NVDEC/native-decoder switches, per-accelerator device flags and explicit cuvid/qsv/v4l2m2m decoders; `none` writes no new flag, and a missing device or decoder falls back to software with one log line per job.",
    "reference": "VAAPI, NVENC, QSV, V4L2, AMF, VideoToolbox, hardware encoding and tone mapping.",
-   "notes": "Hardware decoding only (issue #83); hardware encoding (#84) and tone mapping (#85) are still planned. The decoder arguments are verified by Go tests, not by a scenario (the runner cannot see the ffmpeg command line). DIV-59 records the fallback/device differences from the reference.",
+   "notes": "Hardware decoding only (issue #83); hardware encoding (#84) and tone mapping (#85) are still planned. The decoder arguments are verified by Go tests, not by a scenario (the runner cannot see the ffmpeg command line). The device-gated matrix (issue #86, `internal/transcode/hwmatrix_test.go`) runs decode rows under `TINYFIN_HWACCEL_TEST` and keeps the `none` command line pinned by a golden argument test; CI leaves the variable unset and runs only the software cases. DIV-59 records the fallback/device differences from the reference.",
    "code": [
     "internal/transcode/hwdecode.go",
     "internal/transcode/args.go",
