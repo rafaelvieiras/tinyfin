@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -122,10 +123,61 @@ func canonicalHardwareAccelerationType(v string) (string, bool) {
 	return "", false
 }
 
+// encodingNumericMembers are the encoding section's numeric members. The
+// dashboard builds a change event from the DOM value, so a numeric input it
+// edits is sent as a JSON string ("2", "120.5"); the reference reads the
+// number spelling and stores the number, and refuses any other string.
+var encodingNumericMembers = map[string]bool{
+	"EncodingThreadCount": true, "DownMixAudioBoost": true, "MaxMuxingQueueSize": true,
+	"ThrottleDelaySeconds": true, "SegmentKeepSeconds": true, "TonemappingDesat": true,
+	"TonemappingPeak": true, "TonemappingParam": true, "VppTonemappingBrightness": true,
+	"VppTonemappingContrast": true, "H264Crf": true, "H265Crf": true,
+	"SubtitleExtractionTimeoutMinutes": true,
+}
+
+var jsonNumberLiteral = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`)
+
+// normalizeEncodingNumericStrings rewrites a numeric member sent as a JSON
+// string holding a JSON number into that number before the section is decoded.
+// The strings the DOM can produce that are not number literals (empty, padded,
+// text) are refused instead of being stored or silently dropped.
+func normalizeEncodingNumericStrings(body []byte) ([]byte, bool) {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(body, &members); err != nil {
+		return nil, false
+	}
+	changed := false
+	for field := range encodingNumericMembers {
+		raw, ok := members[field]
+		if !ok || len(raw) == 0 || raw[0] != '"' {
+			continue
+		}
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil || !jsonNumberLiteral.MatchString(text) {
+			return nil, false
+		}
+		members[field] = json.RawMessage(text)
+		changed = true
+	}
+	if !changed {
+		return body, true
+	}
+	out, err := json.Marshal(members)
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
 func (s *Server) handleEncodingConfigurationPost(w http.ResponseWriter, r *http.Request) {
 	cfg := defaultEncodingConfiguration()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil || json.Unmarshal(body, &cfg) != nil {
+	if err != nil {
+		writeInvalidBody(w)
+		return
+	}
+	body, ok := normalizeEncodingNumericStrings(body)
+	if !ok || json.Unmarshal(body, &cfg) != nil {
 		writeInvalidBody(w)
 		return
 	}

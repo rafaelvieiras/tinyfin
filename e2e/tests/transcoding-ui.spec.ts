@@ -239,6 +239,17 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		await page.getByRole('checkbox', { name: 'Enable Intel Low-Power HEVC hardware encoder', exact: true }).check();
 		await page.getByRole('checkbox', { name: 'Enable Tone mapping', exact: true }).check();
 		await page.getByRole('checkbox', { name: 'Enable VPP Tone mapping', exact: true }).check();
+		// The page sends every numeric input it edits as a DOM string; the save
+		// must still accept the section and store the numbers.
+		await page.locator('input[name="VppTonemappingBrightness"]').fill('18.5');
+		await page.locator('input[name="VppTonemappingContrast"]').fill('1.25');
+		await page.locator('input[name="TonemappingDesat"]').fill('2.5');
+		await page.locator('input[name="TonemappingPeak"]').fill('120');
+		await page.locator('input[name="TonemappingParam"]').fill('0.5');
+		await page.locator('input[name="MaxMuxingQueueSize"]').fill('1024');
+		await page.locator('input[name="H264Crf"]').fill('20');
+		await page.getByRole('combobox', { name: /Transcoding thread count/i }).first().click();
+		await page.getByRole('option', { name: '2', exact: true }).click();
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		// Saving opens the stock warning dialog before the save is reflected.
 		await expect(page.getByRole('dialog', { name: 'Hardware Acceleration' })).toBeVisible();
@@ -257,6 +268,14 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		expect(saved.EnableIntelLowPowerHevcHwEncoder).toBe(true);
 		expect(saved.EnableTonemapping).toBe(true);
 		expect(saved.EnableVppTonemapping).toBe(true);
+		expect(saved.VppTonemappingBrightness).toBe(18.5);
+		expect(saved.VppTonemappingContrast).toBe(1.25);
+		expect(saved.TonemappingDesat).toBe(2.5);
+		expect(saved.TonemappingPeak).toBe(120);
+		expect(saved.TonemappingParam).toBe(0.5);
+		expect(saved.MaxMuxingQueueSize).toBe(1024);
+		expect(saved.H264Crf).toBe(20);
+		expect(saved.EncodingThreadCount).toBe(2);
 
 		await page.reload();
 		await expect(page.locator('#encodingSettingsPage')).toBeVisible({ timeout: 30_000 });
@@ -271,6 +290,14 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		await expect(page.getByRole('checkbox', { name: 'Enable Intel Low-Power HEVC hardware encoder', exact: true })).toBeChecked();
 		await expect(page.getByRole('checkbox', { name: 'Enable Tone mapping', exact: true })).toBeChecked();
 		await expect(page.getByRole('checkbox', { name: 'Enable VPP Tone mapping', exact: true })).toBeChecked();
+		await expect(page.locator('input[name="VppTonemappingBrightness"]')).toHaveValue('18.5');
+		await expect(page.locator('input[name="VppTonemappingContrast"]')).toHaveValue('1.25');
+		await expect(page.locator('input[name="TonemappingDesat"]')).toHaveValue('2.5');
+		await expect(page.locator('input[name="TonemappingPeak"]')).toHaveValue('120');
+		await expect(page.locator('input[name="TonemappingParam"]')).toHaveValue('0.5');
+		await expect(page.locator('input[name="MaxMuxingQueueSize"]')).toHaveValue('1024');
+		await expect(page.locator('input[name="H264Crf"]')).toHaveValue('20');
+		await expect(page.getByRole('combobox', { name: /Transcoding thread count/i }).first()).toContainText('2');
 	} finally {
 		await restoreDefaults(request, token);
 	}

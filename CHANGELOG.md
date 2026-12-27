@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Saving the Transcoding page after editing a numeric field works. The dashboard sends an edited numeric input as a JSON string (`"2"`, `"120.5"`); the encoding section now reads that number spelling as the number the reference stores, while a value that is not a number is still refused with `400` and leaves the section unchanged. The Transcoding page end-to-end test edits thread count, CRF, muxing queue and the tone-mapping numeric fields, saves through the page and asserts the API and reload return the stored numbers.
+
 ### Added
 - Tone mapping of HDR sources for SDR clients (issue #85,
   [`docs/07`](docs/07-transcoding-pipeline.md)): the Transcoding page's `EnableTonemapping`,

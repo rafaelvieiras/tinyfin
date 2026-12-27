@@ -259,3 +259,66 @@ func TestSubtitleExtractionTimeoutFromTheStoredSection(t *testing.T) {
 		}
 	}
 }
+
+// The dashboard's numeric inputs build their change event from the DOM value,
+// so a save after editing one sends that member as a JSON string
+// ("EncodingThreadCount":"2"). The reference reads the numeric spelling and
+// stores the number; anything else that is not a number is refused and leaves
+// the stored section untouched.
+func TestEncodingConfigurationAcceptsNumericStrings(t *testing.T) {
+	ts, st := newTestServer(t)
+	createTestAdminUser(t, st, "admin", "adminpass")
+	admin := policyLogin(t, ts.URL, "admin", "adminpass")
+
+	body := `{"EncodingThreadCount":"2","DownMixAudioBoost":"1.5","MaxMuxingQueueSize":"1024",` +
+		`"ThrottleDelaySeconds":"60","SegmentKeepSeconds":"300","TonemappingDesat":"2.5",` +
+		`"TonemappingPeak":"120.5","TonemappingParam":"0.25","VppTonemappingBrightness":"20",` +
+		`"VppTonemappingContrast":"1.5","H264Crf":"20","H265Crf":"26",` +
+		`"SubtitleExtractionTimeoutMinutes":"45","HardwareAccelerationType":"qsv","EnableTonemapping":true}`
+	if code := writeSection(t, ts.URL, admin, "encoding", body); code != http.StatusNoContent {
+		t.Fatalf("numeric strings: status %d, want 204", code)
+	}
+	got := readSection(t, ts.URL, admin, "encoding")
+	want := map[string]string{
+		"EncodingThreadCount":              "2",
+		"DownMixAudioBoost":                "1.5",
+		"MaxMuxingQueueSize":               "1024",
+		"ThrottleDelaySeconds":             "60",
+		"SegmentKeepSeconds":               "300",
+		"TonemappingDesat":                 "2.5",
+		"TonemappingPeak":                  "120.5",
+		"TonemappingParam":                 "0.25",
+		"VppTonemappingBrightness":         "20",
+		"VppTonemappingContrast":           "1.5",
+		"H264Crf":                          "20",
+		"H265Crf":                          "26",
+		"SubtitleExtractionTimeoutMinutes": "45",
+	}
+	for k, w := range want {
+		if string(got[k]) != w {
+			t.Errorf("stored %s = %s, want %s", k, got[k], w)
+		}
+	}
+	if string(got["HardwareAccelerationType"]) != `"qsv"` || string(got["EnableTonemapping"]) != "true" {
+		t.Errorf("stored hardware/tone switch = %s/%s", got["HardwareAccelerationType"], got["EnableTonemapping"])
+	}
+
+	// A string that is not a JSON number spelling, or a fractional value for an
+	// integer member, is refused and leaves the section unchanged.
+	for _, bad := range []string{
+		`{"EncodingThreadCount":""}`,
+		`{"EncodingThreadCount":" 3 "}`,
+		`{"EncodingThreadCount":"abc"}`,
+		`{"EncodingThreadCount":"2.5"}`,
+		`{"TonemappingPeak":"abc"}`,
+		`{"H264Crf":"20.0"}`,
+	} {
+		if code := writeSection(t, ts.URL, admin, "encoding", bad); code != http.StatusBadRequest {
+			t.Fatalf("POST %s: status %d, want 400", bad, code)
+		}
+		after := readSection(t, ts.URL, admin, "encoding")
+		if string(after["EncodingThreadCount"]) != "2" || string(after["TonemappingPeak"]) != "120.5" {
+			t.Fatalf("refused POST %s changed the stored section: %s/%s", bad, after["EncodingThreadCount"], after["TonemappingPeak"])
+		}
+	}
+}
