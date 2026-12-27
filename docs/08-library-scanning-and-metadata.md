@@ -118,6 +118,20 @@ pipeline (extraction only — this describes observed behavior, no code/names/st
   the season-folder-before-series-root fallback order. Before this, Tinyfin had zero season-level
   `.nfo` support of any kind.
 
+## Item refresh re-probes the media file
+
+Verified black-box against the reference server: `POST /Items/{itemId}/Refresh` on a movie or
+episode re-probes the local media file before metadata enrichment. A file replaced or edited on
+disk (new chapters, streams, runtime, format) replaces the stored technical data of an item that
+was already cataloged, even when the refresh is the only operation made after the change. The
+incremental scan signature is updated with the fresh probe so the next library scan reuses it.
+`RefreshItem` follows this through `refreshMediaProbe`: it probes with `probeFresh` (ignoring the
+stored `(size, mtime)` signature), applies the probe only on success, and leaves the stored media
+fields untouched for a missing file, a `.strm` item, a disc folder (path is a directory) or a
+failed probe. Covered by `TestRefreshItemReprobesMediaFile` and
+`TestRefreshItemProbeFailureKeepsStoredMediaInfo` (`internal/scan/refresh_probe_test.go`). The
+reference also re-probes unchanged files on item refresh; `probeFresh` does so too.
+
 ## Item IDs are scoped per library
 
 `internal/scan/id.go`'s `deterministicID` hashes a stable seed into a 32-hex item ID so that

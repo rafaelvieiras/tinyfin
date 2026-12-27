@@ -129,6 +129,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because a name no visible item carries is not a hit, so its candidate names are walked in rank order a window at a
   time and the window grows only when the page is not yet decided.
 ### Fixed
+- Per-item refresh (`POST /Items/{itemId}/Refresh`) now re-probes the item's local media file
+  before metadata enrichment, matching the reference server: chapters, streams, runtime, format
+  and size changed on disk (a replaced episode, edited MKV chapters) replace the stored values
+  of an item that was already cataloged, and the fresh probe updates its incremental scan
+  signature. Missing files, `.strm` items, disc folders and probe failures keep the stored media
+  info. Covered by `TestRefreshItemReprobesMediaFile` and
+  `TestRefreshItemProbeFailureKeepsStoredMediaInfo` (`internal/scan/refresh_probe_test.go`).
 - `GET /Libraries/AvailableOptions` matched `LibraryContentType` case-sensitively while jellyfin-web
   sends `libraryContentType` lowercase (the reference binder is case-insensitive), so the library
   dialog fell back to the mixed four-kind provider list after choosing Movies or TV Shows. The

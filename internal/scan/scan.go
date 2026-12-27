@@ -1816,24 +1816,34 @@ func (s *Scanner) RefreshItem(ctx context.Context, itemID storage.ItemID, replac
 
 	if item.Type == storage.ItemTypeMusicVideo {
 		pool := newJobPool(1)
+		pr := s.refreshMediaProbe(ctx, pool, &item)
 		item.SortName = item.Name
 		s.seedMovieImages(ctx, item.ID, filepath.Dir(item.Path), filepath.Base(item.Path), false)
 		s.applyMusicVideoNFO(pool, &item, item.Path)
 		if len(pool.stats.Errors) > 0 {
 			return fmt.Errorf("refreshing item %q: %s", item.Name, strings.Join(pool.stats.Errors, "; "))
 		}
-		return s.upsertItem(ctx, item)
+		if err := s.upsertItem(ctx, item); err != nil {
+			return err
+		}
+		s.recordSignature(ctx, item.ID, pr)
+		return nil
 	}
 	if item.Type == storage.ItemTypeVideo {
 		// A home video has no provider lookup: its picture and .nfo only.
 		pool := newJobPool(1)
+		pr := s.refreshMediaProbe(ctx, pool, &item)
 		item.SortName = item.Name
 		s.seedVideoImages(ctx, item.ID, item.Path)
 		s.applyVideoNFO(pool, &item, item.Path)
 		if len(pool.stats.Errors) > 0 {
 			return fmt.Errorf("refreshing item %q: %s", item.Name, strings.Join(pool.stats.Errors, "; "))
 		}
-		return s.upsertItem(ctx, item)
+		if err := s.upsertItem(ctx, item); err != nil {
+			return err
+		}
+		s.recordSignature(ctx, item.ID, pr)
+		return nil
 	}
 
 	q, ok := s.refreshQuery(ctx, item)
@@ -1842,6 +1852,7 @@ func (s *Scanner) RefreshItem(ctx context.Context, itemID storage.ItemID, replac
 	}
 
 	pool := newJobPool(1)
+	pr := s.refreshMediaProbe(ctx, pool, &item)
 	// The stored sort name is the derived key; start again from the name so
 	// the key is not derived from itself.
 	item.SortName = item.Name
@@ -1851,7 +1862,37 @@ func (s *Scanner) RefreshItem(ctx context.Context, itemID storage.ItemID, replac
 	if len(pool.stats.Errors) > 0 {
 		return fmt.Errorf("refreshing item %q: %s", item.Name, strings.Join(pool.stats.Errors, "; "))
 	}
-	return s.upsertItem(ctx, item)
+	if err := s.upsertItem(ctx, item); err != nil {
+		return err
+	}
+	s.recordSignature(ctx, item.ID, pr)
+	return nil
+}
+
+// refreshMediaProbe re-reads the local media file of an existing item during
+// an explicit item refresh (the reference re-probes the file there, so a
+// replaced file's chapters and streams reach an item that was already
+// cataloged). It skips .strm items, folders (disc structures) and missing
+// files, and keeps the stored media fields when the probe fails.
+func (s *Scanner) refreshMediaProbe(ctx context.Context, pool *jobPool, item *storage.Item) probeResult {
+	if item == nil || item.Path == "" || IsStrm(item.Path) {
+		return probeResult{}
+	}
+	fi, err := os.Stat(item.Path)
+	if err != nil || fi.IsDir() {
+		return probeResult{}
+	}
+	pr := s.probeFresh(ctx, pool, item.ID, item.Path, fi.Size())
+	if pr.err != nil {
+		return probeResult{}
+	}
+	item.Size = fi.Size()
+	item.MediaStreams = pr.streams
+	item.Chapters = pr.chapters
+	item.RunTimeTicks = pr.ticks
+	item.Format = pr.format
+	item.TSTimestamp = pr.tsTimestamp
+	return pr
 }
 
 // refreshLocalImages re-seeds item's folder-convention local artwork

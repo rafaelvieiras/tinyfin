@@ -67,6 +67,17 @@ type probeResult struct {
 // file, no recorded signature, missing stream data, or a store without
 // signature support — runs ffprobe.
 func (s *Scanner) probeOrReuse(ctx context.Context, pool *jobPool, itemID storage.ItemID, path string, size int64) probeResult {
+	return s.probeOrReuseMode(ctx, pool, itemID, path, size, false)
+}
+
+// probeFresh runs ffprobe for path regardless of the recorded (size, mtime)
+// signature. An explicit item refresh uses it: a replaced or edited file is
+// re-read even when its signature happens to match the stored one.
+func (s *Scanner) probeFresh(ctx context.Context, pool *jobPool, itemID storage.ItemID, path string, size int64) probeResult {
+	return s.probeOrReuseMode(ctx, pool, itemID, path, size, true)
+}
+
+func (s *Scanner) probeOrReuseMode(ctx context.Context, pool *jobPool, itemID storage.ItemID, path string, size int64, force bool) probeResult {
 	res := probeResult{size: size}
 	fi, statErr := os.Stat(path)
 	if statErr != nil {
@@ -92,7 +103,7 @@ func (s *Scanner) probeOrReuse(ctx context.Context, pool *jobPool, itemID storag
 	})
 
 	sigs, hasSigs := s.store.(signatureStore)
-	if hasSigs && statErr == nil && !s.forceProbe && !optionsOf(ctx).embeddedTitles {
+	if hasSigs && statErr == nil && !force && !s.forceProbe && !optionsOf(ctx).embeddedTitles {
 		if sSize, sMtime, ok, err := sigs.GetScanSignature(ctx, itemID, probeVersion); err == nil && ok && sSize == size && sMtime == res.mtimeNS {
 			if old, err := s.store.GetItem(ctx, itemID); err == nil && len(old.MediaStreams) > 0 && old.RunTimeTicks != nil {
 				res.streams = withExternalSubtitles(stripExternalSubtitles(old.MediaStreams), external)
