@@ -75,9 +75,11 @@ the compatibility routes (200 read, 403 write), and revoking it (401 after).
 
 Drives `#/dashboard/playback/transcoding` against the same real jellyfin-web build: every
 `HardwareAccelerationType` shows the codec checkboxes, depth gates and accelerator-specific
-fields the server honours (docs/07, `playback.hls.R25`), a QSV hardware configuration saves
-through the page and reads back from `GET /System/Configuration/encoding` after a reload, and
-the hardware controls stay inside the viewport on a mobile viewport.
+fields the server honours (docs/07, `playback.hls.R25`/`R26`), a QSV configuration (including
+`EnableHardwareEncoding`, the Intel low-power encoders, the device field, codec gates and the
+decoder flavour) saves through the page and reads back from
+`GET /System/Configuration/encoding` after a reload, and the hardware controls stay inside the
+viewport on a mobile viewport.
 
 ## Metadata plugins (`native-plugins.spec.ts`)
 

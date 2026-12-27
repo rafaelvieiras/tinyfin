@@ -133,8 +133,10 @@ OS-native VA-API decoder (`-init_hw_device vaapi=va:<QsvDevice>,driver=iHD -init
 -filter_hw_device qs -hwaccel vaapi`) and false uses `-hwaccel qsv` with `<codec>_qsv`.
 `VaapiDevice` is passed as `-vaapi_device`; nvenc uses `-init_hw_device cuda=cu:0 -filter_hw_device cu`;
 v4l2m2m uses the explicit `<codec>_v4l2m2m` decoder, while amf, rkmpp and videotoolbox select their
-`-hwaccel` by name. Frames are downloaded to system memory (no `-hwaccel_output_format`), so the
-software filters and encoder stay in use until the hardware encoder path (issue #84) lands.
+`-hwaccel` by name. Frames are downloaded to system memory (no `-hwaccel_output_format`), both when
+the encoder is software and when it is a hardware encoder (`DIV-60`): the software deinterlace,
+subtitle and scale filters therefore keep working unchanged, and the VAAPI/QSV encoder uploads the
+frames itself (see the hardware encoding section below).
 
 A selected hardware decoder is checked once per job before ffmpeg starts: the ffmpeg build must list
 the hwaccel/decoder (`-hwaccels`/`-decoders`) and, on Linux, its device node must exist. If either is
@@ -145,8 +147,59 @@ produces the same command line as `none`; the missing device or decoder never fa
 `vaapi`, `rkmpp`, `videotoolbox`, `v4l2m2m`); unknown names and names that are ffmpeg hwaccel spellings
 rather than operator choices (`cuda`, `drm`, ...) are refused (`admin.config.R7`/`R8`). The reference
 accepts the same eight names even when its ffmpeg lacks the decoder, so capability is a per-job fallback
-rather than a save-time rejection. Still inert: `EnableHardwareEncoding` (#84), the tone-mapping members
-(#85).
+rather than a save-time rejection. Still inert: the tone-mapping members (#85).
+
+**Hardware encoding (issue #84).** `EnableHardwareEncoding` (default true) lets an encode use the
+accelerator's hardware encoder when `HardwareAccelerationType` names one and the target codec has an
+encoder on that accelerator:
+
+| Target | Hardware encoders |
+|---|---|
+| h264 | `h264_nvenc`, `h264_vaapi`, `h264_qsv`, `h264_amf`, `h264_rkmpp`, `h264_videotoolbox`, `h264_v4l2m2m` |
+| hevc | `hevc_nvenc`, `hevc_vaapi`, `hevc_qsv`, `hevc_amf`, `hevc_rkmpp`, `hevc_videotoolbox` |
+| av1 | `av1_nvenc`, `av1_vaapi`, `av1_qsv`, `av1_amf` |
+
+A target without an encoder in that table stays on the software encoder (`libx264`, `libx265`; software
+AV1 is `libsvtav1` with preset 10 and the measured `svtav1-params`). `HardwareAccelerationType=none` or
+`EnableHardwareEncoding=false` writes exactly the command line this server wrote before, whatever the
+other hardware fields say. The encoder arguments follow the command lines the reference 12.2 logs for
+the same page settings:
+
+- The capped rate is `-b:v <n> -maxrate <n> -bufsize <2n>` for every hardware encoder except QSV, which
+  writes `-b:v b -maxrate b+1 -rc_init_occupancy 2b -bufsize 4b` (a zero rate is floored at 1000).
+- NVENC maps `EncoderPreset` to `p1`-`p7` (`auto`/`veryfast`/`superfast`/`ultrafast` are `p1`, then
+  `faster` `p2`, `fast` `p3`, `medium` `p4`, `slow` `p5`, `slower` `p6`, `veryslow` `p7`) and adds
+  `-spatial-aq 1 -aq-strength 15` for HEVC and AV1.
+- VAAPI writes `-rc_mode VBR`, adds `-sei -a53_cc` for H.264/HEVC, uses `-vaapi_device <VaapiDevice>`
+  and uploads with `format=nv12,hwupload_vaapi`; it has no preset flag.
+- QSV maps the preset (`auto`, `ultrafast`, `superfast` and `veryfast` become `veryfast`), adds
+  `-mbbrc 1` for H.264/HEVC and accepts system-memory frames as `format=nv12`. Its
+  `EnableIntelLowPowerH264HwEncoder` and `EnableIntelLowPowerHevcHwEncoder` switches add
+  `-low_power 1` for that codec only (AV1 has no low-power switch). The device is initialised with the
+  qsv-on-vaapi pair (`-init_hw_device vaapi=va:<QsvDevice>,driver=iHD -init_hw_device qsv=qs@va
+  -filter_hw_device qs`, the vendor-id form when `QsvDevice` is empty).
+- AMF maps the preset to `-quality speed|balanced|quality` (`slow`/`slower`/`veryslow` are `quality`,
+  `medium` `balanced`, the rest `speed`), writes `-vbaq 1 -rc cbr -qmin 0 -qmax 32` for H.264 and
+  HEVC, and `-aq_mode caq -header_insertion_mode gop` for AV1; HEVC also gets
+  `-header_insertion_mode gop -gops_per_idr 1`.
+- V4L2 is H.264 only and requires a width divisible by 64 (the scale filter rounds to 64); HEVC and
+  AV1 targets fall back to the software encoder. HEVC outputs carry `-tag:v hvc1` on the encoders
+  that take it.
+- NVENC and QSV initialise their device before the input (`-init_hw_device cuda=cu:0
+  -filter_hw_device cu` for NVENC) even when the source is decoded in software. Hardware encodes use
+  `-g <frames> -keyint_min <frames>` with the source frame rate times the segment length (25 fps with
+  3 s segments is 75; 6 s is 150) where the encoder exposes it, or `-force_key_frames` when the frame
+  rate is unknown; VAAPI, AMF HEVC and V4L2 also force the segment boundaries.
+- `H264Crf` and `H265Crf` stay software-only: measured on 12.2, the hardware encoders take the bit-rate
+  and rate-control flags above and never write `-crf`, `-cq`, `-global_quality` or `-qp`.
+
+A selected hardware encoder is checked once per job before ffmpeg starts: its name must be in the
+build's `-encoders` list and, on Linux, its device node must exist. A missing encoder or device logs one
+line and falls back to the software encoder. A hardware encoder that fails after starting is retried
+in software inside the same job: partial output is removed, the restarted process begins at the last
+segment written, the software command is appended to `ffmpeg.log`, and the client keeps waiting on the
+same job instead of seeing a dead playlist. The retry happens once per job. `EnableHardwareEncoding=false`
+also keeps hardware decoding selected (frames in system memory) when the accelerator serves the source.
 
 **Device-gated proof (issue #86).** The hardware paths are proved by a table-driven matrix in
 `internal/transcode/hwmatrix_test.go`: `HardwareAccelerationType` x source codec x path (decode only,
@@ -156,14 +209,15 @@ CPU-only host with a message naming the variable. Each active case synthesizes a
 ffmpeg encoder for that codec, skips when the host lacks the required source encoder, hwaccel, decoder
 or device, and then asserts that the job starts, writes non-empty segments and that its `ffmpeg.log`
 names the expected hardware component (`cuda`, `cuvid`, `qsv`, `vaapi`, `v4l2m2m`, `nvenc`, `rkmpp`,
-`amf` or `videotoolbox`). A silent software fallback leaves that component out of the log and fails the
-case. `none` is a first-class case in `TestHardwarePathNoneGoldenArguments`: a golden argument test
+`amf` or `videotoolbox`) and, for encode rows, the selected hardware encoder (`h264_nvenc`,
+`h264_vaapi`, `h264_qsv`, `h264_amf`, `h264_v4l2m2m`, ...). A silent software fallback leaves that
+component out of the log and fails the case. `none` is a first-class case in `TestHardwarePathNoneGoldenArguments`: a golden argument test
 asserts that the default accelerator writes the exact command line this server wrote before the
 hardware settings existed, even when every hardware field is set. Run the matrix on a host with an
-accelerator with, for example, `TINYFIN_HWACCEL_TEST=nvenc go test ./internal/transcode/...`. The rows
-for encode, decode+encode and tone mapping are present and skip with a pointer to issues #84/#85 until
-those paths exist. CI runs only the software cases (the golden arguments, the fake-ffmpeg tests and
-the real-ffmpeg smoke test); it leaves `TINYFIN_HWACCEL_TEST` unset.
+accelerator with, for example, `TINYFIN_HWACCEL_TEST=nvenc go test ./internal/transcode/...`. The
+decode, encode and decode+encode rows are active; the tone-mapping rows are present and skip with a
+pointer to issue #85 until that path exists. CI runs only the software cases (the golden arguments,
+the fake-ffmpeg tests and the real-ffmpeg smoke test); it leaves `TINYFIN_HWACCEL_TEST` unset.
 
 Every job writes its `ffmpeg.log` in the job directory with the full command line as its first line
 (`command: <ffmpeg> <arguments...>`), followed by ffmpeg's own stdout/stderr. The command line is what
@@ -172,11 +226,12 @@ verbatim.
 
 The stock Transcoding page (`#/dashboard/playback/transcoding`) mirrors that matrix: all eight
 accelerator choices, the codec boxes the chosen accelerator supports, the 10-bit and HEVC RExt gates,
-the NVENC/QSV decoder switches, the VAAPI/QSV device fields, the hardware-encoding block and tone-mapping
-controls appear only where the server honours them. `e2e/tests/transcoding-ui.spec.ts` drives every
-accelerator against a real jellyfin-web build, saves a QSV configuration through the page and checks
-that `GET /System/Configuration/encoding` and a reload render it back, and asserts the mobile layout
-stays inside the viewport. `AllowHevcEncoding` and `AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec
+the NVENC/QSV decoder switches, the VAAPI/QSV device fields, the hardware-encoding block (including
+the QSV low-power switches) and tone-mapping controls appear only where the server honours them.
+`e2e/tests/transcoding-ui.spec.ts` drives every accelerator against a real jellyfin-web build, saves a
+QSV configuration through the page (including `EnableHardwareEncoding`, the low-power switches, the
+device field, codec gates and decoder flavour), checks that `GET /System/Configuration/encoding` and a
+reload render it back, and asserts the mobile layout stays inside the viewport. `AllowHevcEncoding` and `AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec
 the client names in the URL: the reference still encodes a requested `hevc` or `av1` target with both
 switches off (measured), so the gate belongs to the device-profile decision (issue #76).
 `HlsAudioSeekStrategy` was measured to write the same arguments for both of its values.

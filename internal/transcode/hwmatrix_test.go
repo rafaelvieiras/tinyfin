@@ -144,6 +144,9 @@ func TestHardwarePathNoneGoldenArguments(t *testing.T) {
 			PreferSystemNativeHwDecoder:        false,
 			VaapiDevice:                        "/dev/dri/renderD999",
 			QsvDevice:                          "/dev/dri/renderD998",
+			EnableHardwareEncoding:             true,
+			EnableIntelLowPowerH264HwEncoder:   true,
+			EnableIntelLowPowerHevcHwEncoder:   true,
 		},
 	}
 	want := []string{
@@ -206,15 +209,12 @@ func TestHardwarePathMatrix(t *testing.T) {
 }
 
 func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, typ string, codec hwMatrixCodec, path hwMatrixPath) {
-	switch path {
-	case hwMatrixEncode:
-		t.Skip("hardware encoding path is issue #84; this row is filled in with that change")
-	case hwMatrixBoth:
-		t.Skip("combined hardware decode+encode path is issue #84; this row is filled in with that change")
-	case hwMatrixToneMap:
+	wantDecode := path == hwMatrixDecode || path == hwMatrixBoth
+	wantEncode := path == hwMatrixEncode || path == hwMatrixBoth
+	if path == hwMatrixToneMap {
 		t.Skip("hardware tone mapping path is issue #85; this row is filled in with that change")
 	}
-	if !hardwareAcceleratorSupportsCodec(typ, codec.codec) {
+	if wantDecode && !hardwareAcceleratorSupportsCodec(typ, codec.codec) {
 		t.Skipf("%s does not decode %s in the accelerator codec matrix", typ, codec.codec)
 	}
 	if codec.encoder == "" {
@@ -227,21 +227,40 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	enc := defaultHWEncoding()
 	enc.HardwareAccelerationType = typ
 	enc.HardwareDecodingCodecs = []string{codec.codec}
+	if wantEncode && !wantDecode {
+		enc.HardwareDecodingCodecs = []string{}
+	}
+	enc.EnableHardwareEncoding = wantEncode
 
 	work := t.TempDir()
 	m := New(Config{FFmpegPath: ffmpeg, WorkDir: work, IdleKillAfter: -1})
 	req := Request{
-		VideoCodec:          "h264",
-		AudioCodec:          "copy",
-		Container:           "ts",
-		SegmentSeconds:      1,
-		VideoSourceCodec:    codec.codec,
-		VideoSourceProfile:  codec.profile,
-		VideoSourceBitDepth: codec.depth,
-		Encoding:            enc,
+		VideoCodec:           "h264",
+		AudioCodec:           "copy",
+		Container:            "ts",
+		SegmentSeconds:       1,
+		VideoSourceCodec:     codec.codec,
+		VideoSourceProfile:   codec.profile,
+		VideoSourceBitDepth:  codec.depth,
+		VideoSourceFrameRate: 25,
+		Encoding:             enc,
 	}
-	if reason, selected := m.hardwareUnavailable(req); selected && reason != "" {
-		t.Skipf("%s hardware decoding unavailable on this host: %s", typ, reason)
+	encodePlan, hasEncode := hardwareEncodeSelection(req)
+	if wantEncode {
+		if !hasEncode {
+			t.Skipf("%s has no hardware encoder for h264", typ)
+		}
+		if !encoders[encodePlan.encoder] {
+			t.Skipf("ffmpeg has no %s encoder on this host", encodePlan.encoder)
+		}
+		if reason, selected := m.hardwareEncoderUnavailable(req); selected && reason != "" {
+			t.Skipf("%s hardware encoding unavailable on this host: %s", typ, reason)
+		}
+	}
+	if wantDecode {
+		if reason, selected := m.hardwareUnavailable(req); selected && reason != "" {
+			t.Skipf("%s hardware decoding unavailable on this host: %s", typ, reason)
+		}
 	}
 
 	input := filepath.Join(t.TempDir(), "source.mkv")
@@ -257,7 +276,7 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	}
 	req.InputPath = input
 
-	session := "hwmatrix-" + typ + "-" + codec.codec
+	session := "hwmatrix-" + string(path) + "-" + typ + "-" + codec.codec
 	job, err := m.Start(context.Background(), session, req)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -293,12 +312,20 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	}
 
 	logText := strings.ToLower(readJobLog(job))
-	want := strings.ToLower(hwMatrixDecodeToken(typ, codec.codec, enc))
-	if !strings.Contains(logText, want) {
-		t.Fatalf("ffmpeg.log does not name expected hardware component %q (silent software fallback?)\n%s", want, readJobLog(job))
+	if wantDecode {
+		want := strings.ToLower(hwMatrixDecodeToken(typ, codec.codec, enc))
+		if !strings.Contains(logText, want) {
+			t.Fatalf("ffmpeg.log does not name expected hardware decoder component %q (silent software fallback?)\n%s", want, readJobLog(job))
+		}
+		if strings.Contains(logText, "auto hwaccel disabled") {
+			t.Fatalf("ffmpeg disabled the selected hwaccel instead of decoding in hardware\n%s", readJobLog(job))
+		}
 	}
-	if strings.Contains(logText, "auto hwaccel disabled") {
-		t.Fatalf("ffmpeg disabled the selected hwaccel instead of decoding in hardware\n%s", readJobLog(job))
+	if wantEncode {
+		want := strings.ToLower(encodePlan.encoder)
+		if !strings.Contains(logText, want) {
+			t.Fatalf("ffmpeg.log does not name expected hardware encoder %q (silent software fallback?)\n%s", want, readJobLog(job))
+		}
 	}
 }
 

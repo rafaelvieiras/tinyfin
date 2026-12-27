@@ -77,6 +77,11 @@ func (s *Server) streamVideoTranscode(w http.ResponseWriter, r *http.Request, it
 		if v.BitDepth != nil {
 			req.VideoSourceBitDepth = *v.BitDepth
 		}
+		if v.FrameRate != nil && *v.FrameRate > 0 {
+			req.VideoSourceFrameRate = *v.FrameRate
+		} else if v.RealFrameRate != nil && *v.RealFrameRate > 0 {
+			req.VideoSourceFrameRate = *v.RealFrameRate
+		}
 	}
 	if audioIdx != nil && streamOfType(item.MediaStreams, *audioIdx, storage.StreamTypeAudio) {
 		f := fileStreamIndex(item, *audioIdx)
@@ -123,6 +128,12 @@ func (s *Server) streamVideoTranscode(w http.ResponseWriter, r *http.Request, it
 		if req.VideoCodec == "h264" {
 			req.VideoCodec = pickTargetCodec(q.Get("videocodec"), sourceCodec(item, storage.StreamTypeVideo, nil), false)
 		}
+		vs, br, ok = start()
+	}
+	if !ok && req.Encoding.EnableHardwareEncoding {
+		// the hardware encoder could not open its device (issue #84): retry
+		// the progressive stream in software instead of failing the client
+		req.Encoding.EnableHardwareEncoding = false
 		vs, br, ok = start()
 	}
 	if !ok {

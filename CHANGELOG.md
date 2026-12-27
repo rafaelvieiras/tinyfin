@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Hardware encoding from the Transcoding page (issue #84,
+  [`docs/07`](docs/07-transcoding-pipeline.md)): when `EnableHardwareEncoding` is true and
+  `HardwareAccelerationType` names an accelerator, re-encoded pictures select `h264`/`hevc`/`av1`
+  hardware encoders per accelerator (with the QSV low-power switches, per-encoder preset and
+  rate-control flags, GOP/filter handling, and software AV1 `libsvtav1`), and `none` or
+  `EnableHardwareEncoding=false` keep the exact previous command line. A missing encoder/device or a
+  hardware failure after start falls back to software once per job, restarting at the last segment
+  written so a client never sees a dead playlist (`DIV-60`). Hardware encoders keep the measured
+  bit-rate mode (no `-crf`/`-cq`/`-global_quality`/`-qp`). The device-gated matrix now runs the
+  encode and decode+encode rows, and the Transcoding page end-to-end test saves the hardware-encoding
+  and low-power controls.
 - Device-gated hardware test matrix (issue #86,
   [`docs/07`](docs/07-transcoding-pipeline.md)): `TestHardwarePathMatrix` covers
   `HardwareAccelerationType` x codec x decode/encode/both/tone-mapping rows behind

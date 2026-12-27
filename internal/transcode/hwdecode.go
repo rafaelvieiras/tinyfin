@@ -237,14 +237,7 @@ func hardwareDecodeArgs(req Request) []string {
 		}
 		return append(args, "-hwaccel", "vaapi", "-noautorotate")
 	case "qsv":
-		dev := strings.TrimSpace(req.Encoding.QsvDevice)
-		var args []string
-		if dev != "" {
-			args = append(args, "-init_hw_device", "vaapi=va:"+dev+",driver=iHD")
-		} else {
-			args = append(args, "-init_hw_device", "vaapi=va:,vendor_id=0x8086,driver=iHD")
-		}
-		args = append(args, "-init_hw_device", "qsv=qs@va", "-filter_hw_device", "qs")
+		args := qsvInitDeviceArgs(req)
 		if req.Encoding.PreferSystemNativeHwDecoder {
 			return append(args, "-hwaccel", "vaapi", "-noautorotate")
 		}
@@ -267,14 +260,15 @@ func hardwareDecodeArgs(req Request) []string {
 	return nil
 }
 
-// hardwareSupport probes the configured ffmpeg once for the hwaccel names
-// and video decoder names it carries. An error yields empty sets, which makes
-// the job fall back to software (the normal Start then reports the binary
-// problem as it always did).
-func (m *Manager) hardwareSupport() (hwaccels, decoders map[string]bool) {
+// hardwareSupport probes the configured ffmpeg once for the hwaccel names,
+// video decoder names and video encoder names it carries. An error yields
+// empty sets, which makes the job fall back to software (the normal Start then
+// reports the binary problem as it always did).
+func (m *Manager) hardwareSupport() (hwaccels, decoders, encoders map[string]bool) {
 	m.hwOnce.Do(func() {
 		m.hwaccels = map[string]bool{}
 		m.decoders = map[string]bool{}
+		m.hwEncoders = map[string]bool{}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if out, err := exec.CommandContext(ctx, m.cfg.ffmpegPath(), "-hide_banner", "-hwaccels").CombinedOutput(); err == nil {
@@ -293,8 +287,16 @@ func (m *Manager) hardwareSupport() (hwaccels, decoders map[string]bool) {
 				}
 			}
 		}
+		if out, err := exec.CommandContext(ctx, m.cfg.ffmpegPath(), "-hide_banner", "-encoders").CombinedOutput(); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) > 1 && strings.HasPrefix(fields[0], "V") {
+					m.hwEncoders[strings.ToLower(fields[1])] = true
+				}
+			}
+		}
 	})
-	return m.hwaccels, m.decoders
+	return m.hwaccels, m.decoders, m.hwEncoders
 }
 
 // hardwareUnavailable explains why a selected hardware decoder cannot be used
@@ -305,7 +307,7 @@ func (m *Manager) hardwareUnavailable(req Request) (reason string, selected bool
 	if !ok {
 		return "", false
 	}
-	hwaccels, decoders := m.hardwareSupport()
+	hwaccels, decoders, _ := m.hardwareSupport()
 	if plan.hwaccel != "" && !hwaccels[plan.hwaccel] {
 		return fmt.Sprintf("ffmpeg has no %s hwaccel", plan.hwaccel), true
 	}

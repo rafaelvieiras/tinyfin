@@ -234,6 +234,9 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		await page.getByRole('checkbox', { name: 'HEVC', exact: true }).check();
 		await page.getByRole('checkbox', { name: 'VC1', exact: true }).uncheck();
 		await page.getByRole('checkbox', { name: 'HEVC RExt 8/10bit', exact: true }).check();
+		await page.getByRole('checkbox', { name: 'Enable hardware encoding', exact: true }).uncheck();
+		await page.getByRole('checkbox', { name: 'Enable Intel Low-Power H.264 hardware encoder', exact: true }).check();
+		await page.getByRole('checkbox', { name: 'Enable Intel Low-Power HEVC hardware encoder', exact: true }).check();
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		// Saving opens the stock warning dialog before the save is reflected.
 		await expect(page.getByRole('dialog', { name: 'Hardware Acceleration' })).toBeVisible();
@@ -247,6 +250,9 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		expect(saved.HardwareDecodingCodecs).toEqual(expect.arrayContaining(['h264', 'hevc']));
 		expect(saved.HardwareDecodingCodecs).not.toContain('vc1');
 		expect(saved.EnableDecodingColorDepth10HevcRext).toBe(true);
+		expect(saved.EnableHardwareEncoding).toBe(false);
+		expect(saved.EnableIntelLowPowerH264HwEncoder).toBe(true);
+		expect(saved.EnableIntelLowPowerHevcHwEncoder).toBe(true);
 
 		await page.reload();
 		await expect(page.locator('#encodingSettingsPage')).toBeVisible({ timeout: 30_000 });
@@ -256,6 +262,9 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		await expect(page.getByRole('checkbox', { name: 'HEVC', exact: true })).toBeChecked();
 		await expect(page.getByRole('checkbox', { name: 'VC1', exact: true })).not.toBeChecked();
 		await expect(page.getByRole('checkbox', { name: 'HEVC RExt 8/10bit', exact: true })).toBeChecked();
+		await expect(page.getByRole('checkbox', { name: 'Enable hardware encoding', exact: true })).not.toBeChecked();
+		await expect(page.getByRole('checkbox', { name: 'Enable Intel Low-Power H.264 hardware encoder', exact: true })).toBeChecked();
+		await expect(page.getByRole('checkbox', { name: 'Enable Intel Low-Power HEVC hardware encoder', exact: true })).toBeChecked();
 	} finally {
 		await restoreDefaults(request, token);
 	}

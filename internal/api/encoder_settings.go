@@ -79,5 +79,8 @@ func (s *Server) encoderSettings(ctx context.Context) transcode.EncodingSettings
 		PreferSystemNativeHwDecoder:        cfg.PreferSystemNativeHwDecoder,
 		VaapiDevice:                        cfg.VaapiDevice,
 		QsvDevice:                          cfg.QsvDevice,
+		EnableHardwareEncoding:             cfg.EnableHardwareEncoding,
+		EnableIntelLowPowerH264HwEncoder:   cfg.EnableIntelLowPowerH264HwEncoder,
+		EnableIntelLowPowerHevcHwEncoder:   cfg.EnableIntelLowPowerHevcHwEncoder,
 	}
 }

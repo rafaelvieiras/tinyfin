@@ -92,6 +92,8 @@ func (a *AudioStream) Stderr() string { return a.stderr.String() }
 // StreamVideo starts the progressive transcode of req in format, written to
 // the returned stream; ctx cancellation kills the process.
 func (m *Manager) StreamVideo(ctx context.Context, req Request, format string) (*AudioStream, error) {
+	m.resolveHardwareDecode("progressive", &req)
+	m.resolveHardwareEncode("progressive", &req)
 	cmd := exec.CommandContext(ctx, m.cfg.ffmpegPath(), ProgressiveArgs(req, format)...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {

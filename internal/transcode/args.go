@@ -34,6 +34,7 @@ const ticksPerSecond = 10_000_000
 // flags like -b:v have no meaning applied to a copied stream).
 func buildArgs(req Request) []string {
 	args := encodeArgs(req)
+	_, hardwareEncode := hardwareEncodeSelection(req)
 	if v := req.VideoCodec; v != "" && v != "copy" && v != "none" {
 		// cut on the segment grid, so the media playlist can be laid out
 		// before the first segment exists
@@ -41,10 +42,12 @@ func buildArgs(req Request) []string {
 		if seg <= 0 {
 			seg = defaultSegmentSeconds
 		}
-		args = append(args, "-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%d)", seg))
-		if v == "h264" || v == "hevc" {
-			// no extra key frames on a scene change: the segment grid is the plan
-			args = append(args, "-sc_threshold", "0")
+		if !hardwareEncode {
+			args = append(args, "-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%d)", seg))
+			if v == "h264" || v == "hevc" {
+				// no extra key frames on a scene change: the segment grid is the plan
+				args = append(args, "-sc_threshold", "0")
+			}
 		}
 	}
 	return append(args, hlsOutputArgs(req)...)
@@ -81,9 +84,10 @@ func encodeArgs(req Request) []string {
 		args = append(args, "-ss", strconv.FormatFloat(float64(ms)/1000, 'f', 3, 64))
 	}
 
-	// hardware decoding: input-side flags of the accelerator the operator
-	// selected (issue #83); "none" and unsupported codecs write nothing.
-	args = append(args, hardwareDecodeArgs(req)...)
+	// hardware decoding and the device initialisation a hardware encoder
+	// needs: input-side flags of the accelerator the operator selected
+	// (issues #83/#84); "none" and unsupported codecs write nothing.
+	args = append(args, hardwareInputArgs(req)...)
 
 	burn := req.Subtitle != nil && !(req.VideoCodec == "" || req.VideoCodec == "copy")
 	args = append(args, canvasArgs(req.Subtitle)...)
@@ -463,6 +467,9 @@ func videoFilter(req Request, burn bool) string {
 		if seek {
 			chain = append(chain, "setpts=PTS-STARTPTS")
 		}
+		if hw := hardwareVideoFormat(req); hw != "format=yuv420p" {
+			chain = append(chain, hw)
+		}
 		return strings.Join(chain, ",")
 	}
 	if burn && req.Subtitle.Bitmap {
@@ -475,7 +482,7 @@ func videoFilter(req Request, burn bool) string {
 	if sc := scaleFilter(req); sc != "" {
 		chain = append(chain, sc)
 	}
-	chain = append(chain, "format=yuv420p")
+	chain = append(chain, hardwareVideoFormat(req))
 	return strings.Join(chain, ",")
 }
 
@@ -511,13 +518,21 @@ func scaleFilter(req Request) string {
 	if w <= 0 && h <= 0 {
 		w, h = req.SourceWidth, req.SourceHeight
 	}
+	widthAlign := 2
+	if plan, ok := hardwareEncodeSelection(req); ok && plan.accelerator == "v4l2m2m" {
+		// the v4l2m2m H.264 encoder requires a width divisible by 64
+		widthAlign = 64
+	}
 	switch {
 	case w > 0 && h > 0:
-		return fmt.Sprintf(`scale=trunc(min(max(iw\,ih*a)\,min(%d\,%d*a))/2)*2:trunc(min(max(iw/a\,ih)\,min(%d/a\,%d))/2)*2`, w, h, w, h)
+		return fmt.Sprintf(`scale=trunc(min(max(iw\,ih*a)\,min(%d\,%d*a))/%d)*%d:trunc(min(max(iw/a\,ih)\,min(%d/a\,%d))/2)*2`, w, h, widthAlign, widthAlign, w, h)
 	case w > 0:
-		return fmt.Sprintf(`scale=trunc(min(max(iw\,ih*a)\,%d)/2)*2:trunc(ow/a/2)*2`, w)
+		return fmt.Sprintf(`scale=trunc(min(max(iw\,ih*a)\,%d)/%d)*%d:trunc(ow/a/2)*2`, w, widthAlign, widthAlign)
 	case h > 0:
-		return fmt.Sprintf(`scale=trunc(oh*a/2)*2:min(max(iw/a\,ih)\,%d)`, h)
+		if widthAlign == 2 {
+			return fmt.Sprintf(`scale=trunc(oh*a/2)*2:min(max(iw/a\,ih)\,%d)`, h)
+		}
+		return fmt.Sprintf(`scale=trunc(oh*a/%d)*%d:min(max(iw/a\,ih)\,%d)`, widthAlign, widthAlign, h)
 	}
 	return ""
 }
@@ -539,9 +554,14 @@ func bufSize(maxrate int) int {
 // B-frames of those presets are what puts the decode time of the first picture
 // of a segment ahead of its presentation time.
 func videoEncodeArgs(req Request) []string {
+	if plan, ok := hardwareEncodeSelection(req); ok {
+		return hardwareVideoEncodeArgs(req, plan)
+	}
 	maxrate := CapVideoBitrate(req.VideoBitrate, req.VideoSourceBitrate, req.VideoSourceCodec, req.VideoCodec, req.VideoSourceBitDepth)
 	rate := []string{"-maxrate", strconv.Itoa(maxrate), "-bufsize", strconv.Itoa(bufSize(maxrate))}
 	switch req.VideoCodec {
+	case "av1":
+		return av1SoftwareEncodeArgs(req, maxrate)
 	case "h264":
 		args := []string{"-c:v", "libx264", "-preset", encoderPreset(req), "-crf", strconv.Itoa(crf(req.Encoding.H264Crf, defaultH264Crf))}
 		args = append(args, rate...)
@@ -564,6 +584,24 @@ func videoEncodeArgs(req Request) []string {
 	if req.VideoBitrate > 0 {
 		b := strconv.Itoa(req.VideoBitrate)
 		args = append(args, "-b:v", b, "-maxrate", b, "-bufsize", strconv.Itoa(bufSize(req.VideoBitrate)))
+	}
+	return args
+}
+
+// av1SoftwareEncodeArgs is the software AV1 encoder the reference falls back
+// to when the selected accelerator has no AV1 hardware encoder. The flags are
+// measured on jellyfin 12.2: libsvtav1 with preset 10, a target bit rate
+// without maxrate, the svt-av1 parameter string and the segment GOP.
+func av1SoftwareEncodeArgs(req Request, rate int) []string {
+	seg := req.SegmentSeconds
+	if seg <= 0 {
+		seg = defaultSegmentSeconds
+	}
+	args := []string{"-c:v", "libsvtav1", "-preset", "10", "-b:v", strconv.Itoa(rate), "-bufsize", strconv.Itoa(rate * 2), "-svtav1-params", "rc=1:tune=0:film-grain=0:enable-overlays=1:enable-tf=0"}
+	if frames := hardwareSegmentFrames(req); frames > 0 {
+		args = append(args, "-g", strconv.Itoa(frames), "-keyint_min", strconv.Itoa(frames))
+	} else {
+		args = append(args, "-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%d)", seg))
 	}
 	return args
 }

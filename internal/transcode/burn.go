@@ -108,16 +108,22 @@ func bitmapGraph(req Request, subInput int) string {
 	sub := req.Subtitle
 	w, h := req.outputSize()
 	main := "[0:v:0]" + burnVideoFilter(req) + "[main]"
+	var graph string
 	if w == 0 {
-		return fmt.Sprintf("[%d:%d]null[sub];%s;[main][sub]overlay=eof_action=pass:repeatlast=0[v]", subInput, sub.StreamIndex, main)
-	}
-	var s string
-	if sub.Width > 0 && sub.Height > 0 && sub.Width*h == sub.Height*w {
-		s = fmt.Sprintf("scale,scale=%d:%d:fast_bilinear", w, h)
+		graph = fmt.Sprintf("[%d:%d]null[sub];%s;[main][sub]overlay=eof_action=pass:repeatlast=0[v]", subInput, sub.StreamIndex, main)
 	} else {
-		s = fmt.Sprintf(`scale,scale=-1:%d:fast_bilinear,crop,pad=max(%d\,iw):max(%d\,ih):(ow-iw)/2:(oh-ih)/2:black@0,crop=%d:%d`, h, w, h, w, h)
+		var s string
+		if sub.Width > 0 && sub.Height > 0 && sub.Width*h == sub.Height*w {
+			s = fmt.Sprintf("scale,scale=%d:%d:fast_bilinear", w, h)
+		} else {
+			s = fmt.Sprintf(`scale,scale=-1:%d:fast_bilinear,crop,pad=max(%d\,iw):max(%d\,ih):(ow-iw)/2:(oh-ih)/2:black@0,crop=%d:%d`, h, w, h, w, h)
+		}
+		graph = fmt.Sprintf("[%d:%d]%s[sub];%s;[main][sub]overlay=eof_action=pass:repeatlast=0[v]", subInput, sub.StreamIndex, s, main)
 	}
-	return fmt.Sprintf("[%d:%d]%s[sub];%s;[main][sub]overlay=eof_action=pass:repeatlast=0[v]", subInput, sub.StreamIndex, s, main)
+	if hw := hardwareVideoFormat(req); hw != "format=yuv420p" {
+		graph = strings.TrimSuffix(graph, "[v]") + "[vpre];[vpre]" + hw + "[v]"
+	}
+	return graph
 }
 
 // burnVideoFilter is the part of the video filter chain a burn-in has before

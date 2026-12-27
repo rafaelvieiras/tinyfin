@@ -29,6 +29,7 @@ package transcode
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,6 +148,10 @@ type Request struct {
 	// unknown): above 8 bits the rate cap is raised (CapVideoBitrate) and the
 	// 10-bit hardware decoding gate applies.
 	VideoSourceBitDepth int
+	// VideoSourceFrameRate is the average frame rate of the source picture
+	// (frames/s, 0 unknown): the hardware encoders' GOP length is the segment
+	// length times this rate (issue #84).
+	VideoSourceFrameRate float64
 	// AudioChannels is the channel count of a re-encoded sound (0: stereo),
 	// AudioBoost doubles its volume (a surround mix folded down to stereo) and
 	// AudioEncoder, when set, is the encoder named in place of AudioCodec.
@@ -263,6 +268,14 @@ type EncodingSettings struct {
 	// configures (/dev/dri/renderD128 by default for VAAPI).
 	VaapiDevice string
 	QsvDevice   string
+	// EnableHardwareEncoding lets the selected accelerator encode the output
+	// picture when it has a hardware encoder for the target codec; false keeps
+	// the software encoder (issue #84).
+	EnableHardwareEncoding bool
+	// EnableIntelLowPowerH264HwEncoder and EnableIntelLowPowerHevcHwEncoder
+	// switch QSV to the low-power variants of the H.264 and HEVC encoders.
+	EnableIntelLowPowerH264HwEncoder bool
+	EnableIntelLowPowerHevcHwEncoder bool
 }
 
 // Subtitle describes the track to burn in.
@@ -307,9 +320,10 @@ type Manager struct {
 	dropOnce sync.Once
 	dropOK   bool
 
-	hwOnce   sync.Once
-	hwaccels map[string]bool
-	decoders map[string]bool
+	hwOnce     sync.Once
+	hwaccels   map[string]bool
+	decoders   map[string]bool
+	hwEncoders map[string]bool
 }
 
 // New constructs a Manager from cfg. cfg is copied; later mutation of a cfg
@@ -360,6 +374,7 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	}
 
 	m.resolveHardwareDecode(sessionID, &req)
+	m.resolveHardwareEncode(sessionID, &req)
 
 	// Stop+replace (see doc comment above). Safe even if no job exists yet
 	// for this sessionID — Stop is a no-op in that case.
@@ -459,13 +474,86 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	// itself (mutex-protected — read from Get callers, written from here)
 	// so a crashed job is observable instead of leaving a poller waiting
 	// forever for a playlist file that will never be written.
+	hardwarePlan, hardwareEncode := hardwareEncodeSelection(req)
 	go func() {
 		waitErr := cmd.Wait()
 		logFile.Close()
+		if waitErr != nil && hardwareEncode && jobCtx.Err() == nil {
+			waitErr = m.fallbackHardwareEncode(job, req, hardwarePlan, waitErr)
+		}
 		job.setExited(waitErr)
 	}()
 
 	return job, nil
+}
+
+// fallbackHardwareEncode restarts a job whose hardware encoder failed in
+// software (issue #84). The client waiting for a segment keeps waiting on the
+// same Job and sees the software encoder's segment; a hardware that cannot
+// open its device or fails mid-job therefore does not turn into a dead
+// playlist. Partial output is removed and the restarted process begins at the
+// last segment that was being written, so a mid-job failure does not re-encode
+// the whole file. It returns the error the job should report: nil when the
+// software fallback succeeds.
+func (m *Manager) fallbackHardwareEncode(job *Job, req Request, plan hardwareEncodePlan, cause error) error {
+	log.Printf("transcode: session %s: %s failed (%v); falling back to software encoding", job.sessionID, plan.encoder, cause)
+	seg := req.SegmentSeconds
+	if seg <= 0 {
+		seg = defaultSegmentSeconds
+	}
+	ext := req.Container
+	if ext == "" {
+		ext = "ts"
+	}
+	last := job.Written(ext)
+	restartN := req.StartNumber
+	if last >= req.StartNumber {
+		restartN = last
+	}
+	restartTicks := req.StartTimeTicks + int64(restartN-req.StartNumber)*int64(seg)*ticksPerSecond
+	// Remove the playlist and every segment from the restart point on: the
+	// last segment may have been cut short by the failure, while the earlier
+	// ones are complete and can still be served if the client asks again.
+	_ = os.Remove(filepath.Join(job.dir, "main.m3u8"))
+	if files, err := filepath.Glob(filepath.Join(job.dir, "seg_*")); err == nil {
+		for _, f := range files {
+			base := filepath.Base(f)
+			var n int
+			if _, err := fmt.Sscanf(base, "seg_%05d."+ext, &n); err == nil && n < restartN {
+				continue
+			}
+			_ = os.Remove(f)
+		}
+	}
+	fbReq := req
+	fbReq.Encoding.HardwareAccelerationType = "none"
+	fbReq.Encoding.EnableHardwareEncoding = false
+	fbReq.StartNumber = restartN
+	fbReq.StartTimeTicks = restartTicks
+	args := buildArgs(fbReq)
+	logFile, err := os.OpenFile(filepath.Join(job.dir, "ffmpeg.log"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("%v; fallback log: %w", cause, err)
+	}
+	_, _ = fmt.Fprintf(logFile, "fallback command: %s %s\n", m.cfg.ffmpegPath(), strings.Join(args, " "))
+	cmd := exec.CommandContext(job.ctx, m.cfg.ffmpegPath(), args...)
+	cmd.Dir = job.dir
+	if fbReq.Subtitle != nil && !fbReq.Subtitle.Bitmap {
+		cmd.Env = fontEnv(job.dir, fbReq.FontsDir, m.cfg.FontsDir, defaultFontsDir())
+	}
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	if err := cmd.Start(); err != nil {
+		logFile.Close()
+		return fmt.Errorf("%v; fallback start: %w", cause, err)
+	}
+	job.mu.Lock()
+	job.pid = cmd.Process.Pid
+	job.paused = false
+	job.mu.Unlock()
+	waitErr := cmd.Wait()
+	logFile.Close()
+	return waitErr
 }
 
 // audioEncoder is the ffmpeg encoder that writes codec: the external library

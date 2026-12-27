@@ -55,6 +55,10 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 	if got.VaapiDevice != "/dev/dri/renderD128" || got.QsvDevice != "" {
 		t.Errorf("default devices = vaapi:%q qsv:%q", got.VaapiDevice, got.QsvDevice)
 	}
+	if !got.EnableHardwareEncoding || got.EnableIntelLowPowerH264HwEncoder || got.EnableIntelLowPowerHevcHwEncoder {
+		t.Errorf("default hardware encode = enabled:%v lowpower h264:%v hevc:%v, want true/false/false",
+			got.EnableHardwareEncoding, got.EnableIntelLowPowerH264HwEncoder, got.EnableIntelLowPowerHevcHwEncoder)
+	}
 
 	// a saved section moves every one of them
 	body, err := json.Marshal(map[string]any{
@@ -67,6 +71,7 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 		"EnableDecodingColorDepth10HevcRext": true, "EnableDecodingColorDepth12HevcRext": true,
 		"EnableEnhancedNvdecDecoder": false, "PreferSystemNativeHwDecoder": false,
 		"VaapiDevice": "/dev/dri/renderD130", "QsvDevice": "/dev/dri/renderD131",
+		"EnableHardwareEncoding": false, "EnableIntelLowPowerH264HwEncoder": true, "EnableIntelLowPowerHevcHwEncoder": true,
 	})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -99,6 +104,10 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 	}
 	if got.VaapiDevice != "/dev/dri/renderD130" || got.QsvDevice != "/dev/dri/renderD131" {
 		t.Errorf("saved devices = vaapi:%q qsv:%q", got.VaapiDevice, got.QsvDevice)
+	}
+	if got.EnableHardwareEncoding || !got.EnableIntelLowPowerH264HwEncoder || !got.EnableIntelLowPowerHevcHwEncoder {
+		t.Errorf("saved hardware encode = enabled:%v lowpower h264:%v hevc:%v, want false/true/true",
+			got.EnableHardwareEncoding, got.EnableIntelLowPowerH264HwEncoder, got.EnableIntelLowPowerHevcHwEncoder)
 	}
 }
 

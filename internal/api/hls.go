@@ -135,6 +135,11 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 			if v.BitDepth != nil {
 				out.req.VideoSourceBitDepth = *v.BitDepth
 			}
+			if v.FrameRate != nil && *v.FrameRate > 0 {
+				out.req.VideoSourceFrameRate = *v.FrameRate
+			} else if v.RealFrameRate != nil && *v.RealFrameRate > 0 {
+				out.req.VideoSourceFrameRate = *v.RealFrameRate
+			}
 		}
 		out.req.H264Profile, out.req.H264Level = encoderProfile(q, dec.VideoCodec)
 	}
