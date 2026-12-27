@@ -81,6 +81,15 @@ flavour and the `EnableTonemapping`/`EnableVppTonemapping` switches) saves throu
 back from `GET /System/Configuration/encoding` after a reload, and the hardware controls stay inside
 the viewport on a mobile viewport.
 
+## Dashboard settings screens (`dashboard-settings.spec.ts`)
+
+Drives the stock General, Branding, Libraries Display/Metadata/NFO, Networking,
+Resume, Streaming, Trickplay and Logs pages through the real jellyfin-web forms:
+each screen edits a field, saves, and reads the changed value back from the API
+route it posts to (`docs/11`, `admin.config.R2`/`R3`/`R9`/`R10`/`R13`). This is
+the regression guard for the field-type mismatches a rendered page alone does
+not reveal, such as the encoding page's numeric inputs arriving as strings.
+
 ## Metadata plugins (`native-plugins.spec.ts`)
 
 `run-server.sh` starts the server without `-metadata-plugin`, so
