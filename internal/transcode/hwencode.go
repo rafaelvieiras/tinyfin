@@ -351,6 +351,17 @@ func hardwareVideoFormat(req Request) string {
 // (the encoder needs the QSV device even when the input is decoded in
 // software).
 func qsvInitDeviceArgs(req Request) []string {
+	return qsvInitDeviceArgsWithFilter(req, false)
+}
+
+// qsvInitDeviceArgsOpenCL initialises the same VAAPI/QSV pair plus the
+// OpenCL device the tonemap_opencl filter uploads into, and makes OpenCL the
+// filter hardware device (reference 12.2's QSV tone-map chain).
+func qsvInitDeviceArgsOpenCL(req Request) []string {
+	return qsvInitDeviceArgsWithFilter(req, true)
+}
+
+func qsvInitDeviceArgsWithFilter(req Request, openCL bool) []string {
 	dev := strings.TrimSpace(req.Encoding.QsvDevice)
 	var args []string
 	if dev != "" {
@@ -358,7 +369,20 @@ func qsvInitDeviceArgs(req Request) []string {
 	} else {
 		args = append(args, "-init_hw_device", "vaapi=va:,vendor_id=0x8086,driver=iHD")
 	}
-	return append(args, "-init_hw_device", "qsv=qs@va", "-filter_hw_device", "qs")
+	args = append(args, "-init_hw_device", "qsv=qs@va")
+	if openCL {
+		return append(args, "-init_hw_device", "opencl=ocl@va", "-filter_hw_device", "ocl")
+	}
+	return append(args, "-filter_hw_device", "qs")
+}
+
+func hasQSVInit(args []string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-init_hw_device" && strings.HasPrefix(args[i+1], "qsv=") {
+			return true
+		}
+	}
+	return false
 }
 
 func hasFlagValue(args []string, flag, value string) bool {
@@ -385,6 +409,7 @@ func hasFlag(args []string, flag string) bool {
 // the decoder already wrote are not repeated.
 func hardwareInputArgs(req Request) []string {
 	args := hardwareDecodeArgs(req)
+	toneMap, toneMapActive := toneMappingSelection(req)
 	plan, ok := hardwareEncodeSelection(req)
 	if !ok {
 		return args
@@ -395,14 +420,21 @@ func hardwareInputArgs(req Request) []string {
 			args = append(args, "-init_hw_device", "cuda=cu:0", "-filter_hw_device", "cu")
 		}
 	case "qsv":
-		if !hasFlagValue(args, "-filter_hw_device", "qs") {
-			args = append(args, qsvInitDeviceArgs(req)...)
+		if !hasQSVInit(args) {
+			if toneMapActive && toneMap.kind == toneMapOpenCL {
+				args = append(args, qsvInitDeviceArgsOpenCL(req)...)
+			} else {
+				args = append(args, qsvInitDeviceArgs(req)...)
+			}
 		}
 	case "vaapi":
 		if !hasFlag(args, "-vaapi_device") {
 			if dev := strings.TrimSpace(req.Encoding.VaapiDevice); dev != "" {
 				args = append(args, "-vaapi_device", dev)
 			}
+		}
+		if toneMapActive && toneMap.kind == toneMapOpenCL && !hasFlagValue(args, "-init_hw_device", "opencl=ocl:0.0") {
+			args = append(args, "-init_hw_device", "opencl=ocl:0.0", "-filter_hw_device", "ocl")
 		}
 	}
 	return args

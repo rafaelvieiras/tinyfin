@@ -237,8 +237,15 @@ func hardwareDecodeArgs(req Request) []string {
 		}
 		return append(args, "-hwaccel", "vaapi", "-noautorotate")
 	case "qsv":
+		toneMap, toneMapActive := toneMappingSelection(req)
 		args := qsvInitDeviceArgs(req)
+		if toneMapActive && toneMap.kind == toneMapOpenCL {
+			args = qsvInitDeviceArgsOpenCL(req)
+		}
 		if req.Encoding.PreferSystemNativeHwDecoder {
+			if toneMapActive && toneMap.kind == toneMapVPP {
+				return append(args, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-noautorotate")
+			}
 			return append(args, "-hwaccel", "vaapi", "-noautorotate")
 		}
 		return append(args, "-hwaccel", "qsv", "-noautorotate", "-c:v", plan.explicitDecoder)

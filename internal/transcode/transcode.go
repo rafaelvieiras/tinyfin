@@ -152,6 +152,18 @@ type Request struct {
 	// (frames/s, 0 unknown): the hardware encoders' GOP length is the segment
 	// length times this rate (issue #84).
 	VideoSourceFrameRate float64
+	// VideoSourceHDR marks a source picture whose dynamic range is HDR (PQ,
+	// HLG or Dolby Vision). VideoTargetSDR marks the target picture the
+	// decision layer chose: SDR. Tone mapping is applied only when both are
+	// true and the operator enabled it (issue #85).
+	VideoSourceHDR bool
+	VideoTargetSDR bool
+	// VideoSourceColorPrimaries, VideoSourceColorTransfer and
+	// VideoSourceColorSpace are the source picture's declared colour tags,
+	// used by the setparams stage of a tone-mapping filter chain.
+	VideoSourceColorPrimaries string
+	VideoSourceColorTransfer  string
+	VideoSourceColorSpace     string
 	// AudioChannels is the channel count of a re-encoded sound (0: stereo),
 	// AudioBoost doubles its volume (a surround mix folded down to stereo) and
 	// AudioEncoder, when set, is the encoder named in place of AudioCodec.
@@ -276,6 +288,20 @@ type EncodingSettings struct {
 	// switch QSV to the low-power variants of the H.264 and HEVC encoders.
 	EnableIntelLowPowerH264HwEncoder bool
 	EnableIntelLowPowerHevcHwEncoder bool
+
+	// Tone mapping of an HDR source to an SDR target (issue #85): the
+	// Transcoding page members and their defaults (admin.config.R2).
+	EnableTonemapping             bool
+	EnableVppTonemapping          bool
+	EnableVideoToolboxTonemapping bool
+	TonemappingAlgorithm          string
+	TonemappingMode               string
+	TonemappingRange              string
+	TonemappingDesat              float64
+	TonemappingPeak               float64
+	TonemappingParam              float64
+	VppTonemappingBrightness      float64
+	VppTonemappingContrast        float64
 }
 
 // Subtitle describes the track to burn in.
@@ -475,10 +501,16 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	// so a crashed job is observable instead of leaving a poller waiting
 	// forever for a playlist file that will never be written.
 	hardwarePlan, hardwareEncode := hardwareEncodeSelection(req)
+	hardwareToneMap := false
+	if !hardwareEncode {
+		if tonePlan, toneActive := toneMappingSelection(req); toneActive && tonePlan.kind != toneMapSoftware && tonePlan.kind != toneMapVideoToolbox {
+			hardwareToneMap = true
+		}
+	}
 	go func() {
 		waitErr := cmd.Wait()
 		logFile.Close()
-		if waitErr != nil && hardwareEncode && jobCtx.Err() == nil {
+		if waitErr != nil && (hardwareEncode || hardwareToneMap) && jobCtx.Err() == nil {
 			waitErr = m.fallbackHardwareEncode(job, req, hardwarePlan, waitErr)
 		}
 		job.setExited(waitErr)
@@ -496,7 +528,11 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 // the whole file. It returns the error the job should report: nil when the
 // software fallback succeeds.
 func (m *Manager) fallbackHardwareEncode(job *Job, req Request, plan hardwareEncodePlan, cause error) error {
-	log.Printf("transcode: session %s: %s failed (%v); falling back to software encoding", job.sessionID, plan.encoder, cause)
+	failed := plan.encoder
+	if failed == "" {
+		failed = "hardware tone mapping"
+	}
+	log.Printf("transcode: session %s: %s failed (%v); falling back to software encoding", job.sessionID, failed, cause)
 	seg := req.SegmentSeconds
 	if seg <= 0 {
 		seg = defaultSegmentSeconds

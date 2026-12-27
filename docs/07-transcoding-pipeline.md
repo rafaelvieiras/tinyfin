@@ -147,7 +147,7 @@ produces the same command line as `none`; the missing device or decoder never fa
 `vaapi`, `rkmpp`, `videotoolbox`, `v4l2m2m`); unknown names and names that are ffmpeg hwaccel spellings
 rather than operator choices (`cuda`, `drm`, ...) are refused (`admin.config.R7`/`R8`). The reference
 accepts the same eight names even when its ffmpeg lacks the decoder, so capability is a per-job fallback
-rather than a save-time rejection. Still inert: the tone-mapping members (#85).
+rather than a save-time rejection.
 
 **Hardware encoding (issue #84).** `EnableHardwareEncoding` (default true) lets an encode use the
 accelerator's hardware encoder when `HardwareAccelerationType` names one and the target codec has an
@@ -201,6 +201,37 @@ segment written, the software command is appended to `ffmpeg.log`, and the clien
 same job instead of seeing a dead playlist. The retry happens once per job. `EnableHardwareEncoding=false`
 also keeps hardware decoding selected (frames in system memory) when the accelerator serves the source.
 
+**Tone mapping (issue #85).** A re-encoded HDR source for an SDR target is tone mapped when
+`EnableTonemapping` is true. The decision layer marks the source range (`VideoSourceHDR`, from the
+stream's `VideoRange`) and the target range (`Decision.VideoRange`, which is `SDR` for `ModeTranscode`
+because the HLS master advertises `VIDEO-RANGE=SDR` and the source range for a copied video). An SDR
+source, a copied video or `EnableTonemapping=false` keeps the command line this server always wrote;
+the reference 12.2 software/AMF/RKMPP/V4L2/VideoToolbox paths write `tonemapx` even with the switch
+off, which is recorded as `DIV-61`.
+
+The selected chain follows the reference 12.2 command lines measured for the same page settings:
+
+| Path | Filter chain after `setparams` + scale |
+|---|---|
+| software / no hardware tone-map filter | `tonemapx=tonemap=<algo>:desat=<d>:peak=<p>:t=bt709:m=bt709:p=bt709:format=yuv420p[:param=<param>][:range=tv\|pc]` |
+| NVENC with hardware encoding | `format=p010le,hwupload=derive_device=cuda,tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=<algo>:peak=<p>:desat=<d>[:tonemap_mode=max\|rgb\|lum\|itp][:param=...][:range=...]` |
+| VAAPI with hardware encoding | `format=yuv420p10le,hwupload=derive_device=opencl,tonemap_opencl=format=nv12:...same parameters...,hwdownload,format=nv12,hwupload_vaapi` (with `-init_hw_device opencl=ocl:0.0 -filter_hw_device ocl`) |
+| QSV without VPP | same OpenCL chain ending `,hwdownload,format=nv12` (with `opencl=ocl@va` and `-filter_hw_device ocl`) |
+| QSV VPP (`EnableVppTonemapping`, hardware decoding active) | `procamp_vaapi=b=<brightness>[:c=<contrast>],tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709:extra_hw_frames=32`, ending `hwmap=derive_device=qsv,format=qsv` for a QSV encoder or `hwmap=mode=read,format=nv12` for software, scaled by `scale_vaapi` when needed |
+| VideoToolbox on macOS (`EnableVideoToolboxTonemapping`) | the platform tone-map filter with the same parameter set |
+
+`setparams` carries the source picture's own colour tags (`bt2020`/`smpte2084`/`bt2020nc` for HDR10,
+`arib-std-b67` for HLG) instead of the `bt709` tags of the untone-mapped chain. The algorithm is one
+of `none`, `clip`, `linear`, `gamma`, `reinhard`, `hable`, `mobius` or `bt2390` (default `bt2390`);
+`TonemappingMode` applies to the CUDA/OpenCL tone mappers (omitted when `auto`, ignored by the
+software `tonemapx`); `TonemappingRange` writes `range=tv|pc` only when not `auto`; `TonemappingParam`
+writes `param=` only when non-zero; desaturation and peak are always written. QSV VPP applies VPP
+brightness/contrast in `procamp_vaapi` (contrast omitted when 1) and ignores the algorithm/mode/range
+because that filter does not take them; when hardware decoding is not available QSV falls back to the
+OpenCL chain. A burned-in subtitle keeps the software chain so the existing overlay graph still
+composes. Hardware acceleration paths that are not available fall back through the existing hardware
+preflight or the software encoder retry.
+
 **Device-gated proof (issue #86).** The hardware paths are proved by a table-driven matrix in
 `internal/transcode/hwmatrix_test.go`: `HardwareAccelerationType` x source codec x path (decode only,
 encode only, both, tone mapping). A hardware case runs only when `TINYFIN_HWACCEL_TEST` names its
@@ -219,9 +250,11 @@ proving the software retry produced segments, so a silent fallback caused by a s
 asserts that the default accelerator writes the exact command line this server wrote before the
 hardware settings existed, even when every hardware field is set. Run the matrix on a host with an
 accelerator with, for example, `TINYFIN_HWACCEL_TEST=nvenc go test ./internal/transcode/...`. The
-decode, encode and decode+encode rows are active; the tone-mapping rows are present and skip with a
-pointer to issue #85 until that path exists. CI runs only the software cases (the golden arguments,
-the fake-ffmpeg tests and the real-ffmpeg smoke test); it leaves `TINYFIN_HWACCEL_TEST` unset.
+decode, encode, decode+encode and tone-mapping rows are active; the tone-mapping row synthesizes a
+neutral HDR10 HEVC source, asserts the expected tone-map filter token and compares a decoded segment
+frame's RGB sample with the expected SDR value (near 173/255, neutral). CI runs only the software
+cases (the golden arguments, the fake-ffmpeg tests, the real-ffmpeg software tone-map sample and the
+real-ffmpeg smoke test); it leaves `TINYFIN_HWACCEL_TEST` unset.
 
 Every job writes its `ffmpeg.log` in the job directory with the full command line as its first line
 (`command: <ffmpeg> <arguments...>`), followed by ffmpeg's own stdout/stderr. The command line is what
@@ -234,8 +267,9 @@ the NVENC/QSV decoder switches, the VAAPI/QSV device fields, the hardware-encodi
 the QSV low-power switches) and tone-mapping controls appear only where the server honours them.
 `e2e/tests/transcoding-ui.spec.ts` drives every accelerator against a real jellyfin-web build, saves a
 QSV configuration through the page (including `EnableHardwareEncoding`, the low-power switches, the
-device field, codec gates and decoder flavour), checks that `GET /System/Configuration/encoding` and a
-reload render it back, and asserts the mobile layout stays inside the viewport. `AllowHevcEncoding` and `AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec
+device field, codec gates, decoder flavour and the tone-mapping switches), checks that
+`GET /System/Configuration/encoding` and a reload render it back, and asserts the mobile layout stays
+inside the viewport. `AllowHevcEncoding` and `AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec
 the client names in the URL: the reference still encodes a requested `hevc` or `av1` target with both
 switches off (measured), so the gate belongs to the device-profile decision (issue #76).
 `HlsAudioSeekStrategy` was measured to write the same arguments for both of its values.

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rafaelvieiras/tinyfin/internal/playback"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
@@ -70,10 +71,20 @@ func (s *Server) streamVideoTranscode(w http.ResponseWriter, r *http.Request, it
 		AudioCodec: pickTargetCodec(acq, sourceCodec(item, storage.StreamTypeAudio, audioIdx), false),
 		Encoding:   s.encoderSettings(r.Context()),
 	}
+	progressMode := playback.ModeTranscode
+	if req.VideoCodec == "copy" || req.VideoCodec == "" {
+		progressMode = playback.ModeDirectStream
+	}
+	req.VideoTargetSDR = playback.TargetVideoRange(item, progressMode) == "SDR"
 	if v, _ := streamsFor(item, nil); v != nil {
 		req.Interlaced = v.IsInterlaced
 		req.VideoSourceCodec = v.Codec
 		req.VideoSourceProfile = v.Profile
+		rng, _ := storage.VideoRangeOf(*v)
+		req.VideoSourceHDR = rng == "HDR"
+		req.VideoSourceColorPrimaries = v.ColorPrimaries
+		req.VideoSourceColorTransfer = v.ColorTransfer
+		req.VideoSourceColorSpace = v.ColorSpace
 		if v.BitDepth != nil {
 			req.VideoSourceBitDepth = *v.BitDepth
 		}

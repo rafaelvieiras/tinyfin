@@ -218,3 +218,49 @@ func TestDecideWith_AudioTrackAndBurnIn(t *testing.T) {
 		t.Fatalf("unknown index must fall back to the default: %+v", d)
 	}
 }
+
+func TestTargetVideoRange(t *testing.T) {
+	hdrItem := storage.Item{
+		Container: "mkv",
+		MediaStreams: []storage.MediaStreamRef{
+			{Type: storage.StreamTypeVideo, Codec: "hevc", IsDefault: true, ColorTransfer: "smpte2084"},
+			{Type: storage.StreamTypeAudio, Codec: "aac", IsDefault: true},
+		},
+	}
+	sdrItem := storage.Item{
+		Container: "mkv",
+		MediaStreams: []storage.MediaStreamRef{
+			{Type: storage.StreamTypeVideo, Codec: "hevc", IsDefault: true, ColorTransfer: "bt709"},
+			{Type: storage.StreamTypeAudio, Codec: "aac", IsDefault: true},
+		},
+	}
+	directProfile := deviceprofile.DeviceProfile{
+		DirectPlayProfiles:  []deviceprofile.DirectPlayProfile{{Container: "mkv", Type: "Video", VideoCodec: "hevc", AudioCodec: "aac"}},
+		TranscodingProfiles: []deviceprofile.TranscodingProfile{{Container: "ts", Type: "Video", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac"}},
+	}
+	if got := Decide(hdrItem, directProfile); got.Mode != ModeDirectPlay || got.VideoRange != "HDR" {
+		t.Fatalf("HDR direct play = mode %v range %q, want DirectPlay/HDR", got.Mode, got.VideoRange)
+	}
+	if got := Decide(sdrItem, directProfile); got.Mode != ModeDirectPlay || got.VideoRange != "SDR" {
+		t.Fatalf("SDR direct play = mode %v range %q, want DirectPlay/SDR", got.Mode, got.VideoRange)
+	}
+	// A transcode re-encodes the picture for the SDR HLS master.
+	forceTranscode := directProfile
+	forceTranscode.DirectPlayProfiles = []deviceprofile.DirectPlayProfile{{Container: "avi", Type: "Video", VideoCodec: "h264", AudioCodec: "aac"}}
+	if got := Decide(hdrItem, forceTranscode); got.Mode != ModeTranscode || got.VideoRange != "SDR" {
+		t.Fatalf("HDR transcode = mode %v range %q, want Transcode/SDR", got.Mode, got.VideoRange)
+	}
+	// Direct stream copies the HDR picture, so the delivered range stays HDR.
+	directStreamProfile := deviceprofile.DeviceProfile{
+		DirectPlayProfiles:  []deviceprofile.DirectPlayProfile{{Container: "mkv", Type: "Video", VideoCodec: "hevc", AudioCodec: "aac"}},
+		TranscodingProfiles: []deviceprofile.TranscodingProfile{{Container: "ts", Type: "Video", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac"}},
+	}
+	directStreamItem := hdrItem
+	directStreamItem.MediaStreams = []storage.MediaStreamRef{
+		{Type: storage.StreamTypeVideo, Codec: "hevc", IsDefault: true, ColorTransfer: "smpte2084"},
+		{Type: storage.StreamTypeAudio, Codec: "dts", IsDefault: true},
+	}
+	if got := Decide(directStreamItem, directStreamProfile); got.Mode != ModeDirectStream || got.VideoRange != "HDR" {
+		t.Fatalf("HDR direct stream = mode %v range %q, want DirectStream/HDR", got.Mode, got.VideoRange)
+	}
+}

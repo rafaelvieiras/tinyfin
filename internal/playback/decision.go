@@ -67,6 +67,12 @@ type Decision struct {
 	// VideoCodecNotSupported, AudioCodecNotSupported,
 	// SubtitleCodecNotSupported. Empty for Direct Play.
 	Reasons []string
+
+	// VideoRange is the dynamic range of the picture the decision delivers:
+	// the source's ("SDR" or "HDR") when the video is copied, and "SDR" for
+	// ModeTranscode because the HLS master always advertises VIDEO-RANGE=SDR
+	// (playback.hls.R2). Empty when the item has no video stream or ModeNone.
+	VideoRange string
 }
 
 // Options narrows a decision beyond the device profile.
@@ -122,7 +128,29 @@ func DecideWith(item storage.Item, profile deviceprofile.DeviceProfile, opts Opt
 	if d.Mode != ModeDirectPlay && d.Mode != ModeNone {
 		d.Reasons = reasons(item, profile, opts, d)
 	}
+	d.VideoRange = TargetVideoRange(item, d.Mode)
 	return d
+}
+
+// TargetVideoRange is the dynamic range of the picture a decision of mode
+// delivers: the source picture's for a copied video (Direct Play, Remux,
+// Direct Stream), and "SDR" for ModeTranscode because the HLS master always
+// advertises VIDEO-RANGE=SDR (playback.hls.R2). An item with no video stream
+// or ModeNone has no delivered range (""). Tone mapping (issue #85) is
+// applied only when the source range is HDR and this target is SDR.
+func TargetVideoRange(item storage.Item, mode Mode) string {
+	if mode == ModeNone {
+		return ""
+	}
+	video, ok := selectStream(item.MediaStreams, storage.StreamTypeVideo)
+	if !ok {
+		return ""
+	}
+	if mode == ModeTranscode {
+		return "SDR"
+	}
+	rng, _ := storage.VideoRangeOf(video)
+	return rng
 }
 
 // pickAudio is selectStream for audio, honoring a requested stream Index.

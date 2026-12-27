@@ -97,6 +97,7 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 			dec.Container = hlsContainer(profile, dec.Container)
 		}
 	}
+	dec.VideoRange = playback.TargetVideoRange(item, dec.Mode)
 
 	out := hlsRequest{item: item, decision: dec, key: hlsJobKey(item.ID, q)}
 	throttleEnabled, throttleDelay := s.throttleSettings(r.Context())
@@ -110,6 +111,10 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 		AudioBitrate: numParam(q, "audiobitrate"),
 
 		SegmentSeconds: hlsSegmentSeconds(q),
+		// the decision layer says whether the delivered picture is SDR; a
+		// re-encode of an HDR source for it is tone mapped when the operator
+		// enabled that (issue #85)
+		VideoTargetSDR: dec.VideoRange == "SDR",
 		// the reference suspends an encoder that runs more than
 		// max(ThrottleDelaySeconds, 60) seconds ahead of the client, which is
 		// what an HLS client's segment requests track
@@ -132,6 +137,11 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 			out.req.VideoSourceCodec = v.Codec
 			out.req.VideoSourceProfile = v.Profile
 			out.req.Interlaced = v.IsInterlaced
+			rng, _ := storage.VideoRangeOf(*v)
+			out.req.VideoSourceHDR = rng == "HDR"
+			out.req.VideoSourceColorPrimaries = v.ColorPrimaries
+			out.req.VideoSourceColorTransfer = v.ColorTransfer
+			out.req.VideoSourceColorSpace = v.ColorSpace
 			if v.BitDepth != nil {
 				out.req.VideoSourceBitDepth = *v.BitDepth
 			}

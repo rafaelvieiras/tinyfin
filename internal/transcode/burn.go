@@ -131,7 +131,12 @@ func bitmapGraph(req Request, subInput int) string {
 // renderer of a text track comes after them, so the text is laid out for the
 // picture the viewer gets.
 func burnVideoFilter(req Request) string {
-	chain := []string{"setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"}
+	plan, toneMap := toneMappingSelection(req)
+	primaries, transfer, space := "bt709", "bt709", "bt709"
+	if toneMap {
+		primaries, transfer, space = toneMapSourceColors(req)
+	}
+	chain := []string{setParamsFilter(primaries, transfer, space)}
 	if d := deinterlaceFilter(req); d != "" {
 		chain = append(chain, d)
 	}
@@ -141,7 +146,11 @@ func burnVideoFilter(req Request) string {
 	if req.MaxHeight > 0 {
 		chain = append(chain, fmt.Sprintf("scale=-2:%d", req.MaxHeight))
 	}
-	chain = append(chain, "format=yuv420p")
+	if toneMap {
+		chain = append(chain, toneMapFilter(req, plan))
+	} else {
+		chain = append(chain, "format=yuv420p")
+	}
 	return strings.Join(chain, ",")
 }
 

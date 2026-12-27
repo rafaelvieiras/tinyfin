@@ -82,5 +82,16 @@ func (s *Server) encoderSettings(ctx context.Context) transcode.EncodingSettings
 		EnableHardwareEncoding:             cfg.EnableHardwareEncoding,
 		EnableIntelLowPowerH264HwEncoder:   cfg.EnableIntelLowPowerH264HwEncoder,
 		EnableIntelLowPowerHevcHwEncoder:   cfg.EnableIntelLowPowerHevcHwEncoder,
+		EnableTonemapping:                  cfg.EnableTonemapping,
+		EnableVppTonemapping:               cfg.EnableVppTonemapping,
+		EnableVideoToolboxTonemapping:      cfg.EnableVideoToolboxTonemapping,
+		TonemappingAlgorithm:               cfg.TonemappingAlgorithm,
+		TonemappingMode:                    cfg.TonemappingMode,
+		TonemappingRange:                   cfg.TonemappingRange,
+		TonemappingDesat:                   cfg.TonemappingDesat,
+		TonemappingPeak:                    cfg.TonemappingPeak,
+		TonemappingParam:                   cfg.TonemappingParam,
+		VppTonemappingBrightness:           cfg.VppTonemappingBrightness,
+		VppTonemappingContrast:             cfg.VppTonemappingContrast,
 	}
 }

@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Tone mapping of HDR sources for SDR clients (issue #85,
+  [`docs/07`](docs/07-transcoding-pipeline.md)): the Transcoding page's `EnableTonemapping`,
+  algorithm/mode/range/desaturation/peak/param and QSV VPP brightness/contrast settings now drive the
+  filter chain when the decision layer re-encodes an HDR source for an SDR target. The software path
+  uses the reference 12.2 `tonemapx` parameters; NVENC uses `tonemap_cuda` after a CUDA upload, VAAPI
+  and QSV use `tonemap_opencl`, QSV VPP uses `procamp_vaapi`/`tonemap_vaapi`, and VideoToolbox is
+  selected on macOS; `EnableTonemapping=false`, an SDR source or copied video keeps the previous
+  command line (`DIV-61`). The device-gated matrix's tone-mapping rows are active and compare a
+  decoded SDR frame sample; real-ffmpeg CPU and NVENC runs validate the output.
 - Hardware encoding from the Transcoding page (issue #84,
   [`docs/07`](docs/07-transcoding-pipeline.md)): when `EnableHardwareEncoding` is true and
   `HardwareAccelerationType` names an accelerator, re-encoded pictures select `h264`/`hevc`/`av1`
@@ -29,8 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   active job starts, produces segments and names the expected hardware component in its `ffmpeg.log`
   (silent software fallback fails). `TestHardwarePathNoneGoldenArguments` keeps the `none` command
   line pinned by a golden argument test. Each job log now starts with the exact command line the
-  server ran. Tone-mapping rows skip until issue #85; CI leaves the env var unset and runs only the
-  software cases.
+  server ran. Tone-mapping rows are active with issue #85 and compare a decoded SDR frame sample;
+  CI leaves the env var unset and runs only the software cases.
 - Hardware decoding selection from the Transcoding page (issue #83,
   [`docs/07`](docs/07-transcoding-pipeline.md)): `HardwareAccelerationType` + `HardwareDecodingCodecs`
   choose the input decoder of a re-encoded picture through the web client's codec matrix, with
@@ -38,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prefer-native switches. 10-bit HEVC/VP9 and HEVC RExt are gated by the decoding-depth switches.
   `none` writes no new flag; a missing decoder, hwaccel or device falls back to software with one
   log line per job (`DIV-59`); saving keeps accepting the eight reference names and refusing any
-  other value. Hardware encoding and tone mapping remain on issues #84/#85.
+  other value. Hardware encoding is issue #84 and tone mapping issue #85.
 - Bundled Chapter Segments Provider plugin (decision D23): creates `Intro`, `Commercial`,
   `Preview`, `Recap` and `Outro` media segments from stored chapter titles using server-wide
   configurable regular expressions (defaults match the official Jellyfin plugin, empty clears a

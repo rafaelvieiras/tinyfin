@@ -475,14 +475,27 @@ func videoFilter(req Request, burn bool) string {
 	if burn && req.Subtitle.Bitmap {
 		return ""
 	}
-	chain := []string{"setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"}
+	plan, toneMap := toneMappingSelection(req)
+	primaries, transfer, space := "bt709", "bt709", "bt709"
+	if toneMap {
+		primaries, transfer, space = toneMapSourceColors(req)
+	}
+	chain := []string{setParamsFilter(primaries, transfer, space)}
 	if d := deinterlaceFilter(req); d != "" {
 		chain = append(chain, d)
 	}
-	if sc := scaleFilter(req); sc != "" {
+	if toneMap && plan.kind == toneMapVPP {
+		if sc := vppScaleFilter(req); sc != "" {
+			chain = append(chain, sc)
+		}
+	} else if sc := scaleFilter(req); sc != "" {
 		chain = append(chain, sc)
 	}
-	chain = append(chain, hardwareVideoFormat(req))
+	if toneMap {
+		chain = append(chain, toneMapFilter(req, plan))
+	} else {
+		chain = append(chain, hardwareVideoFormat(req))
+	}
 	return strings.Join(chain, ",")
 }
 

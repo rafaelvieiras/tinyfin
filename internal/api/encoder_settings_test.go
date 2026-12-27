@@ -59,6 +59,13 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 		t.Errorf("default hardware encode = enabled:%v lowpower h264:%v hevc:%v, want true/false/false",
 			got.EnableHardwareEncoding, got.EnableIntelLowPowerH264HwEncoder, got.EnableIntelLowPowerHevcHwEncoder)
 	}
+	if got.EnableTonemapping || got.EnableVppTonemapping || got.EnableVideoToolboxTonemapping ||
+		got.TonemappingAlgorithm != "bt2390" || got.TonemappingMode != "auto" || got.TonemappingRange != "auto" ||
+		got.TonemappingDesat != 0 || got.TonemappingPeak != 100 || got.TonemappingParam != 0 ||
+		got.VppTonemappingBrightness != 16 || got.VppTonemappingContrast != 1 {
+		t.Errorf("default tone mapping = %+v, want disabled with bt2390/auto/auto 0/100/0 16/1",
+			[]any{got.EnableTonemapping, got.EnableVppTonemapping, got.EnableVideoToolboxTonemapping, got.TonemappingAlgorithm, got.TonemappingMode, got.TonemappingRange, got.TonemappingDesat, got.TonemappingPeak, got.TonemappingParam, got.VppTonemappingBrightness, got.VppTonemappingContrast})
+	}
 
 	// a saved section moves every one of them
 	body, err := json.Marshal(map[string]any{
@@ -72,6 +79,10 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 		"EnableEnhancedNvdecDecoder": false, "PreferSystemNativeHwDecoder": false,
 		"VaapiDevice": "/dev/dri/renderD130", "QsvDevice": "/dev/dri/renderD131",
 		"EnableHardwareEncoding": false, "EnableIntelLowPowerH264HwEncoder": true, "EnableIntelLowPowerHevcHwEncoder": true,
+		"EnableTonemapping": true, "EnableVppTonemapping": true, "EnableVideoToolboxTonemapping": true,
+		"TonemappingAlgorithm": "mobius", "TonemappingMode": "rgb", "TonemappingRange": "pc",
+		"TonemappingDesat": 2, "TonemappingPeak": 90, "TonemappingParam": 0.5,
+		"VppTonemappingBrightness": 20, "VppTonemappingContrast": 2,
 	})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -108,6 +119,12 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 	if got.EnableHardwareEncoding || !got.EnableIntelLowPowerH264HwEncoder || !got.EnableIntelLowPowerHevcHwEncoder {
 		t.Errorf("saved hardware encode = enabled:%v lowpower h264:%v hevc:%v, want false/true/true",
 			got.EnableHardwareEncoding, got.EnableIntelLowPowerH264HwEncoder, got.EnableIntelLowPowerHevcHwEncoder)
+	}
+	if !got.EnableTonemapping || !got.EnableVppTonemapping || !got.EnableVideoToolboxTonemapping ||
+		got.TonemappingAlgorithm != "mobius" || got.TonemappingMode != "rgb" || got.TonemappingRange != "pc" ||
+		got.TonemappingDesat != 2 || got.TonemappingPeak != 90 || got.TonemappingParam != 0.5 ||
+		got.VppTonemappingBrightness != 20 || got.VppTonemappingContrast != 2 {
+		t.Errorf("saved tone mapping did not round-trip: %+v", got)
 	}
 }
 

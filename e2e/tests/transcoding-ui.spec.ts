@@ -237,6 +237,8 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		await page.getByRole('checkbox', { name: 'Enable hardware encoding', exact: true }).uncheck();
 		await page.getByRole('checkbox', { name: 'Enable Intel Low-Power H.264 hardware encoder', exact: true }).check();
 		await page.getByRole('checkbox', { name: 'Enable Intel Low-Power HEVC hardware encoder', exact: true }).check();
+		await page.getByRole('checkbox', { name: 'Enable Tone mapping', exact: true }).check();
+		await page.getByRole('checkbox', { name: 'Enable VPP Tone mapping', exact: true }).check();
 		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		// Saving opens the stock warning dialog before the save is reflected.
 		await expect(page.getByRole('dialog', { name: 'Hardware Acceleration' })).toBeVisible();
@@ -253,6 +255,8 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		expect(saved.EnableHardwareEncoding).toBe(false);
 		expect(saved.EnableIntelLowPowerH264HwEncoder).toBe(true);
 		expect(saved.EnableIntelLowPowerHevcHwEncoder).toBe(true);
+		expect(saved.EnableTonemapping).toBe(true);
+		expect(saved.EnableVppTonemapping).toBe(true);
 
 		await page.reload();
 		await expect(page.locator('#encodingSettingsPage')).toBeVisible({ timeout: 30_000 });
@@ -265,6 +269,8 @@ test('transcoding page reflects every accelerator and saves hardware settings', 
 		await expect(page.getByRole('checkbox', { name: 'Enable hardware encoding', exact: true })).not.toBeChecked();
 		await expect(page.getByRole('checkbox', { name: 'Enable Intel Low-Power H.264 hardware encoder', exact: true })).toBeChecked();
 		await expect(page.getByRole('checkbox', { name: 'Enable Intel Low-Power HEVC hardware encoder', exact: true })).toBeChecked();
+		await expect(page.getByRole('checkbox', { name: 'Enable Tone mapping', exact: true })).toBeChecked();
+		await expect(page.getByRole('checkbox', { name: 'Enable VPP Tone mapping', exact: true })).toBeChecked();
 	} finally {
 		await restoreDefaults(request, token);
 	}

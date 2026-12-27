@@ -210,17 +210,24 @@ func TestHardwarePathMatrix(t *testing.T) {
 
 func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, typ string, codec hwMatrixCodec, path hwMatrixPath) {
 	wantDecode := path == hwMatrixDecode || path == hwMatrixBoth
-	wantEncode := path == hwMatrixEncode || path == hwMatrixBoth
-	if path == hwMatrixToneMap {
-		t.Skip("hardware tone mapping path is issue #85; this row is filled in with that change")
+	wantEncode := path == hwMatrixEncode || path == hwMatrixBoth || path == hwMatrixToneMap
+	tonePath := path == hwMatrixToneMap
+	if tonePath && codec.codec != "hevc" {
+		t.Skip("tone-mapping matrix row uses the HEVC HDR source")
 	}
 	if wantDecode && !hardwareAcceleratorSupportsCodec(typ, codec.codec) {
 		t.Skipf("%s does not decode %s in the accelerator codec matrix", typ, codec.codec)
 	}
-	if codec.encoder == "" {
+	codecEncoder, codecEncoderArgs := codec.encoder, codec.encoderArgs
+	if tonePath {
+		codecEncoder = "libx265"
+		codecEncoderArgs = []string{"-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
+			"-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400"}
+	}
+	if codecEncoder == "" {
 		t.Skipf("no %s test source encoder is available", codec.codec)
 	}
-	if !encoders[codec.encoder] {
+	if !encoders[codecEncoder] {
 		t.Skipf("ffmpeg has no %s encoder to generate the %s test source", codec.encoder, codec.codec)
 	}
 
@@ -231,13 +238,19 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 		enc.HardwareDecodingCodecs = []string{}
 	}
 	enc.EnableHardwareEncoding = wantEncode
+	if tonePath {
+		enc.EnableTonemapping = true
+		enc.TonemappingAlgorithm = "bt2390"
+		enc.TonemappingPeak = 100
+		enc.TonemappingDesat = 0
+	}
 
 	// Encode rows target the source codec when it is one of the codecs a
 	// hardware encoder can produce, so HEVC and AV1 exercise hevc_* and
 	// av1_* respectively; the remaining sources prove that a hardware
 	// encoder takes over an ordinary H.264 transcode.
 	targetCodec := "h264"
-	if wantEncode && (codec.codec == "h264" || codec.codec == "hevc" || codec.codec == "av1") {
+	if wantEncode && !tonePath && (codec.codec == "h264" || codec.codec == "hevc" || codec.codec == "av1") {
 		targetCodec = codec.codec
 	}
 
@@ -253,6 +266,16 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 		VideoSourceBitDepth:  codec.depth,
 		VideoSourceFrameRate: 25,
 		Encoding:             enc,
+	}
+	if tonePath {
+		req.VideoSourceHDR = true
+		req.VideoTargetSDR = true
+		req.VideoSourceProfile = "Main 10"
+		req.VideoSourceBitDepth = 10
+		req.VideoSourceColorPrimaries = "bt2020"
+		req.VideoSourceColorTransfer = "smpte2084"
+		req.VideoSourceColorSpace = "bt2020nc"
+		req.SourceWidth, req.SourceHeight = 128, 96
 	}
 	encodePlan, hasEncode := hardwareEncodeSelection(req)
 	if wantEncode {
@@ -273,12 +296,16 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	}
 
 	input := filepath.Join(t.TempDir(), "source.mkv")
+	videoSource := "testsrc2=duration=1.2:size=128x96:rate=25"
+	if tonePath {
+		videoSource = "color=c=gray:size=128x96:rate=25:duration=1.2"
+	}
 	args := []string{
 		"-hide_banner", "-loglevel", "error", "-y",
-		"-f", "lavfi", "-i", "testsrc2=duration=1.2:size=128x96:rate=25",
+		"-f", "lavfi", "-i", videoSource,
 		"-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
 	}
-	args = append(args, codec.encoderArgs...)
+	args = append(args, codecEncoderArgs...)
 	args = append(args, "-c:a", "aac", "-b:a", "64k", "-shortest", "-f", "matroska", input)
 	if out, err := exec.Command(ffmpeg, args...).CombinedOutput(); err != nil {
 		t.Fatalf("generate %s test source: %v\n%s", codec.codec, err, out)
@@ -349,6 +376,81 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 			t.Fatalf("ffmpeg.log does not name expected hardware encoder %q (silent software fallback?)\n%s", want, readJobLog(job))
 		}
 	}
+	if tonePath {
+		plan, ok := toneMappingSelection(req)
+		if !ok {
+			t.Fatalf("tone mapping selection is off for a tone-mapping row")
+		}
+		want := toneMapLogToken(plan.kind)
+		if !strings.Contains(logText, want) {
+			t.Fatalf("ffmpeg.log does not name expected tone-mapping filter %q (silent software fallback?)\n%s", want, readJobLog(job))
+		}
+		if strings.Contains(logText, "fallback command:") {
+			t.Fatalf("hardware path fell back to software during the tone-mapping row\n%s", readJobLog(job))
+		}
+		// Frame sample comparison: the neutral HDR10 source must come out as
+		// a valid neutral SDR picture near 173/255, not black or white.
+		r, g, b := meanSegmentRGB(t, ffmpeg, segments[0])
+		for name, v := range map[string]float64{"R": r, "G": g, "B": b} {
+			if v < 135 || v > 215 {
+				t.Fatalf("tone-mapped frame %s mean = %.1f, want near 173 (sample comparison)\n%s", name, v, readJobLog(job))
+			}
+		}
+		if maxFloat(r, g, b)-minFloat(r, g, b) > 20 {
+			t.Fatalf("tone-mapped neutral gray is not neutral: %.1f/%.1f/%.1f", r, g, b)
+		}
+	}
+}
+
+func toneMapLogToken(k toneMappingKind) string {
+	switch k {
+	case toneMapCUDA:
+		return "tonemap_cuda="
+	case toneMapOpenCL:
+		return "tonemap_opencl="
+	case toneMapVPP:
+		return "tonemap_vaapi="
+	case toneMapVideoToolbox:
+		return "tonemap_videotoolbox="
+	}
+	return "tonemapx="
+}
+
+func meanSegmentRGB(t *testing.T, ffmpeg, segment string) (r, g, b float64) {
+	t.Helper()
+	out, err := exec.Command(ffmpeg, "-v", "error", "-i", segment, "-frames:v", "1",
+		"-f", "rawvideo", "-pix_fmt", "rgb24", "-").Output()
+	if err != nil || len(out) < 3 || len(out)%3 != 0 {
+		t.Fatalf("decode segment frame %s: %v (%d bytes)", segment, err, len(out))
+	}
+	n := len(out) / 3
+	var sr, sg, sb float64
+	for i := 0; i < len(out); i += 3 {
+		sr += float64(out[i])
+		sg += float64(out[i+1])
+		sb += float64(out[i+2])
+	}
+	return sr / float64(n), sg / float64(n), sb / float64(n)
+}
+
+func minFloat(vals ...float64) float64 {
+	m := vals[0]
+	for _, v := range vals[1:] {
+		if v < m {
+			m = v
+		}
+	}
+	return m
+}
+
+func maxFloat(vals ...float64) float64 {
+	m := vals[0]
+	for _, v := range vals[1:] {
+		if v > m {
+			m = v
+		}
+	}
+	return m
 }
 
 // hwMatrixUnsupportedGPU recognizes ffmpeg's messages for a hardware block
