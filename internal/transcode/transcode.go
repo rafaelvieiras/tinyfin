@@ -139,8 +139,13 @@ type Request struct {
 	// unknown): the video bit rate is held to ten times it.
 	VideoSourceBitrate int
 	VideoSourceCodec   string
+	// VideoSourceProfile is the codec profile of the source picture (e.g.
+	// "Main 10" for HEVC, "Rext" for the HEVC range-extension profiles): it
+	// decides the hardware decoding gates (issue #83) together with the depth.
+	VideoSourceProfile string
 	// VideoSourceBitDepth is the sample depth of the source's picture (0 =
-	// unknown): above 8 bits the rate cap is raised (CapVideoBitrate).
+	// unknown): above 8 bits the rate cap is raised (CapVideoBitrate) and the
+	// 10-bit hardware decoding gate applies.
 	VideoSourceBitDepth int
 	// AudioChannels is the channel count of a re-encoded sound (0: stereo),
 	// AudioBoost doubles its volume (a surround mix folded down to stereo) and
@@ -230,6 +235,34 @@ type EncodingSettings struct {
 	// of a re-encoded interlaced source.
 	DeinterlaceMethod     string
 	DeinterlaceDoubleRate bool
+
+	// HardwareAccelerationType is the Transcoding page's accelerator (issue
+	// #83): "none" (or empty) writes no hardware decoding flag at all, the
+	// other values select the input decoder of a re-encoded picture through
+	// hardwareDecodeArgs (internal/transcode/hwdecode.go).
+	HardwareAccelerationType string
+	// HardwareDecodingCodecs lists the source codecs the operator allows to
+	// be decoded in hardware; nil means the shipped default (["h264","vc1"]).
+	HardwareDecodingCodecs []string
+	// EnableDecodingColorDepth10Hevc and EnableDecodingColorDepth10Vp9 gate
+	// the 10-bit HEVC and VP9 hardware decoders.
+	EnableDecodingColorDepth10Hevc bool
+	EnableDecodingColorDepth10Vp9  bool
+	// EnableDecodingColorDepth10HevcRext (HEVC RExt 8/10-bit) and
+	// EnableDecodingColorDepth12HevcRext (HEVC RExt 12-bit) gate the HEVC
+	// range-extension hardware decoders (nvenc, qsv, vaapi).
+	EnableDecodingColorDepth10HevcRext bool
+	EnableDecodingColorDepth12HevcRext bool
+	// EnableEnhancedNvdecDecoder picks the enhanced NVDEC path on nvenc
+	// (-hwaccel cuda); false asks for the explicit cuvid decoder instead.
+	EnableEnhancedNvdecDecoder bool
+	// PreferSystemNativeHwDecoder picks the OS-native VA-API decoder path on
+	// qsv; false selects the qsv hwaccel and its explicit decoders.
+	PreferSystemNativeHwDecoder bool
+	// VaapiDevice and QsvDevice are the device paths the Transcoding page
+	// configures (/dev/dri/renderD128 by default for VAAPI).
+	VaapiDevice string
+	QsvDevice   string
 }
 
 // Subtitle describes the track to burn in.
@@ -273,6 +306,10 @@ type Manager struct {
 
 	dropOnce sync.Once
 	dropOK   bool
+
+	hwOnce   sync.Once
+	hwaccels map[string]bool
+	decoders map[string]bool
 }
 
 // New constructs a Manager from cfg. cfg is copied; later mutation of a cfg
@@ -321,6 +358,8 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	if req.AudioDropTicks > 0 && !m.audioDropSupported() {
 		req.AudioDropTicks = 0
 	}
+
+	m.resolveHardwareDecode(sessionID, &req)
 
 	// Stop+replace (see doc comment above). Safe even if no job exists yet
 	// for this sessionID — Stop is a no-op in that case.

@@ -72,6 +72,11 @@ func (s *Server) streamVideoTranscode(w http.ResponseWriter, r *http.Request, it
 	}
 	if v, _ := streamsFor(item, nil); v != nil {
 		req.Interlaced = v.IsInterlaced
+		req.VideoSourceCodec = v.Codec
+		req.VideoSourceProfile = v.Profile
+		if v.BitDepth != nil {
+			req.VideoSourceBitDepth = *v.BitDepth
+		}
 	}
 	if audioIdx != nil && streamOfType(item.MediaStreams, *audioIdx, storage.StreamTypeAudio) {
 		f := fileStreamIndex(item, *audioIdx)

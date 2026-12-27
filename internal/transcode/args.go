@@ -81,6 +81,10 @@ func encodeArgs(req Request) []string {
 		args = append(args, "-ss", strconv.FormatFloat(float64(ms)/1000, 'f', 3, 64))
 	}
 
+	// hardware decoding: input-side flags of the accelerator the operator
+	// selected (issue #83); "none" and unsupported codecs write nothing.
+	args = append(args, hardwareDecodeArgs(req)...)
+
 	burn := req.Subtitle != nil && !(req.VideoCodec == "" || req.VideoCodec == "copy")
 	args = append(args, canvasArgs(req.Subtitle)...)
 	args = append(args, "-i", req.InputPath)

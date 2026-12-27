@@ -130,6 +130,7 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 				out.req.VideoSourceBitrate = int(*v.BitRate)
 			}
 			out.req.VideoSourceCodec = v.Codec
+			out.req.VideoSourceProfile = v.Profile
 			out.req.Interlaced = v.IsInterlaced
 			if v.BitDepth != nil {
 				out.req.VideoSourceBitDepth = *v.BitDepth

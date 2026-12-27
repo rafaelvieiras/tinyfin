@@ -175,8 +175,8 @@ Measured against the Jellyfin 12.2.0 OpenAPI document (364 operations): **222 re
 | Route status | Count | Non-route features | Count |
 |---|---|---|---|
 | ✅ supported | 193 | ✅ supported | 69 |
-| 🟡 partial | 13 | 🟡 partial | 17 |
-| 🗓️ planned | 52 | 🗓️ planned | 10 |
+| 🟡 partial | 13 | 🟡 partial | 18 |
+| 🗓️ planned | 52 | 🗓️ planned | 9 |
 | ⛔ not-planned | 90 | ⛔ not-planned | 16 |
 | ↔️ divergent-by-design | 16 | ↔️ divergent-by-design | 0 |
 

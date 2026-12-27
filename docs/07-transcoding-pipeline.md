@@ -105,14 +105,51 @@ exception worth its own sentence: `-max_muxing_queue_size 2048` is now always wr
 server used to leave ffmpeg's own default of 128 packets — the queue size that makes a high-bitrate
 source fail with "Too many packets buffered for output stream".
 
-Still inert, each with the job that will read it: the hardware members
-(`HardwareAccelerationType`, `EnableHardwareEncoding`, `VaapiDevice`, `QsvDevice`, the decoder
-depth switches) are issues #83/#84, the tone-mapping ones #85, `EnableThrottling` /
-`ThrottleDelaySeconds` / `EnableSegmentDeletion` / `SegmentKeepSeconds` #78. `AllowHevcEncoding` and
-`AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec the client names in the
-URL: the reference still encodes a requested `hevc` or `av1` target with both switches off
-(measured), so the gate belongs to the device-profile decision (issue #76). `HlsAudioSeekStrategy`
-was measured to write the same arguments for both of its values.
+**Hardware decoding (issue #83).** The input-side decoder of a re-encoded picture follows the
+Transcoding page's operator selection. `HardwareAccelerationType=none` (or an empty value) writes no
+new flag at all: the command line is the one this server always wrote. With any other value the
+source picture must be listed in `HardwareDecodingCodecs` (default `["h264","vc1"]`), supported by
+the accelerator in the codec matrix the web client ships, and pass the depth/profile gates:
+
+| Source picture | Hardware decoding allowed on |
+|---|---|
+| h264 | amf, nvenc, qsv, vaapi, rkmpp, videotoolbox, v4l2m2m |
+| hevc (8-bit) | amf, nvenc, qsv, vaapi, rkmpp, videotoolbox |
+| mpeg1video | rkmpp |
+| mpeg2video | amf, nvenc, qsv, vaapi, rkmpp |
+| mpeg4 | nvenc, rkmpp |
+| vc1 | amf, nvenc, qsv, vaapi |
+| vp8 | nvenc, qsv, vaapi, rkmpp, videotoolbox |
+| vp9, av1 | amf, nvenc, qsv, vaapi, rkmpp, videotoolbox |
+
+10-bit HEVC is limited to amf, nvenc, qsv, vaapi and rkmpp and needs
+`EnableDecodingColorDepth10Hevc`; 10-bit VP9 is limited to the same list and needs
+`EnableDecodingColorDepth10Vp9`. HEVC range extension (profile `Rext`, or a Main 4:2:2/4:4:4
+profile) is limited to nvenc, qsv and vaapi, and needs `EnableDecodingColorDepth10HevcRext` for
+8/10-bit sources or `EnableDecodingColorDepth12HevcRext` for 12-bit sources. `EnableEnhancedNvdecDecoder`
+selects the enhanced NVDEC path (`-hwaccel cuda ... -hwaccel_flags +unsafe_output -threads 1`) on nvenc
+and false selects the explicit `<codec>_cuvid` decoder; `PreferSystemNativeHwDecoder` makes qsv use the
+OS-native VA-API decoder (`-init_hw_device vaapi=va:<QsvDevice>,driver=iHD -init_hw_device qsv=qs@va
+-filter_hw_device qs -hwaccel vaapi`) and false uses `-hwaccel qsv` with `<codec>_qsv`.
+`VaapiDevice` is passed as `-vaapi_device`; nvenc uses `-init_hw_device cuda=cu:0 -filter_hw_device cu`;
+v4l2m2m uses the explicit `<codec>_v4l2m2m` decoder, while amf, rkmpp and videotoolbox select their
+`-hwaccel` by name. Frames are downloaded to system memory (no `-hwaccel_output_format`), so the
+software filters and encoder stay in use until the hardware encoder path (issue #84) lands.
+
+A selected hardware decoder is checked once per job before ffmpeg starts: the ffmpeg build must list
+the hwaccel/decoder (`-hwaccels`/`-decoders`) and, on Linux, its device node must exist. If either is
+missing the job falls back to software decoding, logs the reason once per job (not per segment), and
+produces the same command line as `none`; the missing device or decoder never fails the request.
+
+`HardwareAccelerationType` accepts the eight reference names on save (`none`, `amf`, `qsv`, `nvenc`,
+`vaapi`, `rkmpp`, `videotoolbox`, `v4l2m2m`); unknown names and names that are ffmpeg hwaccel spellings
+rather than operator choices (`cuda`, `drm`, ...) are refused (`admin.config.R7`/`R8`). The reference
+accepts the same eight names even when its ffmpeg lacks the decoder, so capability is a per-job fallback
+rather than a save-time rejection. Still inert: `EnableHardwareEncoding` (#84), the tone-mapping members
+(#85). `AllowHevcEncoding` and `AllowAv1Encoding` gate the *server's own* choice of encoder, not a codec
+the client names in the URL: the reference still encodes a requested `hevc` or `av1` target with both
+switches off (measured), so the gate belongs to the device-profile decision (issue #76).
+`HlsAudioSeekStrategy` was measured to write the same arguments for both of its values.
 
 **Track selection and burn-in.** The selected audio stream is mapped by its index in the file
 (`-map 0:N`; external subtitle files are listed first in a media source, so the file index is the

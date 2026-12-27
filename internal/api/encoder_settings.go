@@ -54,16 +54,30 @@ func (s *Server) encoderSettings(ctx context.Context) transcode.EncodingSettings
 		threads = 0
 	}
 	boost := cfg.DownMixAudioBoost
+	hwType := cfg.HardwareAccelerationType
+	if canon, ok := canonicalHardwareAccelerationType(hwType); ok {
+		hwType = canon
+	}
 	return transcode.EncodingSettings{
-		H264Crf:               cfg.H264Crf,
-		H265Crf:               cfg.H265Crf,
-		Preset:                cfg.EncoderPreset,
-		Threads:               threads,
-		MaxMuxingQueueSize:    cfg.MaxMuxingQueueSize,
-		AudioVBR:              cfg.EnableAudioVbr,
-		DownMixBoost:          &boost,
-		DownMixAlgorithm:      cfg.DownMixStereoAlgorithm,
-		DeinterlaceMethod:     cfg.DeinterlaceMethod,
-		DeinterlaceDoubleRate: cfg.DeinterlaceDoubleRate,
+		H264Crf:                            cfg.H264Crf,
+		H265Crf:                            cfg.H265Crf,
+		Preset:                             cfg.EncoderPreset,
+		Threads:                            threads,
+		MaxMuxingQueueSize:                 cfg.MaxMuxingQueueSize,
+		AudioVBR:                           cfg.EnableAudioVbr,
+		DownMixBoost:                       &boost,
+		DownMixAlgorithm:                   cfg.DownMixStereoAlgorithm,
+		DeinterlaceMethod:                  cfg.DeinterlaceMethod,
+		DeinterlaceDoubleRate:              cfg.DeinterlaceDoubleRate,
+		HardwareAccelerationType:           hwType,
+		HardwareDecodingCodecs:             cfg.HardwareDecodingCodecs,
+		EnableDecodingColorDepth10Hevc:     cfg.EnableDecodingColorDepth10Hevc,
+		EnableDecodingColorDepth10Vp9:      cfg.EnableDecodingColorDepth10Vp9,
+		EnableDecodingColorDepth10HevcRext: cfg.EnableDecodingColorDepth10HevcRext,
+		EnableDecodingColorDepth12HevcRext: cfg.EnableDecodingColorDepth12HevcRext,
+		EnableEnhancedNvdecDecoder:         cfg.EnableEnhancedNvdecDecoder,
+		PreferSystemNativeHwDecoder:        cfg.PreferSystemNativeHwDecoder,
+		VaapiDevice:                        cfg.VaapiDevice,
+		QsvDevice:                          cfg.QsvDevice,
 	}
 }

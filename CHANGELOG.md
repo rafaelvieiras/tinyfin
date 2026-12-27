@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Hardware decoding selection from the Transcoding page (issue #83,
+  [`docs/07`](docs/07-transcoding-pipeline.md)): `HardwareAccelerationType` + `HardwareDecodingCodecs`
+  choose the input decoder of a re-encoded picture through the web client's codec matrix, with
+  VAAPI/QSV/NVENC device flags, explicit cuvid/qsv/v4l2m2m decoders and the enhanced-NVDEC and
+  prefer-native switches. 10-bit HEVC/VP9 and HEVC RExt are gated by the decoding-depth switches.
+  `none` writes no new flag; a missing decoder, hwaccel or device falls back to software with one
+  log line per job (`DIV-59`); saving keeps accepting the eight reference names and refusing any
+  other value. Hardware encoding and tone mapping remain on issues #84/#85.
 - Bundled Chapter Segments Provider plugin (decision D23): creates `Intro`, `Commercial`,
   `Preview`, `Recap` and `Outro` media segments from stored chapter titles using server-wide
   configurable regular expressions (defaults match the official Jellyfin plugin, empty clears a

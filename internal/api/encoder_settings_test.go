@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"testing"
 	"time"
@@ -41,6 +42,19 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 	if got.DeinterlaceMethod != "yadif" || got.DeinterlaceDoubleRate {
 		t.Errorf("default deinterlace = %q/%v, want yadif/false", got.DeinterlaceMethod, got.DeinterlaceDoubleRate)
 	}
+	if got.HardwareAccelerationType != "none" || len(got.HardwareDecodingCodecs) != 2 || got.HardwareDecodingCodecs[0] != "h264" || got.HardwareDecodingCodecs[1] != "vc1" {
+		t.Errorf("default hardware decode = %q/%v, want none/[h264 vc1]", got.HardwareAccelerationType, got.HardwareDecodingCodecs)
+	}
+	if !got.EnableDecodingColorDepth10Hevc || !got.EnableDecodingColorDepth10Vp9 || got.EnableDecodingColorDepth10HevcRext || got.EnableDecodingColorDepth12HevcRext {
+		t.Errorf("default depth gates = hevc:%v vp9:%v rext10:%v rext12:%v, want true/true/false/false",
+			got.EnableDecodingColorDepth10Hevc, got.EnableDecodingColorDepth10Vp9, got.EnableDecodingColorDepth10HevcRext, got.EnableDecodingColorDepth12HevcRext)
+	}
+	if !got.EnableEnhancedNvdecDecoder || !got.PreferSystemNativeHwDecoder {
+		t.Errorf("default decoder flavours = enhanced:%v native:%v, want true/true", got.EnableEnhancedNvdecDecoder, got.PreferSystemNativeHwDecoder)
+	}
+	if got.VaapiDevice != "/dev/dri/renderD128" || got.QsvDevice != "" {
+		t.Errorf("default devices = vaapi:%q qsv:%q", got.VaapiDevice, got.QsvDevice)
+	}
 
 	// a saved section moves every one of them
 	body, err := json.Marshal(map[string]any{
@@ -48,6 +62,11 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 		"MaxMuxingQueueSize": 512, "EnableAudioVbr": true,
 		"DownMixAudioBoost": 1.5, "DownMixStereoAlgorithm": "Dave750",
 		"DeinterlaceMethod": "bwdif", "DeinterlaceDoubleRate": true,
+		"HardwareAccelerationType": "vaapi", "HardwareDecodingCodecs": []string{"h264", "hevc", "vp9"},
+		"EnableDecodingColorDepth10Hevc": false, "EnableDecodingColorDepth10Vp9": true,
+		"EnableDecodingColorDepth10HevcRext": true, "EnableDecodingColorDepth12HevcRext": true,
+		"EnableEnhancedNvdecDecoder": false, "PreferSystemNativeHwDecoder": false,
+		"VaapiDevice": "/dev/dri/renderD130", "QsvDevice": "/dev/dri/renderD131",
 	})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -67,6 +86,94 @@ func TestEncoderSettingsFromTheStoredSection(t *testing.T) {
 	}
 	if got.DeinterlaceMethod != "bwdif" || !got.DeinterlaceDoubleRate {
 		t.Errorf("saved deinterlace = %q/%v", got.DeinterlaceMethod, got.DeinterlaceDoubleRate)
+	}
+	if got.HardwareAccelerationType != "vaapi" || len(got.HardwareDecodingCodecs) != 3 || got.HardwareDecodingCodecs[1] != "hevc" || got.HardwareDecodingCodecs[2] != "vp9" {
+		t.Errorf("saved hardware decode = %q/%v", got.HardwareAccelerationType, got.HardwareDecodingCodecs)
+	}
+	if got.EnableDecodingColorDepth10Hevc || !got.EnableDecodingColorDepth10Vp9 || !got.EnableDecodingColorDepth10HevcRext || !got.EnableDecodingColorDepth12HevcRext {
+		t.Errorf("saved depth gates = hevc:%v vp9:%v rext10:%v rext12:%v, want false/true/true/true",
+			got.EnableDecodingColorDepth10Hevc, got.EnableDecodingColorDepth10Vp9, got.EnableDecodingColorDepth10HevcRext, got.EnableDecodingColorDepth12HevcRext)
+	}
+	if got.EnableEnhancedNvdecDecoder || got.PreferSystemNativeHwDecoder {
+		t.Errorf("saved decoder flavours = enhanced:%v native:%v, want false/false", got.EnableEnhancedNvdecDecoder, got.PreferSystemNativeHwDecoder)
+	}
+	if got.VaapiDevice != "/dev/dri/renderD130" || got.QsvDevice != "/dev/dri/renderD131" {
+		t.Errorf("saved devices = vaapi:%q qsv:%q", got.VaapiDevice, got.QsvDevice)
+	}
+}
+
+// The encoding section's HardwareAccelerationType is one of the eight names
+// the reference accepts (admin.config.R7) and every other value is refused
+// with a validation error without touching the stored section (R8). The
+// reference answers 500 for the invalid cases; Tinyfin keeps its 400.
+func TestEncodingConfigurationHardwareAccelerationValidation(t *testing.T) {
+	ts, st := newTestServer(t)
+	createTestAdminUser(t, st, "admin", "adminpass")
+	admin := policyLogin(t, ts.URL, "admin", "adminpass")
+
+	valid := []string{"none", "amf", "qsv", "nvenc", "vaapi", "rkmpp", "videotoolbox", "v4l2m2m"}
+	for _, typ := range valid {
+		body := `{"HardwareAccelerationType":"` + typ + `"}`
+		if code := writeSection(t, ts.URL, admin, "encoding", body); code != http.StatusNoContent {
+			t.Fatalf("POST %s: status %d, want 204", typ, code)
+		}
+		got := readSection(t, ts.URL, admin, "encoding")
+		if v := string(got["HardwareAccelerationType"]); v != `"`+typ+`"` {
+			t.Fatalf("stored HardwareAccelerationType for %s = %s", typ, v)
+		}
+	}
+	// Case and surrounding whitespace canonicalize to the lower-case name.
+	if code := writeSection(t, ts.URL, admin, "encoding", `{"HardwareAccelerationType":" VAAPI "}`); code != http.StatusNoContent {
+		t.Fatalf("POST mixed-case vaapi: status %d, want 204", code)
+	}
+	if v := string(readSection(t, ts.URL, admin, "encoding")["HardwareAccelerationType"]); v != `"vaapi"` {
+		t.Fatalf("mixed-case HardwareAccelerationType = %s, want \"vaapi\"", v)
+	}
+
+	for _, body := range []string{
+		`{"HardwareAccelerationType":"bogus"}`,
+		`{"HardwareAccelerationType":"cuda"}`,
+		`{"HardwareAccelerationType":"drm"}`,
+		`{"HardwareAccelerationType":""}`,
+		`{"HardwareAccelerationType":null}`,
+		`{"HardwareAccelerationType":1}`,
+		`{"HardwareAccelerationType":"1"}`,
+	} {
+		if code := writeSection(t, ts.URL, admin, "encoding", body); code != http.StatusBadRequest {
+			t.Fatalf("POST %s: status %d, want 400", body, code)
+		}
+		if v := string(readSection(t, ts.URL, admin, "encoding")["HardwareAccelerationType"]); v != `"vaapi"` {
+			t.Fatalf("refused POST %s changed the section to %s", body, v)
+		}
+	}
+
+	// The decoding switches and device paths round-trip through the section.
+	body := `{"HardwareAccelerationType":"qsv","HardwareDecodingCodecs":["h264","hevc"],` +
+		`"EnableDecodingColorDepth10Hevc":false,"EnableDecodingColorDepth10Vp9":true,` +
+		`"EnableDecodingColorDepth10HevcRext":true,"EnableDecodingColorDepth12HevcRext":true,` +
+		`"EnableEnhancedNvdecDecoder":false,"PreferSystemNativeHwDecoder":false,` +
+		`"VaapiDevice":"/dev/dri/renderD130","QsvDevice":"/dev/dri/renderD131"}`
+	if code := writeSection(t, ts.URL, admin, "encoding", body); code != http.StatusNoContent {
+		t.Fatalf("POST hardware section: status %d, want 204", code)
+	}
+	got := readSection(t, ts.URL, admin, "encoding")
+	if v := string(got["HardwareDecodingCodecs"]); v != `["h264","hevc"]` {
+		t.Errorf("HardwareDecodingCodecs = %s", v)
+	}
+	if v := string(got["EnableDecodingColorDepth10Hevc"]); v != "false" {
+		t.Errorf("EnableDecodingColorDepth10Hevc = %s, want false", v)
+	}
+	if v := string(got["EnableDecodingColorDepth10HevcRext"]); v != "true" {
+		t.Errorf("EnableDecodingColorDepth10HevcRext = %s, want true", v)
+	}
+	if v := string(got["EnableEnhancedNvdecDecoder"]); v != "false" {
+		t.Errorf("EnableEnhancedNvdecDecoder = %s, want false", v)
+	}
+	if v := string(got["VaapiDevice"]); v != `"/dev/dri/renderD130"` {
+		t.Errorf("VaapiDevice = %s", v)
+	}
+	if v := string(got["QsvDevice"]); v != `"/dev/dri/renderD131"` {
+		t.Errorf("QsvDevice = %s", v)
 	}
 }
 

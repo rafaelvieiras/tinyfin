@@ -75,7 +75,7 @@
    "status": "partial",
    "description": "One rendition: master playlist, growing media playlist, MPEG-TS segments through `jellyfin-ffmpeg`; the audio track and the burned-in subtitle chosen by the URL (`AudioStreamIndex`, `SubtitleStreamIndex` + `SubtitleMethod=Encode`), one transcode job per selection, replaced when a play session changes track; scale by MaxHeight.",
    "reference": "Adaptive ladders, fMP4, hardware acceleration, tone mapping, VOD-shaped playlists.",
-   "notes": "H.264/HEVC targets only; no VAAPI/NVENC/QSV flags; burn-in is libass (text) or overlay (bitmap, pixel-tested with real PGS and DVD tracks) with system fonts or `-fonts-dir`; no subtitle group in the playlist; StartTimeTicks of the URL is not applied. The encoder flags follow the Transcoding page (CRF, preset, threads, muxing queue, audio VBR, the down-mix gain and matrix, deinterlacing of an interlaced source; `admin.config.R16`). The transcoded content (track mapping, rendering) is checked by Go tests with a real ffmpeg, not by the contract runner.",
+   "notes": "H.264/HEVC targets only; input-side hardware decoding flags follow the Transcoding page (issue #83, `playback.hls.R25`), no hardware encoders; burn-in is libass (text) or overlay (bitmap, pixel-tested with real PGS and DVD tracks) with system fonts or `-fonts-dir`; no subtitle group in the playlist; StartTimeTicks of the URL is not applied. The encoder flags follow the Transcoding page (CRF, preset, threads, muxing queue, audio VBR, the down-mix gain and matrix, deinterlacing of an interlaced source; `admin.config.R16`). The transcoded content (track mapping, rendering) is checked by Go tests with a real ffmpeg, not by the contract runner.",
    "code": [
     "internal/api/hls.go",
     "internal/api/hlsparams.go",
@@ -97,14 +97,20 @@
   {
    "id": "playback.hwaccel",
    "title": "Hardware acceleration",
-   "status": "planned",
-   "description": "No hardware encoder arguments are built.",
-   "reference": "VAAPI, NVENC, QSV, V4L2, AMF, VideoToolbox and tone mapping.",
-   "notes": "docs/07 lists it as the next step of the ladder.",
+   "status": "partial",
+   "description": "Input-side hardware decoding follows the Transcoding page: `HardwareAccelerationType` + `HardwareDecodingCodecs` filtered by the web client codec matrix, the 10-bit HEVC/VP9 and HEVC RExt gates, the enhanced-NVDEC/native-decoder switches, per-accelerator device flags and explicit cuvid/qsv/v4l2m2m decoders; `none` writes no new flag, and a missing device or decoder falls back to software with one log line per job.",
+   "reference": "VAAPI, NVENC, QSV, V4L2, AMF, VideoToolbox, hardware encoding and tone mapping.",
+   "notes": "Hardware decoding only (issue #83); hardware encoding (#84) and tone mapping (#85) are still planned. The decoder arguments are verified by Go tests, not by a scenario (the runner cannot see the ffmpeg command line). DIV-59 records the fallback/device differences from the reference.",
    "code": [
-    "internal/transcode/args.go"
+    "internal/transcode/hwdecode.go",
+    "internal/transcode/args.go",
+    "internal/api/encoder_settings.go"
    ],
-   "priority": "medium"
+   "priority": "medium",
+   "spec_rules": [
+    "playback.hls.R25",
+    "admin.config.R16"
+   ]
   },
   {
    "id": "playback.subtitles",

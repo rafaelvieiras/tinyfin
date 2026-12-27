@@ -23,7 +23,7 @@ How to read and edit this: [`docs/coverage/README.md`](coverage/README.md). Mach
 | Registered **and** a passing contract scenario | **189** (52%) |
 | Called by the official web client (docs/11) and registered | 149 of 176 (85%) |
 | Routes Tinyfin serves that the OpenAPI document lacks | 47 (legacy aliases the web client needs, `/socket`, HLS) |
-| Non-route features tracked | 112 (✅ 69 · 🟡 17 · 🗓️ 10 · ⛔ 16) |
+| Non-route features tracked | 112 (✅ 69 · 🟡 18 · 🗓️ 9 · ⛔ 16) |
 
 ### Routes by status
 
@@ -40,13 +40,13 @@ pie showData title Reference operations by status
 
 ### Non-route features by status
 
-✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️🗓️⛔⛔⛔ ✅ 69 · 🟡 17 · 🗓️ 10 · ⛔ 16
+✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🗓️🗓️⛔⛔⛔ ✅ 69 · 🟡 18 · 🗓️ 9 · ⛔ 16
 
 ```mermaid
 pie showData title Features by status
     "supported" : 69
-    "partial" : 17
-    "planned" : 10
+    "partial" : 18
+    "planned" : 9
     "not-planned" : 16
 ```
 
@@ -126,7 +126,7 @@ Registered = Tinyfin serves the route. Verified = registered with a passing cont
 | [Library types](coverage/library-types.md) | 11 | ✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🗓️🗓️⛔⛔⛔⛔⛔ | ✅ 5 · 🟡 2 · 🗓️ 1 · ⛔ 3 |
 | [Item metadata and DTO fields](coverage/metadata.md) | 8 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡 | ✅ 7 · 🟡 1 |
 | [Platform features and out-of-scope subsystems](coverage/platform.md) | 9 | ✅✅✅✅✅🟡🟡🗓️🗓️⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔⛔ | ✅ 2 · 🟡 1 · 🗓️ 1 · ⛔ 5 |
-| [Playback, streaming and transcoding](coverage/playback.md) | 16 | ✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔ | ✅ 9 · 🟡 3 · 🗓️ 2 · ⛔ 2 |
+| [Playback, streaming and transcoding](coverage/playback.md) | 16 | ✅✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🟡🗓️⛔⛔⛔ | ✅ 9 · 🟡 4 · 🗓️ 1 · ⛔ 2 |
 | [Playlists](coverage/playlists.md) | 3 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅ | ✅ 3 |
 | [Sessions, WebSocket and play reporting](coverage/realtime.md) | 6 | ✅✅✅✅✅✅✅✅✅✅🟡🟡🟡🟡🗓️🗓️🗓️⛔⛔⛔ | ✅ 3 · 🟡 1 · 🗓️ 1 · ⛔ 1 |
 | [Library scanning](coverage/scan.md) | 24 | ✅✅✅✅✅✅✅✅✅✅✅✅✅✅✅🟡🟡🗓️⛔⛔ | ✅ 18 · 🟡 2 · 🗓️ 1 · ⛔ 3 |
@@ -152,7 +152,7 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [music](contract/specs/music.md) | 83 | 82 | 14 | 14 |
 | [musicvideos](contract/specs/musicvideos.md) | 26 | 26 | 17 | 17 |
 | [platform](contract/specs/platform.md) | 5 | 0 | 0 | 0 |
-| [playback](contract/specs/playback.md) | 68 | 63 | 8 | 8 |
+| [playback](contract/specs/playback.md) | 69 | 63 | 8 | 8 |
 | [playlists](contract/specs/playlists.md) | 34 | 34 | 24 | 24 |
 | [playstate](contract/specs/playstate.md) | 108 | 105 | 107 | 107 |
 | [policy](contract/specs/policy.md) | 19 | 18 | 8 | 8 |
@@ -166,7 +166,7 @@ The contract is what makes "supported" checkable: `go run ./cmd/conformance run`
 | [user-image](contract/specs/user-image.md) | 9 | 9 | 9 | 9 |
 | [users](contract/specs/users.md) | 191 | 191 | 195 | 195 |
 | [wire](contract/specs/wire.md) | 15 | 14 | 14 | 14 |
-| **total** | 1222 | 1150 | 775 | 772 |
+| **total** | 1223 | 1150 | 775 | 772 |
 
 ## Biggest gaps (planned or not planned, web-client facing)
 
