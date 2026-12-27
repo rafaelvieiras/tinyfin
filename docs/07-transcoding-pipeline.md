@@ -210,8 +210,12 @@ ffmpeg encoder for that codec, skips when the host lacks the required source enc
 or device, and then asserts that the job starts, writes non-empty segments and that its `ffmpeg.log`
 names the expected hardware component (`cuda`, `cuvid`, `qsv`, `vaapi`, `v4l2m2m`, `nvenc`, `rkmpp`,
 `amf` or `videotoolbox`) and, for encode rows, the selected hardware encoder (`h264_nvenc`,
-`h264_vaapi`, `h264_qsv`, `h264_amf`, `h264_v4l2m2m`, ...). A silent software fallback leaves that
-component out of the log and fails the case. `none` is a first-class case in `TestHardwarePathNoneGoldenArguments`: a golden argument test
+`hevc_nvenc`, `av1_nvenc`, `h264_vaapi`, `h264_qsv`, `h264_amf`, `h264_v4l2m2m`, ...). Encode rows
+target the source codec when it is H.264, HEVC or AV1, so hardware HEVC and AV1 encoders are exercised
+too. A fallback after start is a failure unless ffmpeg's own error says the GPU or driver lacks that
+codec feature (for example AV1 on a Pascal card); those rows skip with the capability message, after
+proving the software retry produced segments, so a silent fallback caused by a server bug cannot pass.
+`none` is a first-class case in `TestHardwarePathNoneGoldenArguments`: a golden argument test
 asserts that the default accelerator writes the exact command line this server wrote before the
 hardware settings existed, even when every hardware field is set. Run the matrix on a host with an
 accelerator with, for example, `TINYFIN_HWACCEL_TEST=nvenc go test ./internal/transcode/...`. The

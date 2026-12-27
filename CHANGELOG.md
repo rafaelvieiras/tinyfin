@@ -19,8 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hardware failure after start falls back to software once per job, restarting at the last segment
   written so a client never sees a dead playlist (`DIV-60`). Hardware encoders keep the measured
   bit-rate mode (no `-crf`/`-cq`/`-global_quality`/`-qp`). The device-gated matrix now runs the
-  encode and decode+encode rows, and the Transcoding page end-to-end test saves the hardware-encoding
-  and low-power controls.
+  encode and decode+encode rows, targets HEVC/AV1 encoders as well as H.264, and skips GPU features
+  the card does not implement (AV1 on Pascal) after proving the software retry works; the Transcoding
+  page end-to-end test saves the hardware-encoding and low-power controls.
 - Device-gated hardware test matrix (issue #86,
   [`docs/07`](docs/07-transcoding-pipeline.md)): `TestHardwarePathMatrix` covers
   `HardwareAccelerationType` x codec x decode/encode/both/tone-mapping rows behind
@@ -28,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   active job starts, produces segments and names the expected hardware component in its `ffmpeg.log`
   (silent software fallback fails). `TestHardwarePathNoneGoldenArguments` keeps the `none` command
   line pinned by a golden argument test. Each job log now starts with the exact command line the
-  server ran. Encode and tone-mapping rows skip until issues #84/#85; CI leaves the env var unset and
-  runs only the software cases.
+  server ran. Tone-mapping rows skip until issue #85; CI leaves the env var unset and runs only the
+  software cases.
 - Hardware decoding selection from the Transcoding page (issue #83,
   [`docs/07`](docs/07-transcoding-pipeline.md)): `HardwareAccelerationType` + `HardwareDecodingCodecs`
   choose the input decoder of a re-encoded picture through the web client's codec matrix, with

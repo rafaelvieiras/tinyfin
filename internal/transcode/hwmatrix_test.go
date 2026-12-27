@@ -232,10 +232,19 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	}
 	enc.EnableHardwareEncoding = wantEncode
 
+	// Encode rows target the source codec when it is one of the codecs a
+	// hardware encoder can produce, so HEVC and AV1 exercise hevc_* and
+	// av1_* respectively; the remaining sources prove that a hardware
+	// encoder takes over an ordinary H.264 transcode.
+	targetCodec := "h264"
+	if wantEncode && (codec.codec == "h264" || codec.codec == "hevc" || codec.codec == "av1") {
+		targetCodec = codec.codec
+	}
+
 	work := t.TempDir()
 	m := New(Config{FFmpegPath: ffmpeg, WorkDir: work, IdleKillAfter: -1})
 	req := Request{
-		VideoCodec:           "h264",
+		VideoCodec:           targetCodec,
 		AudioCodec:           "copy",
 		Container:            "ts",
 		SegmentSeconds:       1,
@@ -248,7 +257,7 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	encodePlan, hasEncode := hardwareEncodeSelection(req)
 	if wantEncode {
 		if !hasEncode {
-			t.Skipf("%s has no hardware encoder for h264", typ)
+			t.Skipf("%s has no hardware encoder for %s", typ, targetCodec)
 		}
 		if !encoders[encodePlan.encoder] {
 			t.Skipf("ffmpeg has no %s encoder on this host", encodePlan.encoder)
@@ -287,6 +296,9 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	for {
 		if job.Done() {
 			if err := job.Err(); err != nil {
+				if reason := hwMatrixUnsupportedGPU(readJobLog(job)); reason != "" {
+					t.Skipf("%s on this GPU: %s\n%s", typ, reason, readJobLog(job))
+				}
 				t.Fatalf("ffmpeg job failed: %v\n%s", err, readJobLog(job))
 			}
 			break
@@ -312,6 +324,16 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 	}
 
 	logText := strings.ToLower(readJobLog(job))
+	// The manager falls back to software when the selected hardware encoder
+	// cannot open on this GPU (for example AV1 on a Pascal card).  A fallback
+	// caused by a GPU capability is a skipped row, not a passing hardware
+	// proof; any other fallback is a real failure.
+	if strings.Contains(logText, "fallback command:") {
+		if reason := hwMatrixUnsupportedGPU(readJobLog(job)); reason != "" {
+			t.Skipf("%s on this GPU fell back to software: %s\n%s", typ, reason, readJobLog(job))
+		}
+		t.Fatalf("hardware encoding fell back to software on this host\n%s", readJobLog(job))
+	}
 	if wantDecode {
 		want := strings.ToLower(hwMatrixDecodeToken(typ, codec.codec, enc))
 		if !strings.Contains(logText, want) {
@@ -327,6 +349,24 @@ func runHardwarePathCase(t *testing.T, ffmpeg string, encoders map[string]bool, 
 			t.Fatalf("ffmpeg.log does not name expected hardware encoder %q (silent software fallback?)\n%s", want, readJobLog(job))
 		}
 	}
+}
+
+// hwMatrixUnsupportedGPU recognizes ffmpeg's messages for a hardware block
+// this GPU/driver does not implement (for example AV1 NVDEC/NVENC on Pascal).
+// Other failures must fail the matrix instead of being skipped.
+func hwMatrixUnsupportedGPU(logText string) string {
+	lower := strings.ToLower(logText)
+	for _, signature := range []string{
+		"provided device doesn't support required nvenc features",
+		"hardware is lacking required capabilities",
+		"platform doesn't support hardware accelerated",
+		"codec av1_cuvid is not supported",
+	} {
+		if strings.Contains(lower, signature) {
+			return signature
+		}
+	}
+	return ""
 }
 
 func TestJobLogStartsWithCommandLine(t *testing.T) {
