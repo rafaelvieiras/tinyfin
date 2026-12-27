@@ -71,6 +71,14 @@ stock `#/dashboard/keys` table, creating a key on the `tinyfin-keys`
 configuration page, the show-once secret dialog, using the key over HTTP on
 the compatibility routes (200 read, 403 write), and revoking it (401 after).
 
+## Transcoding page (`transcoding-ui.spec.ts`)
+
+Drives `#/dashboard/playback/transcoding` against the same real jellyfin-web build: every
+`HardwareAccelerationType` shows the codec checkboxes, depth gates and accelerator-specific
+fields the server honours (docs/07, `playback.hls.R25`), a QSV hardware configuration saves
+through the page and reads back from `GET /System/Configuration/encoding` after a reload, and
+the hardware controls stay inside the viewport on a mobile viewport.
+
 ## Metadata plugins (`native-plugins.spec.ts`)
 
 `run-server.sh` starts the server without `-metadata-plugin`, so
