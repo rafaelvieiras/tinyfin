@@ -112,6 +112,9 @@ func main() {
 	fontsDir := flag.String("fonts-dir", envOrDefault("TINYFIN_FONTS_DIR", ""),
 		"directory of fonts for burned-in text subtitles (libass fontsdir); empty uses the system fonts "+
 			"through fontconfig, so the image/host needs a font package. Overridable via TINYFIN_FONTS_DIR.")
+	maxTranscodes := flag.Int("max-transcodes", envInt("TINYFIN_MAX_TRANSCODES", 0),
+		"maximum concurrent HLS transcodes (default 8); a new job over the limit stops the least recently "+
+			"requested one. Negative allows any number. Overridable via TINYFIN_MAX_TRANSCODES.")
 	tmdbAPIKey := flag.String("tmdb-api-key", envOrDefault("TINYFIN_TMDB_API_KEY", ""),
 		"TMDB API key for the direct metadata provider (docs/08's D3 reference provider); "+
 			"empty disables remote enrichment — the scanner still catalogs every item from "+
@@ -205,29 +208,30 @@ func main() {
 	}
 
 	application := buildApp(store, api.Config{
-		ServerID:               serverID,
-		TranscodeFFmpegPath:    resolvedFFmpegPath,
-		TranscodeFontsDir:      *fontsDir,
-		ScanFFprobePath:        resolvedFFprobePath,
-		ScanImageDir:           scanImageDir,
-		ImageHosts:             splitList(*imageHosts),
-		ImageCacheDir:          filepath.Join(scanImageDir, "cache"),
-		ImageCacheBytes:        int64(*imageCacheMB) << 20,
-		ScanConcurrency:        *scanConc,
-		ScanProbeConcurrency:   *scanProbeConc,
-		ScanLibraryParallelism: *scanLibPar,
-		ScanForceProbe:         *scanForceProbe,
-		TrickplayConcurrency:   *trickplayConc,
-		TMDBAPIKey:             *tmdbAPIKey,
-		MetadataPluginPath:     resolvedMetadataPlugin,
-		MetadataPluginArgs:     resolvedMetadataPluginArgs,
-		MetadataPluginBundled:  metadataPluginBundled,
-		MetadataPluginConfig:   metadataPluginConfig,
-		DataDir:                filepath.Dir(*dataPath),
-		WebDir:                 resolvedWebDir,
-		QuickConnectDisabled:   *noQuickConnect,
-		DiscoveryUDPAddr:       *discoveryAddr,
-		ListenPort:             listenPort,
+		ServerID:                   serverID,
+		TranscodeFFmpegPath:        resolvedFFmpegPath,
+		TranscodeFontsDir:          *fontsDir,
+		TranscodeMaxConcurrentJobs: *maxTranscodes,
+		ScanFFprobePath:            resolvedFFprobePath,
+		ScanImageDir:               scanImageDir,
+		ImageHosts:                 splitList(*imageHosts),
+		ImageCacheDir:              filepath.Join(scanImageDir, "cache"),
+		ImageCacheBytes:            int64(*imageCacheMB) << 20,
+		ScanConcurrency:            *scanConc,
+		ScanProbeConcurrency:       *scanProbeConc,
+		ScanLibraryParallelism:     *scanLibPar,
+		ScanForceProbe:             *scanForceProbe,
+		TrickplayConcurrency:       *trickplayConc,
+		TMDBAPIKey:                 *tmdbAPIKey,
+		MetadataPluginPath:         resolvedMetadataPlugin,
+		MetadataPluginArgs:         resolvedMetadataPluginArgs,
+		MetadataPluginBundled:      metadataPluginBundled,
+		MetadataPluginConfig:       metadataPluginConfig,
+		DataDir:                    filepath.Dir(*dataPath),
+		WebDir:                     resolvedWebDir,
+		QuickConnectDisabled:       *noQuickConnect,
+		DiscoveryUDPAddr:           *discoveryAddr,
+		ListenPort:                 listenPort,
 	}, resolvedWebDir, *nativeUI)
 	server := application.api
 	nativeSrv := application.native

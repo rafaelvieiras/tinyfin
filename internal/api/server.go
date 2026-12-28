@@ -99,6 +99,11 @@ type Config struct {
 	// system fonts through fontconfig.
 	TranscodeFontsDir string
 
+	// TranscodeMaxConcurrentJobs bounds the HLS transcode jobs running at
+	// once (internal/transcode.Config.MaxConcurrentJobs). Zero uses the
+	// default (8); a negative value allows any number.
+	TranscodeMaxConcurrentJobs int
+
 	// TMDBAPIKey configures internal/scan's metadata.Provider (Phase 3,
 	// docs/08 and docs/00-decision-log.md's D3) as a metadata.TMDBProvider.
 	// Empty means metadata.NoopProvider{}: the scanner still catalogs
@@ -238,16 +243,17 @@ type Server struct {
 	cfg       Config
 	mux       *http.ServeMux
 	transcode *transcode.Manager
-	// hlsSessions maps "<item>|<PlaySessionId>" to the transcode job key it
-	// is currently served from, so that a change of audio or subtitle
-	// track in a session stops the job of the track it replaces.
-	hlsMu       sync.Mutex
+	// hlsMu serializes the HLS segment start/seek path (internal/api/hls.go).
+	hlsMu sync.Mutex
+	// encMu guards encodings (the play session of each running encode) and
+	// hlsSessions ("<item>|<PlaySessionId>" -> the transcode job key it is
+	// currently served from, so a change of track in a session stops the old
+	// job). Both live here so the transcode stop callback can clean them
+	// without taking hlsMu.
+	encMu       sync.Mutex
+	encodings   activeEncodings
 	hlsSessions map[string]string
-	// encMu guards encodings: the play session of each running encode
-	// (active_encodings.go).
-	encMu     sync.Mutex
-	encodings activeEncodings
-	scanner   *scan.Scanner
+	scanner     *scan.Scanner
 	// imageCache holds copies of the images already served (imagecache.go);
 	// nil when the cache is disabled.
 	imageCache *imageCache
@@ -350,9 +356,10 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		cfg:   cfg,
 		mux:   http.NewServeMux(),
 		transcode: transcode.New(transcode.Config{
-			FFmpegPath: cfg.TranscodeFFmpegPath,
-			FontsDir:   cfg.TranscodeFontsDir,
-			KeyFrames:  keyFrameStore{store: store},
+			FFmpegPath:        cfg.TranscodeFFmpegPath,
+			FontsDir:          cfg.TranscodeFontsDir,
+			MaxConcurrentJobs: cfg.TranscodeMaxConcurrentJobs,
+			KeyFrames:         keyFrameStore{store: store},
 			// job output lives under the data directory, beside the stills
 			// and the cache, the way the reference keeps its transcodes
 			// inside its own config volume rather than in a temporary
@@ -401,6 +408,7 @@ func NewServer(store storage.Store, cfg Config) *Server {
 	// gone, so a directory that exists here is a film's worth of segments
 	// nobody will ever serve (issue #78; the reference sweeps them from a
 	// scheduled task instead)
+	s.transcode.SetOnStopped(s.forgetHLSEncoding)
 	if err := s.transcode.SweepOrphans(); err != nil {
 		log.Printf("transcode: leftover job directories were not swept: %v", err)
 	}

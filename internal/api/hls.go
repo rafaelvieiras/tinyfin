@@ -175,13 +175,13 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 func (s *Server) ensureTranscodeJob(r *http.Request, h hlsRequest) (*transcode.Job, error) {
 	if ps := hlsQuery(r).Get("playsessionid"); ps != "" {
 		sk := string(h.item.ID) + "|" + ps
-		s.hlsMu.Lock()
+		s.encMu.Lock()
 		if s.hlsSessions == nil {
 			s.hlsSessions = map[string]string{}
 		}
 		prev := s.hlsSessions[sk]
 		s.hlsSessions[sk] = h.key
-		s.hlsMu.Unlock()
+		s.encMu.Unlock()
 		if prev != "" && prev != h.key {
 			s.transcode.Stop(prev)
 		}
@@ -481,11 +481,13 @@ func (s *Server) segmentJob(r *http.Request, h hlsRequest, n int, startTicks int
 	defer s.hlsMu.Unlock()
 	if ps := hlsQuery(r).Get("playsessionid"); ps != "" {
 		sk := string(h.item.ID) + "|" + ps
+		s.encMu.Lock()
 		if s.hlsSessions == nil {
 			s.hlsSessions = map[string]string{}
 		}
 		prev := s.hlsSessions[sk]
 		s.hlsSessions[sk] = h.key
+		s.encMu.Unlock()
 		if prev != "" && prev != h.key {
 			s.transcode.Stop(prev)
 		}

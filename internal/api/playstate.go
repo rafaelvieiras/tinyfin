@@ -438,8 +438,18 @@ func (s *Server) handlePlaybackReport(w http.ResponseWriter, r *http.Request, ki
 	}
 	s.updatePlaybackSession(r, ac, item, rep, kind, now)
 
-	if kind == reportStopped && rep.ItemID != "" {
-		s.transcode.Stop(rep.ItemID)
+	if kind == reportStopped {
+		// The encode is named after the play session (and its item, device
+		// and stream parameters), not by the bare item id: end the ones of
+		// the session this report belongs to so a stopped client does not
+		// leave an encoder running until the idle window. The item-id stop
+		// remains for a bare URL with no parameters.
+		if rep.PlaySessionID != nil && strings.TrimSpace(*rep.PlaySessionID) != "" {
+			s.killEncodings(*rep.PlaySessionID)
+		}
+		if rep.ItemID != "" {
+			s.transcode.Stop(rep.ItemID)
+		}
 	}
 	s.notifySessions(r.Context(), kind != reportProgress)
 	w.WriteHeader(http.StatusNoContent)

@@ -100,6 +100,15 @@ func (j *Job) Idle() time.Duration {
 	return time.Since(j.lastRequest)
 }
 
+// lastRequestTime is the moment the client last asked for something from this
+// job, used to pick the least recently used victim when the concurrency limit
+// is exceeded.
+func (j *Job) lastRequestTime() time.Time {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.lastRequest
+}
+
 // SessionID returns the session ID this job was started under.
 func (j *Job) SessionID() string {
 	return j.sessionID

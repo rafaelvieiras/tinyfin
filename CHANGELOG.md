@@ -10,9 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- A `POST /Sessions/Playing/Stopped` report now ends the HLS transcodes of its `PlaySessionId` immediately instead of looking a job up by the bare item id (the job key includes the device, session and stream parameters), and the active-encoding and per-session maps drop a job's entry when it stops, is evicted or expires through the idle watchdog. Stopping a session no longer leaves its encoder running until the 60-second idle timer, and abandoned sessions no longer accumulate bookkeeping entries for the life of the process.
 - Saving the Transcoding page after editing a numeric field works. The dashboard sends an edited numeric input as a JSON string (`"2"`, `"120.5"`); the encoding section now reads that number spelling as the number the reference stores, while a value that is not a number is still refused with `400` and leaves the section unchanged. The Transcoding page end-to-end test edits thread count, CRF, muxing queue and the tone-mapping numeric fields, saves through the page and asserts the API and reload return the stored numbers.
 
 ### Added
+- Bounded concurrent HLS transcodes (`-max-transcodes` / `TINYFIN_MAX_TRANSCODES`, default 8): a new job over the limit stops the least recently requested job and removes its directory, so a client zapping quickly through channels cannot stack dozens of encoders in memory before the 60-second idle timer fires (`DIV-62`, [`docs/07`](docs/07-transcoding-pipeline.md)). `DELETE /Videos/ActiveEncodings` and stopped reports still end a session's jobs immediately.
 - Tone mapping of HDR sources for SDR clients (issue #85,
   [`docs/07`](docs/07-transcoding-pipeline.md)): the Transcoding page's `EnableTonemapping`,
   algorithm/mode/range/desaturation/peak/param and QSV VPP brightness/contrast settings now drive the

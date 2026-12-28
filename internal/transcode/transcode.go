@@ -56,6 +56,13 @@ const defaultSegmentSeconds = 6
 // removed (playback.encodings.R3).
 const defaultIdleKillSeconds = 60
 
+// defaultMaxConcurrentJobs bounds how many HLS transcodes can run at once.
+// The reference leaves abandoned jobs alone until their idle timer fires; a
+// client that zaps through many streams can start dozens of encoders within
+// that minute, each holding a full frame pipeline in memory. Evicting the
+// least recently requested job keeps the server responsive (DIV-62).
+const defaultMaxConcurrentJobs = 8
+
 // Config is process-wide transcode configuration, constructed once at
 // server startup and passed to New.
 type Config struct {
@@ -84,6 +91,12 @@ type Config struct {
 	// seconds; a negative value keeps abandoned jobs running, which only a
 	// test wants.
 	IdleKillAfter time.Duration
+	// MaxConcurrentJobs bounds how many transcode jobs may run at once. Zero
+	// means the default of 8; a negative value allows any number (only tests
+	// want that). When a new job takes the count over the limit, the job no
+	// client has asked anything from for the longest time is stopped and its
+	// directory removed (DIV-62).
+	MaxConcurrentJobs int
 }
 
 // ffmpegPath returns the binary to invoke, applying the FFmpegPath-empty
@@ -111,6 +124,15 @@ func (c Config) idleKillAfter() time.Duration {
 		return defaultIdleKillSeconds * time.Second
 	}
 	return c.IdleKillAfter
+}
+
+// maxConcurrentJobs applies the MaxConcurrentJobs-empty default described on
+// Config.
+func (c Config) maxConcurrentJobs() int {
+	if c.MaxConcurrentJobs == 0 {
+		return defaultMaxConcurrentJobs
+	}
+	return c.MaxConcurrentJobs
 }
 
 // Request describes one Direct-Stream/Remux/Transcode job — the parameters
@@ -336,9 +358,10 @@ type Subtitle struct {
 type Manager struct {
 	cfg Config
 
-	mu   sync.Mutex
-	jobs map[string]*Job
-	kf   kfCache
+	mu        sync.Mutex
+	jobs      map[string]*Job
+	onStopped func(string)
+	kf        kfCache
 
 	encOnce  sync.Once
 	encoders map[string]bool
@@ -359,6 +382,15 @@ func New(cfg Config) *Manager {
 		cfg:  cfg,
 		jobs: make(map[string]*Job),
 	}
+}
+
+// SetOnStopped registers a callback invoked once for every job that ends by
+// being stopped, evicted or expired by the idle watchdog. The callback runs
+// outside the manager's locks so it can touch caller bookkeeping.
+func (m *Manager) SetOnStopped(fn func(sessionID string)) {
+	m.mu.Lock()
+	m.onStopped = fn
+	m.mu.Unlock()
 }
 
 // Start launches a new jellyfin-ffmpeg subprocess for req under sessionID
@@ -487,6 +519,7 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	m.mu.Lock()
 	m.jobs[sessionID] = job
 	m.mu.Unlock()
+	m.evictOverLimit(job)
 
 	// a client that goes away without saying so (a closed tab, a dropped
 	// connection, a pause nobody comes back from) leaves this job encoding or
@@ -633,6 +666,46 @@ func (m *Manager) audioDropSupported() bool {
 	return m.dropOK
 }
 
+// evictOverLimit stops the jobs nobody has asked anything from for the
+// longest time until the map is back within Config.MaxConcurrentJobs. The
+// just-started job is never its own victim.
+func (m *Manager) evictOverLimit(current *Job) {
+	limit := m.cfg.maxConcurrentJobs()
+	if limit <= 0 {
+		return
+	}
+	var evicted []*Job
+	m.mu.Lock()
+	for len(m.jobs) > limit {
+		var victim *Job
+		var oldest time.Time
+		for _, j := range m.jobs {
+			if j == current {
+				continue
+			}
+			t := j.lastRequestTime()
+			if victim == nil || t.Before(oldest) || (t.Equal(oldest) && j.sessionID < victim.sessionID) {
+				victim = j
+				oldest = t
+			}
+		}
+		if victim == nil {
+			break
+		}
+		delete(m.jobs, victim.sessionID)
+		evicted = append(evicted, victim)
+	}
+	cb := m.onStopped
+	m.mu.Unlock()
+	for _, victim := range evicted {
+		log.Printf("transcode: session %s: evicted (over %d concurrent jobs)", victim.sessionID, limit)
+		teardown(victim)
+		if cb != nil {
+			cb(victim.sessionID)
+		}
+	}
+}
+
 // Get returns the running/finished job for sessionID, if any.
 func (m *Manager) Get(sessionID string) (*Job, bool) {
 	m.mu.Lock()
@@ -649,6 +722,7 @@ func (m *Manager) Get(sessionID string) (*Job, bool) {
 func (m *Manager) Stop(sessionID string) {
 	m.mu.Lock()
 	job, ok := m.jobs[sessionID]
+	cb := m.onStopped
 	if ok {
 		delete(m.jobs, sessionID)
 	}
@@ -658,6 +732,9 @@ func (m *Manager) Stop(sessionID string) {
 	}
 
 	teardown(job)
+	if cb != nil {
+		cb(sessionID)
+	}
 }
 
 // killIdle ends the job once the client has not asked for anything for the
@@ -694,6 +771,7 @@ func (m *Manager) killIdle(job *Job) {
 func (m *Manager) stopIfCurrent(job *Job) {
 	m.mu.Lock()
 	cur, ok := m.jobs[job.sessionID]
+	cb := m.onStopped
 	if ok && cur == job {
 		delete(m.jobs, job.sessionID)
 	} else {
@@ -702,6 +780,9 @@ func (m *Manager) stopIfCurrent(job *Job) {
 	m.mu.Unlock()
 	if ok {
 		teardown(job)
+		if cb != nil {
+			cb(job.sessionID)
+		}
 	}
 }
 
