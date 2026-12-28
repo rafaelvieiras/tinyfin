@@ -104,6 +104,17 @@ func (s *Server) handleChapterImage(w http.ResponseWriter, r *http.Request, item
 			bad("imageIndex", v)
 		}
 		index = n
+	} else if v := q["imageindex"]; v != "" {
+		// Without a path index the query selects the picture: the SDK's
+		// getItemImageUrl (used by the Android TV client) sends the index as
+		// ?imageIndex=N on the route without a path index. The path member
+		// wins and the query member is not read when the path carries one.
+		n, _, ok := chapterimg.ParseInt(v)
+		if !ok {
+			bad("imageIndex", v)
+		} else {
+			index = *n
+		}
 	}
 	if len(errs) > 0 {
 		writeValidationErrors(w, errs)

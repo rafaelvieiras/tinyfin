@@ -1029,6 +1029,17 @@ func (s *Server) handleItemImage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		index = n
+	} else if raw := strings.TrimSpace(caseInsensitiveQuery(r).Get("imageindex")); raw != "" {
+		// Without a path index the query selects the picture: the SDK's
+		// getItemImageUrl (used by the Android TV client) sends the index as
+		// ?imageIndex=N on the route without a path index. The path member
+		// wins and the query member is not read when the path carries one.
+		n, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil {
+			writeValidationProblem(w, "imageIndex", "The value '"+raw+"' is not valid.")
+			return
+		}
+		index = int(n)
 	}
 
 	// An index that names no image is a 404, whatever else the item has
