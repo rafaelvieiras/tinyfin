@@ -471,7 +471,7 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	plainAuth := sessionAuth(e.plainSession)
 
 	routes := []string{
-		"/v1/analytics/summary", "/v1/analytics/events",
+		"/v1/analytics/summary", "/v1/analytics/events", "/v1/analytics/history",
 		"/v1/analytics/histograms/transcode.job.wait_ms",
 		"/v1/transcode/workers", "/v1/transcode/jobs",
 	}
@@ -552,5 +552,9 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	status, _, raw = e.request(http.MethodGet, "/v1/analytics/events?limit=5", "Bearer "+created.Token, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"events":[]`) {
 		t.Fatalf("key events: %d %s", status, raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/v1/analytics/history?limit=5", "Bearer "+created.Token, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"events":[]`) {
+		t.Fatalf("key history: %d %s", status, raw)
 	}
 }

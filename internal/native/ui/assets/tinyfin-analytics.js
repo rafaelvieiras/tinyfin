@@ -1162,7 +1162,7 @@ function buildPage(view) {
             params.set('limit', '50');
             if (state.events.filter) params.set('type', state.events.filter);
             if (!reset && state.events.nextCursor) params.set('cursor', state.events.nextCursor);
-            const data = await apiGet('/analytics/events?' + params.toString());
+            const data = await apiGet('/analytics/history?' + params.toString());
             if (seq !== eventsSeq) return;
             const incoming = Array.isArray(data.events) ? data.events : [];
             if (reset) {

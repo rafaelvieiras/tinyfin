@@ -23,6 +23,7 @@ func TestAnalyticsRoutesAuthScopesAndValidation(t *testing.T) {
 	routes := []string{
 		"/v1/analytics/summary",
 		"/v1/analytics/events",
+		"/v1/analytics/history",
 		"/v1/analytics/histograms/transcode.job.wait_ms",
 		"/v1/transcode/workers",
 		"/v1/transcode/jobs",
@@ -246,10 +247,15 @@ func TestAnalyticsEventsFilterAndPagination(t *testing.T) {
 		e.rec.Emit(ev)
 	}
 
-	// Default limit is 50 and returns a cursor.
+	// Default limit is 50 and returns a cursor; /history is the browser-facing
+	// alias (ad-block lists match /analytics/events) and returns the same page.
 	status, _, raw := e.do(http.MethodGet, "/v1/analytics/events", adminSess, nil)
 	if status != http.StatusOK {
 		t.Fatalf("events: %d %s", status, raw)
+	}
+	status, _, historyRaw := e.do(http.MethodGet, "/v1/analytics/history", adminSess, nil)
+	if status != http.StatusOK || string(historyRaw) != string(raw) {
+		t.Fatalf("history alias: %d %s (want same body as events %s)", status, historyRaw, raw)
 	}
 	var first analyticsEventsDTO
 	if err := json.Unmarshal(raw, &first); err != nil {
@@ -339,7 +345,7 @@ func TestAnalyticsEventsFilterAndPagination(t *testing.T) {
 		{"since=" + base.Add(5*time.Second).Format(time.RFC3339) + "&before=" + base.Add(4*time.Second).Format(time.RFC3339), "before"},
 	}
 	for _, tc := range bad {
-		status, _, raw := e.do(http.MethodGet, "/v1/analytics/events?"+tc.query, adminSess, nil)
+		status, _, raw := e.do(http.MethodGet, "/v1/analytics/history?"+tc.query, adminSess, nil)
 		if status != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400 (%s)", tc.query, status, raw)
 			continue

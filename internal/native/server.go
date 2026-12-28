@@ -237,7 +237,9 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			return s.routeAnalyticsSummary(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET"
-	case "/v1/analytics/events":
+	case "/v1/analytics/events", "/v1/analytics/history":
+		// /history is the browser UI path: generic EasyPrivacy rule
+		// /analytics/event blocks /events in ad-blocked browsers.
 		if method == http.MethodGet {
 			return s.routeAnalyticsEvents(), 0, ""
 		}

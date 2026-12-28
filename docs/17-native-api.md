@@ -171,7 +171,7 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `POST` | `/v1/plugins/packages/{id}/install` | `system:write` | install a catalog package |
 | `POST` | `/v1/plugins/upload` | `system:write` | upload an executable plugin |
 | `GET` | `/v1/analytics/summary` | `system:read` | recorder snapshot: counters, gauges, histograms, event counts, ring window and bounded recent events |
-| `GET` | `/v1/analytics/events` | `system:read` | bounded, filterable, cursor-paginated recent events |
+| `GET` | `/v1/analytics/events` (alias `/v1/analytics/history`) | `system:read` | bounded, filterable, cursor-paginated recent events |
 | `GET` | `/v1/analytics/histograms/{metric}` | `system:read` | one registered histogram metric |
 | `GET` | `/v1/transcode/workers` | `system:read` | worker capacities, current usage and job counts |
 | `GET` | `/v1/transcode/jobs` | `system:read` | queued/starting/running/finished-held jobs and per-owner quota summary |
@@ -274,6 +274,11 @@ server still answers the same shape with empty maps and arrays, capacity/retaine
 zero and `null` oldest/newest timestamps.
 
 ### `GET /v1/analytics/events`
+
+`GET /v1/analytics/history` is an alias with the same handler and response. The
+dashboard page calls `/v1/analytics/history` because EasyPrivacy lists the
+generic rule `/analytics/event`, which blocks `/v1/analytics/events` in browsers
+with an ad blocker; `/v1/analytics/events` stays available for API clients.
 
 Query parameters:
 
@@ -515,7 +520,7 @@ running/finished job counts; empty state when the scheduler reports none.
 - Jobs: summary counts (running, starting, queued, finished held, owners, max per user with
 `null` shown as unlimited), job rows (owner, item, worker, state, wait/run ms), a truncated
 warning when the server signals truncation, and an owner quota table (`null` = unlimited).
-- Analytics: paged events list backed by `/v1/analytics/events` (`next_cursor` + Load more,
+- Analytics: paged events list backed by `/v1/analytics/history` (`next_cursor` + Load more,
 event-type filter populated from observed/counted event names, result/reason and duration
 columns) and a CSS bar chart for the `transcode.job.wait_ms` histogram with bucket labels,
 counts and numeric sample/total wait figures (empty state when there are no samples).

@@ -183,7 +183,7 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 		if (path === '/v1/transcode/workers') return json(route, 200, workers);
 		if (path === '/v1/transcode/jobs') return json(route, 200, jobs());
 		if (path === '/v1/analytics/histograms/transcode.job.wait_ms') return json(route, 200, histogram);
-		if (path === '/v1/analytics/events') {
+		if (path === '/v1/analytics/history') {
 			eventRequests.push(url.pathname + url.search);
 			const params = url.searchParams;
 			const type = params.get('type');
@@ -275,6 +275,7 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('worker start failed');
 	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('45 ms');
 	await expect(loadMore).toBeHidden();
+	expect(eventRequests.every((u) => u.startsWith('/v1/analytics/history'))).toBe(true);
 	expect(eventRequests.some((u) => u.includes('cursor=cursor-1'))).toBe(true);
 
 	const filter = page.locator('[data-tfa-event-filter]');
@@ -374,7 +375,7 @@ test('native analytics: partial failure retry, summary retry and 403 forbidden s
 			if (jobsFail) return json(route, 500, { title: 'Internal Server Error', status: 500, code: 'internal_error', detail: 'jobs snapshot unavailable' });
 			return json(route, 200, jobs);
 		}
-		if (path === '/v1/analytics/events') return json(route, 200, events);
+		if (path === '/v1/analytics/history') return json(route, 200, events);
 		if (path === '/v1/analytics/histograms/transcode.job.wait_ms') return json(route, 200, histogram);
 		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
 	});
