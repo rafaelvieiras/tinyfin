@@ -27,15 +27,16 @@ function sessionToken() {
             });
         });
         const best = matching || servers.slice().sort((a, b) => (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0))[0];
-        return (best && best.AccessToken) || '';
+        const token = best && best.AccessToken;
+        if (typeof token !== 'string') return '';
+        return token.replace(/[^\x20-\x7e]/g, '').replace(/"/g, '');
     } catch (err) {
         return '';
     }
 }
 
 function authHeader() {
-    const token = sessionToken().replace(/"/g, '');
-    return 'MediaBrowser Client="Tinyfin Page", Device="Dashboard", DeviceId="tinyfin-native-ui", Version="1", Token="' + token + '"';
+    return 'MediaBrowser Client="Tinyfin Page", Device="Dashboard", DeviceId="tinyfin-native-ui", Version="1", Token="' + sessionToken() + '"';
 }
 
 class ApiError extends Error {
@@ -61,6 +62,7 @@ async function apiGet(path) {
     try {
         res = await fetch('/v1' + path, { headers: { Authorization: authHeader() } });
     } catch (err) {
+        console.error('tinyfin-analytics: request failed', path, err);
         throw new ApiError('Network error. Check the server connection and try again.', 0, null);
     }
     const text = await res.text();
