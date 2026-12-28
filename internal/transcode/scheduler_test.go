@@ -451,3 +451,229 @@ func TestWorkerProtocolRejectsInvalidInputs(t *testing.T) {
 		})
 	}
 }
+
+func waitSchedulerSnapshot(t *testing.T, s *Scheduler, cond func(SchedulerSnapshot) bool, what string) SchedulerSnapshot {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		snap := s.Snapshot()
+		if cond(snap) {
+			return snap
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s; snapshot=%+v", what, snap)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestSchedulerSnapshotIdleAndRunningQueued(t *testing.T) {
+	script := schedulerScript(t, "sleep 30")
+	s, _ := newTestScheduler(t, script, 1, -1, 2*time.Second)
+
+	idle := s.Snapshot()
+	if idle.GeneratedAt.IsZero() || idle.MaxPerUser != -1 {
+		t.Fatalf("idle snapshot header = %+v", idle)
+	}
+	if idle.Workers == nil || idle.Jobs == nil || idle.Queued == nil || idle.Owners == nil {
+		t.Fatalf("idle arrays must be non-nil: %+v", idle)
+	}
+	if len(idle.Workers) != 1 || idle.Workers[0].ID != "local" || idle.Workers[0].Kind != "local" ||
+		idle.Workers[0].Capacity.CPU != 1 || idle.Workers[0].Used.CPU != 0 || idle.Workers[0].Reserved.CPU != 0 ||
+		idle.Workers[0].RunningJobs != 0 || idle.Workers[0].FinishedJobs != 0 {
+		t.Fatalf("idle workers = %+v", idle.Workers)
+	}
+	if len(idle.Jobs) != 0 || len(idle.Queued) != 0 || len(idle.Owners) != 0 {
+		t.Fatalf("idle jobs/queued/owners = %+v %+v %+v", idle.Jobs, idle.Queued, idle.Owners)
+	}
+	if idle.Summary.Running != 0 || idle.Summary.Queued != 0 || idle.Summary.Tracked != 0 ||
+		idle.Summary.Workers != 1 || idle.Summary.MaxPerUser != -1 {
+		t.Fatalf("idle summary = %+v", idle.Summary)
+	}
+
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "run-1", Owner: "alice", ItemID: "item-1", Request: testRequest()}); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	go func() {
+		if _, err := s.StartFor(context.Background(), JobSpec{Key: "queued-1", Owner: "bob", ItemID: "item-2", Request: testRequest()}); err == nil {
+			close(started)
+		}
+	}()
+	snap := waitSchedulerSnapshot(t, s, func(sn SchedulerSnapshot) bool {
+		return sn.Summary.Running == 1 && sn.Summary.Queued == 1
+	}, "running and queued")
+	if snap.Workers[0].Used.CPU != 1 || snap.Workers[0].Reserved.CPU != 1 || snap.Workers[0].RunningJobs != 1 {
+		t.Fatalf("busy worker = %+v", snap.Workers[0])
+	}
+	if len(snap.Jobs) != 1 || snap.Jobs[0].Key != "run-1" || snap.Jobs[0].Owner != "alice" ||
+		snap.Jobs[0].ItemID != "item-1" || snap.Jobs[0].WorkerID != "local" || snap.Jobs[0].State != "running" ||
+		snap.Jobs[0].Cost.CPU != 1 || snap.Jobs[0].FinishedAt != nil || snap.Jobs[0].WaitMS < 0 || snap.Jobs[0].RunMS < 0 {
+		t.Fatalf("running job = %+v", snap.Jobs)
+	}
+	if len(snap.Queued) != 1 || snap.Queued[0].Key != "queued-1" || snap.Queued[0].Owner != "bob" ||
+		snap.Queued[0].State != "queued" || snap.Queued[0].WorkerID != "" || snap.Queued[0].WaitMS < 0 {
+		t.Fatalf("queued job = %+v", snap.Queued)
+	}
+	if len(snap.Owners) != 2 {
+		t.Fatalf("owners = %+v", snap.Owners)
+	}
+	byOwner := map[string]OwnerSnapshot{}
+	for _, o := range snap.Owners {
+		byOwner[o.Owner] = o
+	}
+	if byOwner["alice"].Active != 1 || byOwner["alice"].Queued != 0 ||
+		byOwner["bob"].Active != 0 || byOwner["bob"].Queued != 1 ||
+		byOwner["alice"].Quota != -1 {
+		t.Fatalf("owner accounting = %+v", byOwner)
+	}
+	if snap.Summary.Tracked != 1 || snap.Summary.Owners != 2 || snap.Summary.Starting != 0 || snap.Summary.FinishedHeld != 0 {
+		t.Fatalf("summary = %+v", snap.Summary)
+	}
+
+	s.Stop("run-1")
+	if snap := waitSchedulerSnapshot(t, s, func(sn SchedulerSnapshot) bool {
+		return sn.Summary.Running == 1 && sn.Summary.Queued == 0 && len(sn.Jobs) == 1 && sn.Jobs[0].Key == "queued-1"
+	}, "queued job admitted after stop"); snap.Jobs[0].Owner != "bob" {
+		t.Fatalf("admitted job = %+v", snap.Jobs)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("queued StartFor did not return")
+	}
+	s.Stop("queued-1")
+	waitSchedulerSnapshot(t, s, func(sn SchedulerSnapshot) bool {
+		return sn.Summary.Tracked == 0 && sn.Summary.Running == 0 && len(sn.Owners) == 0
+	}, "idle after stops")
+}
+
+func TestSchedulerSnapshotFinishedHeldAndReleadsCapacity(t *testing.T) {
+	script := schedulerScript(t, `touch "$last"; exit 0`)
+	s, _ := newTestScheduler(t, script, 1, -1, time.Second)
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "done-1", Owner: "u", Request: testRequest()}); err != nil {
+		t.Fatal(err)
+	}
+	snap := waitSchedulerSnapshot(t, s, func(sn SchedulerSnapshot) bool {
+		return sn.Summary.FinishedHeld == 1
+	}, "finished-held job")
+	if snap.Workers[0].Used.CPU != 0 || snap.Workers[0].Reserved.CPU != 0 ||
+		snap.Workers[0].RunningJobs != 0 || snap.Workers[0].FinishedJobs != 1 {
+		t.Fatalf("worker after finish = %+v", snap.Workers[0])
+	}
+	if len(snap.Jobs) != 1 || snap.Jobs[0].State != "finished" || snap.Jobs[0].FinishedAt == nil ||
+		snap.Jobs[0].RunMS < 0 || snap.Jobs[0].WaitMS < 0 {
+		t.Fatalf("finished job = %+v", snap.Jobs)
+	}
+	if snap.Summary.Running != 0 || snap.Summary.Tracked != 1 || len(snap.Owners) != 0 {
+		t.Fatalf("finished summary = %+v owners=%+v", snap.Summary, snap.Owners)
+	}
+	s.Stop("done-1")
+	waitSchedulerSnapshot(t, s, func(sn SchedulerSnapshot) bool { return sn.Summary.Tracked == 0 }, "finished job stopped")
+}
+
+func TestSchedulerSnapshotConsistentUnderLoad(t *testing.T) {
+	script := schedulerScript(t, "sleep 0.02")
+	m := New(Config{FFmpegPath: script, WorkDir: t.TempDir(), IdleKillAfter: -1})
+	rec := telemetry.NewRecorder(64)
+	s := NewScheduler(SchedulerConfig{
+		Workers:      []Worker{NewLocalWorker("local", m, Capacity{CPU: 2, GPU: 1})},
+		MaxPerUser:   2,
+		QueueTimeout: 2 * time.Second,
+		IdleAfter:    -1,
+		PollInterval: 5 * time.Millisecond,
+		Telemetry:    rec,
+		LocalManager: m,
+	})
+	t.Cleanup(s.Close)
+
+	const workers = 6
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			key := fmt.Sprintf("load-%d", i)
+			owner := "alice"
+			if i%2 == 1 {
+				owner = "bob"
+			}
+			if _, err := s.StartFor(context.Background(), JobSpec{Key: key, Owner: owner, Request: testRequest()}); err != nil {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+			s.Stop(key)
+		}(i)
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+
+	for {
+		select {
+		case <-done:
+			goto verifyIdle
+		default:
+		}
+		snap := s.Snapshot()
+		if snap.Summary.Tracked != len(snap.Jobs) || snap.Summary.Owners != len(snap.Owners) || snap.Summary.Workers != len(snap.Workers) {
+			t.Fatalf("summary disagrees with arrays: %+v", snap)
+		}
+		running, finished, queued, starting := 0, 0, 0, 0
+		runningByWorker := map[string]int{}
+		runningByOwner := map[string]int{}
+		for _, j := range snap.Jobs {
+			switch j.State {
+			case "running":
+				running++
+				runningByWorker[j.WorkerID]++
+				runningByOwner[j.Owner]++
+			case "finished":
+				finished++
+			}
+		}
+		for _, q := range snap.Queued {
+			switch q.State {
+			case "queued":
+				queued++
+			case "starting":
+				starting++
+				if q.WorkerID == "" {
+					t.Fatalf("starting waiter without worker: %+v", q)
+				}
+				runningByOwner[q.Owner]++
+			}
+		}
+		if snap.Summary.Running != running || snap.Summary.FinishedHeld != finished ||
+			snap.Summary.Queued != queued || snap.Summary.Starting != starting {
+			t.Fatalf("summary counters disagree with rows: %+v running=%d finished=%d queued=%d starting=%d", snap, running, finished, queued, starting)
+		}
+		for _, o := range snap.Owners {
+			if o.Active != runningByOwner[o.Owner] {
+				t.Fatalf("owner active disagrees with jobs: %+v runningByOwner=%v", o, runningByOwner)
+			}
+			if o.Active < 0 || o.Queued < 0 {
+				t.Fatalf("negative owner counts: %+v", o)
+			}
+		}
+		for _, w := range snap.Workers {
+			if w.Used.CPU < 0 || w.Used.GPU < 0 || w.Reserved.CPU < 0 || w.Reserved.GPU < 0 {
+				t.Fatalf("negative worker usage: %+v", w)
+			}
+			if w.Used.CPU > w.Reserved.CPU || w.Used.GPU > w.Reserved.GPU {
+				t.Fatalf("worker used exceeds reserved: %+v", w)
+			}
+			if w.Capacity.CPU >= 0 && w.Reserved.CPU > w.Capacity.CPU {
+				t.Fatalf("worker reserved exceeds capacity: %+v", w)
+			}
+			if w.RunningJobs != runningByWorker[w.ID] {
+				t.Fatalf("worker running jobs %d disagrees with rows %d: %+v", w.RunningJobs, runningByWorker[w.ID], w)
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+verifyIdle:
+	waitSchedulerSnapshot(t, s, func(sn SchedulerSnapshot) bool {
+		return sn.Summary.Tracked == 0 && sn.Summary.Running == 0 && sn.Workers[0].Used.CPU == 0 && sn.Workers[0].Reserved.CPU == 0
+	}, "idle snapshot after load")
+}

@@ -547,6 +547,25 @@ func (s *Server) Shutdown() {
 	})
 }
 
+// Telemetry returns the shared in-process recorder the native analytics
+// routes read (docs/24).
+func (s *Server) Telemetry() *telemetry.Recorder {
+	if s == nil {
+		return nil
+	}
+	return s.telemetry
+}
+
+// TranscodeSnapshot returns a consistent snapshot of the scheduler/queue
+// state for the native transcode read routes (docs/23, docs/24). A nil
+// scheduler answers an empty snapshot.
+func (s *Server) TranscodeSnapshot() transcode.SchedulerSnapshot {
+	if s == nil || s.transcode == nil {
+		return transcode.SchedulerSnapshot{GeneratedAt: time.Now().UTC()}
+	}
+	return s.transcode.Snapshot()
+}
+
 // scanRun is one library scan in the current batch: which library it reads,
 // the percentage the scanner last reported for it, and the last whole
 // percentage that was pushed to the sockets (so a scan that reports hundreds

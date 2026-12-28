@@ -42,6 +42,7 @@ const (
 	MetricTranscodeRunning     MetricName = "transcode.jobs.running"
 	MetricTranscodeQueued      MetricName = "transcode.jobs.queued"
 	MetricTranscodeWorkerError MetricName = "transcode.worker.errors"
+	MetricAnalyticsAPIRequests MetricName = "analytics.api.requests"
 )
 
 // EventDef describes the required contract of an event.
@@ -117,6 +118,12 @@ var metricCatalog = map[MetricName]MetricDef{
 		Unit:        "errors",
 		Description: "Worker protocol, reservation or start failures.",
 	},
+	MetricAnalyticsAPIRequests: {
+		Name:        MetricAnalyticsAPIRequests,
+		Kind:        MetricCounter,
+		Unit:        "requests",
+		Description: "Authenticated analytics and transcode read API requests served.",
+	},
 }
 
 // EventDefs returns a copy of the event catalog (for docs/gates/tests).
@@ -181,4 +188,5 @@ var metricConsts = map[MetricName]string{
 	MetricTranscodeRunning:     "MetricTranscodeRunning",
 	MetricTranscodeQueued:      "MetricTranscodeQueued",
 	MetricTranscodeWorkerError: "MetricTranscodeWorkerError",
+	MetricAnalyticsAPIRequests: "MetricAnalyticsAPIRequests",
 }

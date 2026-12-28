@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -82,7 +83,9 @@ type trackedJob struct {
 	handle       *Job
 	state        string // "running" while capacity is held, "finished" after ffmpeg exits
 	capacityHeld bool
+	enqueuedAt   time.Time
 	startedAt    time.Time
+	finishedAt   time.Time
 }
 
 // Scheduler owns worker pools, fair admission, per-user quotas and job
@@ -312,9 +315,10 @@ func (s *Scheduler) finishStart(w *waiter) (*Job, error) {
 	}
 	w.state = waiterStarted
 	delete(s.waiting, w.spec.Key)
+	completedAt := time.Now()
 	s.tracked[w.spec.Key] = &trackedJob{
 		spec: w.spec, cost: w.cost, worker: ws, handle: handle,
-		state: "running", capacityHeld: true, startedAt: time.Now(),
+		state: "running", capacityHeld: true, enqueuedAt: w.enqueued, startedAt: completedAt,
 	}
 	s.running++
 	s.updateGaugesLocked()
@@ -718,6 +722,7 @@ func (s *Scheduler) markFinished(key string, t *trackedJob, err error) {
 	}
 	cur.state = "finished"
 	cur.capacityHeld = false
+	cur.finishedAt = time.Now()
 	s.running--
 	if s.running < 0 {
 		s.running = 0
@@ -874,4 +879,253 @@ func (s *Scheduler) Workers() []struct {
 		}{ws.worker.ID(), ws.cap})
 	}
 	return out
+}
+
+// WorkerSnapshot is the safe admin view of one worker: identifiers, kind,
+// capacity and current accounting only. It never carries a remote worker URL,
+// bearer secret or any request detail.
+type WorkerSnapshot struct {
+	ID           string
+	Kind         string // "local", "remote" or "unknown"
+	Capacity     Capacity
+	Used         Cost // cost of tracked running jobs
+	Reserved     Cost // total reservations, including granted waiters still starting
+	RunningJobs  int
+	FinishedJobs int // finished-held jobs still tracked until their idle window
+}
+
+// JobSnapshot is one tracked job in the scheduler snapshot (running or
+// finished-held). It carries identifiers and timing only, never the Request
+// (which holds media-facing fields) or the job's output directory.
+type JobSnapshot struct {
+	Key        string
+	Owner      string
+	ItemID     string
+	WorkerID   string
+	State      string // "running" or "finished"
+	Cost       Cost
+	EnqueuedAt time.Time
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	WaitMS     int64
+	RunMS      int64
+}
+
+// QueuedJobSnapshot is one admission waiter (queued or granted-and-starting).
+type QueuedJobSnapshot struct {
+	Key        string
+	Owner      string
+	ItemID     string
+	WorkerID   string // set only while state is "starting"
+	State      string // "queued" or "starting"
+	Cost       Cost
+	EnqueuedAt time.Time
+	WaitMS     int64
+}
+
+// OwnerSnapshot is one owner's current quota accounting. Active counts jobs
+// holding or about to hold capacity (running plus starting); Queued counts
+// admission waiters. Quota is negative when the per-owner limit is unlimited.
+type OwnerSnapshot struct {
+	Owner  string
+	Active int
+	Queued int
+	Quota  int
+}
+
+// SchedulerSummary is the aggregate view used by the admin jobs route.
+type SchedulerSummary struct {
+	Workers      int
+	Running      int
+	Queued       int
+	Starting     int
+	FinishedHeld int
+	Tracked      int
+	Owners       int
+	MaxPerUser   int // negative means unlimited
+}
+
+// SchedulerSnapshot is a consistent point-in-time copy of the scheduler
+// (docs/23, docs/24). All slices are non-nil so JSON callers encode [] not
+// null. It is taken under the scheduler lock and stops short of calling any
+// worker, so it cannot deadlock with admission or worker callbacks.
+type SchedulerSnapshot struct {
+	GeneratedAt time.Time
+	MaxPerUser  int
+	Workers     []WorkerSnapshot
+	Jobs        []JobSnapshot
+	Queued      []QueuedJobSnapshot
+	Owners      []OwnerSnapshot
+	Summary     SchedulerSummary
+}
+
+type workerKinder interface {
+	Kind() string
+}
+
+func workerKindOf(w Worker) string {
+	if k, ok := w.(workerKinder); ok {
+		return k.Kind()
+	}
+	return "unknown"
+}
+
+func nonNegativeMS(d time.Duration) int64 {
+	if d < 0 {
+		return 0
+	}
+	return d.Milliseconds()
+}
+
+// Snapshot returns a safe, consistent read of workers, tracked jobs, queued
+// admissions and per-owner quota usage. Safe to call concurrently with
+// admission, completion, stop and close paths.
+func (s *Scheduler) Snapshot() SchedulerSnapshot {
+	if s == nil {
+		return SchedulerSnapshot{
+			GeneratedAt: time.Now().UTC(), MaxPerUser: 3,
+			Workers: []WorkerSnapshot{}, Jobs: []JobSnapshot{}, Queued: []QueuedJobSnapshot{}, Owners: []OwnerSnapshot{},
+		}
+	}
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	snap := SchedulerSnapshot{
+		GeneratedAt: now.UTC(),
+		MaxPerUser:  s.maxPerUser(),
+		Workers:     make([]WorkerSnapshot, 0, len(s.workers)),
+		Jobs:        make([]JobSnapshot, 0, len(s.tracked)),
+		Queued:      make([]QueuedJobSnapshot, 0, len(s.waiting)),
+		Owners:      []OwnerSnapshot{},
+	}
+	workerIdx := make(map[*workerState]int, len(s.workers))
+	for i, ws := range s.workers {
+		workerIdx[ws] = i
+		snap.Workers = append(snap.Workers, WorkerSnapshot{
+			ID:       ws.worker.ID(),
+			Kind:     workerKindOf(ws.worker),
+			Capacity: ws.cap,
+			Reserved: ws.used,
+		})
+	}
+
+	for _, t := range s.tracked {
+		workerID := ""
+		if t.worker != nil {
+			workerID = t.worker.worker.ID()
+			if idx, ok := workerIdx[t.worker]; ok {
+				switch t.state {
+				case "running":
+					snap.Workers[idx].RunningJobs++
+					if t.capacityHeld {
+						snap.Workers[idx].Used.CPU += t.cost.CPU
+						snap.Workers[idx].Used.GPU += t.cost.GPU
+					}
+				case "finished":
+					snap.Workers[idx].FinishedJobs++
+				}
+			}
+		}
+		enqueued := t.enqueuedAt
+		if enqueued.IsZero() {
+			enqueued = t.startedAt
+		}
+		started := t.startedAt
+		if started.IsZero() {
+			started = enqueued
+		}
+		var finished *time.Time
+		runEnd := now
+		if t.state == "finished" {
+			if !t.finishedAt.IsZero() {
+				f := t.finishedAt
+				finished = &f
+				runEnd = f
+			}
+		}
+		var runMS int64
+		if t.state == "finished" || t.capacityHeld {
+			runMS = nonNegativeMS(runEnd.Sub(started))
+		}
+		snap.Jobs = append(snap.Jobs, JobSnapshot{
+			Key: t.spec.Key, Owner: t.spec.Owner, ItemID: t.spec.ItemID, WorkerID: workerID,
+			State: t.state, Cost: t.cost, EnqueuedAt: enqueued.UTC(), StartedAt: started.UTC(),
+			FinishedAt: finished, WaitMS: nonNegativeMS(started.Sub(enqueued)), RunMS: runMS,
+		})
+	}
+
+	queuedByOwner := map[string]int{}
+	queuedCount, startingCount := 0, 0
+	for _, w := range s.waiting {
+		if w == nil {
+			continue
+		}
+		state := "queued"
+		if w.state == waiterGranted {
+			state = "starting"
+		} else if w.state != waiterQueued {
+			continue
+		}
+		workerID := ""
+		if state == "starting" {
+			startingCount++
+			if w.grant != nil {
+				workerID = w.grant.worker.ID()
+			}
+		} else {
+			queuedCount++
+			queuedByOwner[w.spec.Owner]++
+		}
+		snap.Queued = append(snap.Queued, QueuedJobSnapshot{
+			Key: w.spec.Key, Owner: w.spec.Owner, ItemID: w.spec.ItemID, WorkerID: workerID,
+			State: state, Cost: w.cost, EnqueuedAt: w.enqueued.UTC(), WaitMS: nonNegativeMS(now.Sub(w.enqueued)),
+		})
+	}
+
+	ownerSet := map[string]struct{}{}
+	for owner := range s.activeByOwner {
+		ownerSet[owner] = struct{}{}
+	}
+	for owner := range queuedByOwner {
+		ownerSet[owner] = struct{}{}
+	}
+	for owner := range ownerSet {
+		snap.Owners = append(snap.Owners, OwnerSnapshot{
+			Owner: owner, Active: s.activeByOwner[owner], Queued: queuedByOwner[owner], Quota: snap.MaxPerUser,
+		})
+	}
+
+	sort.Slice(snap.Jobs, func(i, j int) bool {
+		if !snap.Jobs[i].EnqueuedAt.Equal(snap.Jobs[j].EnqueuedAt) {
+			return snap.Jobs[i].EnqueuedAt.Before(snap.Jobs[j].EnqueuedAt)
+		}
+		return snap.Jobs[i].Key < snap.Jobs[j].Key
+	})
+	sort.Slice(snap.Queued, func(i, j int) bool {
+		if !snap.Queued[i].EnqueuedAt.Equal(snap.Queued[j].EnqueuedAt) {
+			return snap.Queued[i].EnqueuedAt.Before(snap.Queued[j].EnqueuedAt)
+		}
+		return snap.Queued[i].Key < snap.Queued[j].Key
+	})
+	sort.Slice(snap.Owners, func(i, j int) bool { return snap.Owners[i].Owner < snap.Owners[j].Owner })
+
+	snap.Summary.Workers = len(snap.Workers)
+	snap.Summary.Queued = queuedCount
+	snap.Summary.Starting = startingCount
+	// Recompute aggregate counters from the copied rows so the summary and
+	// arrays can never disagree inside one snapshot.
+	snap.Summary.Running, snap.Summary.FinishedHeld = 0, 0
+	for _, j := range snap.Jobs {
+		switch j.State {
+		case "running":
+			snap.Summary.Running++
+		case "finished":
+			snap.Summary.FinishedHeld++
+		}
+	}
+	snap.Summary.Tracked = len(snap.Jobs)
+	snap.Summary.Owners = len(snap.Owners)
+	snap.Summary.MaxPerUser = snap.MaxPerUser
+	return snap
 }

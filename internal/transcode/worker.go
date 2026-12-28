@@ -79,6 +79,7 @@ func NewLocalWorker(id string, mgr *Manager, capacity Capacity) *LocalWorker {
 }
 
 func (w *LocalWorker) ID() string         { return w.id }
+func (w *LocalWorker) Kind() string       { return "local" }
 func (w *LocalWorker) Capacity() Capacity { return w.cap }
 func (w *LocalWorker) Start(ctx context.Context, key string, req Request) (*Job, error) {
 	return w.mgr.Start(ctx, key, req)
@@ -144,6 +145,7 @@ func NewRemoteWorker(baseURL, secret string, client *http.Client) (*RemoteWorker
 }
 
 func (w *RemoteWorker) ID() string         { return w.id }
+func (w *RemoteWorker) Kind() string       { return "remote" }
 func (w *RemoteWorker) Capacity() Capacity { return w.cap }
 
 func (w *RemoteWorker) newRequest(ctx context.Context, method, path string, body []byte, contentType string) (*http.Request, error) {

@@ -15,8 +15,10 @@ import (
 
 // Event is one structured telemetry event. Fields hold identifiers already
 // visible to an administrator; never put secrets, token values, media paths,
-// request bodies or query strings here (docs/24).
+// request bodies or query strings here (docs/24). Seq is assigned by the
+// recorder in emission order and is the stable cursor key for paginated reads.
 type Event struct {
+	Seq        uint64    `json:"seq,omitempty"`
 	Name       EventName `json:"name"`
 	At         time.Time `json:"at"`
 	Owner      string    `json:"owner,omitempty"`
@@ -44,6 +46,7 @@ type Recorder struct {
 	ring    []Event
 	next    int
 	filled  int
+	seq     uint64
 	events  map[EventName]int64
 	metrics map[MetricName]*metricState
 	invalid uint64
@@ -110,6 +113,8 @@ func (r *Recorder) Emit(ev Event) {
 		ev.At = r.now().UTC()
 	}
 	r.mu.Lock()
+	r.seq++
+	ev.Seq = r.seq
 	r.events[ev.Name]++
 	r.ring[r.next] = ev
 	r.next = (r.next + 1) % len(r.ring)
@@ -205,6 +210,7 @@ func (r *Recorder) invalidMetric(MetricName) {
 // ordered oldest to newest.
 type Snapshot struct {
 	GeneratedAt time.Time                    `json:"generatedAt"`
+	RingSize    int                          `json:"ringSize"`
 	Events      []Event                      `json:"events"`
 	EventCounts map[string]int64             `json:"eventCounts"`
 	Counters    map[string]int64             `json:"counters"`
@@ -230,6 +236,7 @@ func (r *Recorder) Snapshot() Snapshot {
 	defer r.mu.Unlock()
 	s := Snapshot{
 		GeneratedAt: r.now().UTC(),
+		RingSize:    len(r.ring),
 		EventCounts: make(map[string]int64, len(r.events)),
 		Counters:    map[string]int64{},
 		Gauges:      map[string]float64{},
@@ -277,4 +284,112 @@ func (r *Recorder) EventsSince(t time.Time) []Event {
 		}
 	}
 	return out
+}
+
+// Event page bounds for EventsPage. The route layer validates the client's
+// limit against these same bounds so the response is always bounded.
+const (
+	DefaultEventsLimit = 50
+	MaxEventsLimit     = 200
+)
+
+// EventQuery selects a bounded slice of the recent-event ring. Zero values
+// mean no filter; Limit <= 0 uses DefaultEventsLimit and values above
+// MaxEventsLimit are clamped so a read can never return an unbounded list.
+// Since is inclusive, Before is exclusive and AfterSeq returns events emitted
+// later than that sequence number (the pagination cursor key).
+type EventQuery struct {
+	Limit    int
+	Type     EventName
+	Since    time.Time
+	Before   time.Time
+	AfterSeq uint64
+}
+
+// EventPage is one chronological page (oldest to newest) plus the sequence
+// cursor for the following page when more matching events remain.
+type EventPage struct {
+	Events  []Event
+	HasMore bool
+	NextSeq uint64
+}
+
+// EventsPage reads at most one bounded page of the ring under the recorder
+// lock. The returned slice is always non-nil so JSON callers encode [] not
+// null.
+func (r *Recorder) EventsPage(q EventQuery) EventPage {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = DefaultEventsLimit
+	}
+	if limit > MaxEventsLimit {
+		limit = MaxEventsLimit
+	}
+	out := EventPage{Events: []Event{}}
+	if r == nil {
+		return out
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.filled == 0 {
+		return out
+	}
+	start := (r.next - r.filled + len(r.ring)) % len(r.ring)
+	for i := 0; i < r.filled; i++ {
+		ev := r.ring[(start+i)%len(r.ring)]
+		if q.Type != "" && ev.Name != q.Type {
+			continue
+		}
+		if !q.Since.IsZero() && ev.At.Before(q.Since) {
+			continue
+		}
+		if !q.Before.IsZero() && !ev.At.Before(q.Before) {
+			continue
+		}
+		if q.AfterSeq > 0 && ev.Seq <= q.AfterSeq {
+			continue
+		}
+		if len(out.Events) == limit {
+			out.HasMore = true
+			break
+		}
+		out.Events = append(out.Events, ev)
+	}
+	if out.HasMore && len(out.Events) > 0 {
+		out.NextSeq = out.Events[len(out.Events)-1].Seq
+	}
+	return out
+}
+
+// Histogram returns one registered histogram snapshot by name. Unknown
+// names and non-histogram metrics return ok=false. A nil recorder still
+// answers the registered catalog's zero-value histogram.
+func (r *Recorder) Histogram(name string) (HistogramSnapshot, bool) {
+	def, ok := metricCatalog[MetricName(name)]
+	if !ok || def.Kind != MetricHistogram {
+		return HistogramSnapshot{}, false
+	}
+	if r == nil {
+		bounds := append([]float64(nil), histogramBounds...)
+		return HistogramSnapshot{Buckets: bounds, Counts: make([]uint64, len(bounds)+1)}, true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.metrics[MetricName(name)]
+	if st == nil {
+		bounds := append([]float64(nil), histogramBounds...)
+		return HistogramSnapshot{Buckets: bounds, Counts: make([]uint64, len(bounds)+1)}, true
+	}
+	return HistogramSnapshot{
+		Count:   uint64(st.count),
+		Sum:     st.sum,
+		Buckets: append([]float64(nil), histogramBounds...),
+		Counts:  append([]uint64(nil), st.buckets...),
+	}, true
+}
+
+// IsEventName reports whether name is in the event catalog.
+func IsEventName(name string) bool {
+	_, ok := eventCatalog[EventName(name)]
+	return ok
 }

@@ -1,11 +1,12 @@
 # 24 — Telemetry and analytics
 
-Tinyfin reserves an admin analytics surface: an administrator will later see
-server activity, transcode queue/workload, worker health, playback and request
-behavior in one detailed view injected into the web administration UI. The UI
-is **not implemented in this slice**. This document fixes the data contract,
-bounded-memory recorder and validation gate so every new implementation is
-born with the data the panel will need.
+Tinyfin exposes an admin analytics surface: an administrator can read server
+activity, transcode queue/workload and worker health through the admin-only
+`/v1` read API below, and a detailed dashboard panel injected into the web
+administration UI is the UI half of the same feature (planned follow-up slice;
+see [`17-native-api.md`](17-native-api.md)). This document fixes the data
+contract, bounded-memory recorder, read routes and validation gate so every new
+implementation is born with the data the panel needs.
 
 ## Principles
 
@@ -39,7 +40,13 @@ born with the data the panel will need.
 - `Recorder` with `Emit(Event)`, `Inc(MetricName, labels...)`,
   `Gauge(MetricName, value, labels...)` and `Observe(MetricName, seconds, labels...)`;
 - `Snapshot()` returning JSON-serializable aggregates plus the bounded recent
-  events, safe to read while other goroutines emit;
+  events and the ring capacity (`ringSize`), safe to read while other
+  goroutines emit; each retained event carries a monotonic `seq` assigned by
+  the recorder;
+- `EventsPage(EventQuery)` returning a bounded chronological page filtered by
+  event name, `since` (inclusive), `before` (exclusive) and `afterSeq`
+  (pagination cursor key), and `Histogram(name)` returning one registered
+  histogram snapshot (ok=false for unknown or non-histogram metrics);
 - an optional `Sink` hook for future persistence/export.
 
 Initial scheduler/worker events live in `internal/transcode/scheduler.go` and
@@ -56,6 +63,7 @@ the worker HTTP handler. The initial catalog covers at least:
 | `transcode.job.wait_ms` | Admission wait duration histogram. |
 | `transcode.jobs.running` / `queued` gauges | Current workload. |
 | `transcode.worker.errors` counter | Worker start/status/proxy failures. |
+| `analytics.api.requests` counter | Authenticated admin analytics/transcode read route requests served. |
 
 Further slices add request, playback, scan, library, auth and plugin events
 with the same process.
@@ -78,14 +86,36 @@ machine ratchet:
 gate is intentionally in the normal Go test path so a PR cannot merge a new
 analytics name with missing tests.
 
-## Future admin API and panel
+## Admin read API and panel
 
-The panel will read an admin-only `/v1` route set (proposed
-`GET /v1/analytics/summary`, `/v1/analytics/events`, `/v1/analytics/histograms`)
-requiring `system:read` and returning `Snapshot` views, with pagination and a
-retention window. The route, scopes and dashboard page are explicitly deferred;
-when added they must carry their own authentication tests and `docs/13`
-section C entry.
+The admin-only read API is implemented under `/v1` (**D26**, **DIV-65** in
+[`13-divergences.md`](13-divergences.md)); the full schemas are in
+[`17-native-api.md`](17-native-api.md#analytics-and-transcode-read-api).
+Every route requires `system:read` (administrators only; a native key holding
+only `system:read` is sufficient, a non-administrator session is `403`, no
+credential is `401`), is `GET`-only and exact/case-sensitive, and increments
+`analytics.api.requests` per authenticated request that reaches its handler:
+
+| Route | Answers |
+|---|---|
+| `GET /v1/analytics/summary` | Recorder snapshot: `generated_at`, `counters`, `gauges`, `histograms`, `event_counts`, `invalid`, the bounded event ring window (`capacity`, `retained`, oldest/newest timestamp) and up to the newest 20 `recent_events`. |
+| `GET /v1/analytics/events` | Bounded chronological events (`limit` default 50, max 200; optional opaque `cursor`, `type`, inclusive `since`, exclusive `before`) as `{events, next_cursor}`. Cursors wrap the monotonic event sequence. |
+| `GET /v1/analytics/histograms/{metric}` | One registered histogram (`metric`, `unit`, `count`, `sum`, `buckets`, `counts`); unknown or non-histogram metrics are `404`. |
+| `GET /v1/transcode/workers` | Safe scheduler worker snapshot (`id`, `kind` local/remote/unknown, `capacity`, `used`, `reserved`, `running_jobs`, `finished_jobs`), never the remote worker URL or secret. |
+| `GET /v1/transcode/jobs` | Bounded merged `jobs` (queued/starting/running/finished-held with owner, item id, worker id, state, cost, wait/start timestamps and durations), per-owner `owners` (`active`, `queued`, `quota`) and queue `summary`; `limit` default 100, max 500, optional `state`/`owner` filters. |
+
+The scheduler exposes `Scheduler.Snapshot()` in `internal/transcode` for this
+route: a lock-consistent copy of worker capacity/usage, queue and tracked jobs
+with their timing, and per-owner counts/quota, without calling any worker or
+carrying request/media-facing fields. Native routes are wired through
+`api.Server.Telemetry()` and `api.Server.TranscodeSnapshot()`; a nil recorder
+or snapshot source still answers empty zero shapes.
+
+The dashboard page (`tinyfin-analytics`, injected through the same native
+ConfigurationPage/shell mechanism as the keys and plugins pages) is the next
+UI slice of this same feature. It reads only these five routes, renders the
+dashboard with the Jellyfin theme (cards/tables, empty/loading/error states,
+bounded recent events and transcode queue/workers), and never displays secrets.
 
 ## Reference standards and optional external gates
 
