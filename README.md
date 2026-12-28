@@ -83,8 +83,10 @@ scoped, expiring API keys owned by a user, with a usage trail and secrets shown 
 in the dashboard under **Tinyfin → Advanced → API keys** (or `POST /v1/keys` with a signed-in
 session) and call `/v1` with `Authorization: Bearer tfk_...`. A native key also authenticates the
 Jellyfin-compatible routes as its owner, with its scopes subtracting from what the owner may do.
-Legacy `/Auth/Keys` keys remain unchanged and are not accepted on `/v1`. See
-[`docs/17-native-api.md`](docs/17-native-api.md).
+Legacy `/Auth/Keys` keys remain unchanged and are not accepted on `/v1`. Administrators can also
+monitor in-memory telemetry and transcode activity under **Tinyfin → Advanced → Analytics**.
+See [`docs/17-native-api.md`](docs/17-native-api.md) and
+[`docs/24-telemetry-analytics.md`](docs/24-telemetry-analytics.md).
 
 The container runs as uid `65532`. Give the data directory to that user first:
 

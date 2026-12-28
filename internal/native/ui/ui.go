@@ -1,8 +1,9 @@
 // Package ui holds Tinyfin's own embedded admin assets (MIT): the
-// tinyfin-keys and tinyfin-plugins page modules, and the dashboard shell
-// that adds the Tinyfin drawer group and the warning on the stock keys page
-// (docs/17-native-api.md, docs/19-plugins-registry.md). They never depend
-// on WITH_WEB or on jellyfin-web's files.
+// tinyfin-keys, tinyfin-plugins and tinyfin-analytics page modules, and the
+// dashboard shell that adds the Tinyfin drawer group and the warning on the
+// stock keys page (docs/17-native-api.md, docs/19-plugins-registry.md,
+// docs/24-telemetry-analytics.md). They never depend on WITH_WEB or on
+// jellyfin-web's files.
 package ui
 
 import (
@@ -14,7 +15,7 @@ import (
 	"time"
 )
 
-//go:embed assets/shell.js assets/tinyfin-keys.js assets/tinyfin-plugins.js
+//go:embed assets/shell.js assets/tinyfin-keys.js assets/tinyfin-plugins.js assets/tinyfin-analytics.js
 var assets embed.FS
 
 // ShellJS is the dashboard shell script injected into the served index.html.
@@ -26,6 +27,9 @@ var KeysModule = mustRead("assets/tinyfin-keys.js")
 // PluginsModule is the ES module of the tinyfin-plugins configuration page.
 var PluginsModule = mustRead("assets/tinyfin-plugins.js")
 
+// AnalyticsModule is the ES module of the tinyfin-analytics configuration page.
+var AnalyticsModule = mustRead("assets/tinyfin-analytics.js")
+
 // KeysFragment is the HTML fragment returned by GET /web/ConfigurationPage
 // for the tinyfin-keys page. The client resolves __plugin/<name>.js through
 // the same route.
@@ -34,6 +38,10 @@ const KeysFragment = `<div data-role="page" class="page" id="tinyfinKeysPage" da
 // PluginsFragment is the HTML fragment returned by GET /web/ConfigurationPage
 // for the tinyfin-plugins page.
 const PluginsFragment = `<div data-role="page" class="page" id="tinyfinPluginsPage" data-controller="__plugin/tinyfin-plugins.js"></div>`
+
+// AnalyticsFragment is the HTML fragment returned by GET /web/ConfigurationPage
+// for the tinyfin-analytics page.
+const AnalyticsFragment = `<div data-role="page" class="page" id="tinyfinAnalyticsPage" data-controller="__plugin/tinyfin-analytics.js"></div>`
 
 func mustRead(name string) []byte {
 	b, err := assets.ReadFile(name)
@@ -75,6 +83,8 @@ func Handler(shellEnabled bool) http.Handler {
 			serve(KeysModule, "text/javascript; charset=utf-8")
 		case "/tinyfin-plugins.js":
 			serve(PluginsModule, "text/javascript; charset=utf-8")
+		case "/tinyfin-analytics.js":
+			serve(AnalyticsModule, "text/javascript; charset=utf-8")
 		default:
 			http.NotFound(w, r)
 		}

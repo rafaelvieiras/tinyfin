@@ -2,11 +2,11 @@
 
 Tinyfin exposes an admin analytics surface: an administrator can read server
 activity, transcode queue/workload and worker health through the admin-only
-`/v1` read API below, and a detailed dashboard panel injected into the web
-administration UI is the UI half of the same feature (planned follow-up slice;
-see [`17-native-api.md`](17-native-api.md)). This document fixes the data
-contract, bounded-memory recorder, read routes and validation gate so every new
-implementation is born with the data the panel needs.
+`/v1` read API below, and a read-only dashboard panel injected into the web
+administration UI (`tinyfin-analytics`, see [`17-native-api.md`](17-native-api.md))
+renders it. This document fixes the data contract, bounded-memory recorder, read
+routes, dashboard panel and validation gate so every new implementation is born
+with the data the panel needs.
 
 ## Principles
 
@@ -112,10 +112,41 @@ carrying request/media-facing fields. Native routes are wired through
 or snapshot source still answers empty zero shapes.
 
 The dashboard page (`tinyfin-analytics`, injected through the same native
-ConfigurationPage/shell mechanism as the keys and plugins pages) is the next
-UI slice of this same feature. It reads only these five routes, renders the
-dashboard with the Jellyfin theme (cards/tables, empty/loading/error states,
-bounded recent events and transcode queue/workers), and never displays secrets.
+ConfigurationPage/shell mechanism as the keys and plugins pages) is the UI
+half of this same feature: a read-only monitoring panel reachable from
+**Tinyfin → Advanced → Analytics** in the real jellyfin-web dashboard chrome.
+It reads only these five routes with the stored web session token and the
+MediaBrowser Authorization header (no second login, no token in a query
+string), renders with the Jellyfin theme variables and never displays secrets,
+tokens or media paths. All values are written with `textContent`.
+
+The panel presents an overview (running/queued jobs, owners, worker count,
+telemetry invalid count, event-ring capacity/retained/freshness), a workers
+table (id, kind, CPU/GPU capacity, used, reserved, running/finished jobs), a jobs
+section (summary counts, job rows with owner/item/worker/state/wait/run, owner
+quotas with `null` as unlimited, truncated warning), a filterable event list
+paged through `next_cursor` with Load more, and a CSS bar chart for the
+`transcode.job.wait_ms` histogram with bucket labels and counts plus sample and
+total-wait figures. A Refresh button re-fetches all five routes in parallel, and
+an explicit auto-refresh toggle with interval selection defaults to off and
+stops timers while the page is hidden or unmounted. The header states that
+telemetry is in memory and resets when the server restarts.
+
+Loading, empty, error-with-Retry, missing-session sign-in and 403 forbidden
+states are explicit; one endpoint failing shows an error in that section only
+and leaves the other sections rendered. The layout is responsive (tables
+collapse into labelled cards below 1100px, no horizontal overflow at desktop or
+~390px mobile), uses semantic headings/tables/labels and
+`prefers-reduced-motion`-safe CSS, and has no chart dependency and no mutations
+(no confirmation dialogs).
+
+Limitations of the current surface: the recorder and scheduler snapshot are
+in-process only, so restarting the server clears counters, histograms and the
+event ring; the overview's recent events are bounded by the ring (newest 20 in
+the summary), the events list is paged from that ring and the jobs view is a
+bounded snapshot rather than history; only the `transcode.job.wait_ms` histogram
+is plotted; and the page is read-only, requiring `system:read` (administrator
+access).
 
 ## Reference standards and optional external gates
 

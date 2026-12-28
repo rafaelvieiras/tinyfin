@@ -439,19 +439,21 @@ These two reference routes move from catalog-only to served. `internal/api` answ
 delegates the page content to the `NativeBridge`; no compatibility client sees anything else
 change.
 
-- `GET /web/ConfigurationPages` answers the reference's array shape:
-  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
-  With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on both
-  entries so the stock "Plugins" drawer section does not gain duplicates; with `-native-ui=false`
-  both are `true`, making the pages reachable under "Plugins" with no injection. A request with
-  `enableInMainMenu=true` filters to entries with that flag set.
+- `GET /web/ConfigurationPages` answers the reference's array shape with three entries:
+  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
+  With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on all
+  three entries so the stock "Plugins" drawer section does not gain duplicates; with
+  `-native-ui=false` all three are `true`, making the pages reachable under "Plugins" with no
+  injection. A request with `enableInMainMenu=true` filters to entries with that flag set.
 - `GET /web/ConfigurationPage?name=tinyfin-keys` is anonymous (the client imports the
   controller module as a plain browser module fetch, which carries no Authorization header)
   and answers the HTML fragment
   `<div data-role="page" class="page" id="tinyfinKeysPage" data-controller="__plugin/tinyfin-keys.js"></div>`;
   `?name=tinyfin-keys.js` answers the ES module. `name=tinyfin-plugins` and
   `name=tinyfin-plugins.js` do the same for the plugins page
-  (`id="tinyfinPluginsPage"`, [`19`](19-plugins-registry.md)). An unknown `name` is `404`.
+  (`id="tinyfinPluginsPage"`, [`19`](19-plugins-registry.md)). `name=tinyfin-analytics` and
+  `name=tinyfin-analytics.js` do the same for the analytics page
+  (`id="tinyfinAnalyticsPage"`, [`24`](24-telemetry-analytics.md)). An unknown `name` is `404`.
   `name` missing is `400`.
 
 ### Shell (`/web/tinyfin/shell.js`)
@@ -468,8 +470,9 @@ never editing jellyfin-web's files. It is route-aware and re-applies on `hashcha
 1. inserts a **Tinyfin** group in the drawer below the server branding and before the
    stock navigation groups (`ul.MuiList-root` with its own heading, accent colour and
    inline icon) containing an expanded, toggleable **Advanced** entry, an **API keys**
-   item (`#/configurationpage?name=tinyfin-keys`) and a **Plugins** item
-   (`#/configurationpage?name=tinyfin-plugins`); the active item carries
+   item (`#/configurationpage?name=tinyfin-keys`), a **Plugins** item
+   (`#/configurationpage?name=tinyfin-plugins`) and an **Analytics** item
+   (`#/configurationpage?name=tinyfin-analytics`); the active item carries
    `aria-current="page"` while its page is open;
 2. on `#/dashboard/keys`, inserts a warning callout above the stock keys table explaining
    that the keys there are full administrator credentials with no scope and no expiry,
@@ -491,6 +494,38 @@ handling, labelled fields, scope checkboxes with descriptions, a show-once secre
 feedback, a revoke confirmation, and a usage summary plus recent-activity table backed by
 `/v1/keys/{id}/usage`. All user-supplied values are written with `textContent`.
 
+### Analytics page (`tinyfin-analytics.js`)
+
+Read-only monitoring panel in the same dashboard chrome, reached from Tinyfin → Advanced →
+Analytics. It reads the stored session token from `localStorage.jellyfin_credentials` and
+queries the five admin read routes over `/v1` with the MediaBrowser Authorization header in
+parallel; there is no second login, no credential in a query string and no mutation. Every
+value is written with `textContent`; the page displays only identifiers the read API exposes
+(owner/item/job/worker ids, event names, result/reason, durations) and never tokens, secrets
+or media paths.
+
+- Header: title, subtitle, Refresh, an auto-refresh toggle with interval selection (default
+off, clearly labelled, paused while the document is hidden and stopped when the page is
+unmounted), a last-updated timestamp and a note that telemetry is in memory and resets on
+server restart.
+- Overview cards: running/queued jobs, owners, worker count, telemetry invalid count, event
+ring capacity/retained and freshness (newest retained event).
+- Workers: table of id, kind (local/remote/unknown), CPU/GPU capacity, used, reserved and
+running/finished job counts; empty state when the scheduler reports none.
+- Jobs: summary counts (running, starting, queued, finished held, owners, max per user with
+`null` shown as unlimited), job rows (owner, item, worker, state, wait/run ms), a truncated
+warning when the server signals truncation, and an owner quota table (`null` = unlimited).
+- Analytics: paged events list backed by `/v1/analytics/events` (`next_cursor` + Load more,
+event-type filter populated from observed/counted event names, result/reason and duration
+columns) and a CSS bar chart for the `transcode.job.wait_ms` histogram with bucket labels,
+counts and numeric sample/total wait figures (empty state when there are no samples).
+- States: initial loading, empty, per-section error with Retry, a missing-session sign-in
+state and an explicit 403 permission message; a failing endpoint only shows its own section's
+error and leaves the other sections usable. Responsive tables collapse into labelled cards
+below 1100px, no horizontal overflow at desktop or ~390px mobile, semantic headings/tables/
+labels, visible focus and prefers-reduced-motion-safe CSS. No chart library and no `<dialog>`
+(no mutations require confirmation).
+
 ## Test map
 
 - `internal/scopes` — scope algebra and the fixed catalogue.
@@ -504,14 +539,19 @@ feedback, a revoke confirmation, and a usage summary plus recent-activity table 
 - `internal/pluginregistry` — list/get/restart, ordering, live status, missing/non-restartable
   errors (`docs/19`).
 - `cmd/tinyfin` — end-to-end integration test over the real wired handler: web index injection,
-  configuration pages (keys and plugins), key creation through the session credential, key on
-  compatibility routes (allow/deny), rotation/revocation, usage trail, the plugin registry and
-  restart, and `-native-ui=false` byte-for-byte client output.
+  configuration pages (keys, plugins and analytics), key creation through the session
+  credential, key on compatibility routes (allow/deny), rotation/revocation, usage trail, the
+  plugin registry and restart, the wired analytics/transcode read routes, and
+  `-native-ui=false` byte-for-byte client output.
 - `e2e/tests/native-keys.spec.ts` — Playwright against a real unmodified jellyfin-web build
   (drawer group, warning, page create/show-once/revoke, key over HTTP, revoke gives 401).
 - `e2e/tests/native-plugins.spec.ts` — Playwright for the plugins page: drawer link, compact grid,
   search/filter, detail/settings/restart, upload/enable/disable/uninstall, repositories/catalog
   install/revisions, failed/disabled/empty/error states and mobile layout.
+- `e2e/tests/native-analytics.spec.ts` — Playwright for the analytics page: drawer link under
+  Advanced, empty state against the real server, mocked overview/workers/jobs/owner
+  quotas/events/histogram rendering, event-type filter and Load more pagination, error with
+  Retry, partial failure isolation, 403 forbidden state, sign-in state and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 
