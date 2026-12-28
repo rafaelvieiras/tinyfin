@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
@@ -178,7 +179,7 @@ func TestStoppingJobForgetsItsActiveEncoding(t *testing.T) {
 		t.Skip("bash not found")
 	}
 	script := filepath.Join(t.TempDir(), "ffmpeg.sh")
-	if err := os.WriteFile(script, []byte("#!"+sh+"\nsleep 30\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte("#!"+sh+"\nexec sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	st, err := sqlite.New(filepath.Join(t.TempDir(), "tinyfin.db"))
@@ -210,6 +211,64 @@ func TestStoppingJobForgetsItsActiveEncoding(t *testing.T) {
 	srv.encMu.Unlock()
 	if session {
 		t.Error("HLS session entry survived Stop")
+	}
+}
+
+// Audio HLS jobs run through the same scheduler and must be bookkept under
+// their play session just like video HLS jobs, or DELETE
+// /Videos/ActiveEncodings and POST /Sessions/Playing/Stopped answer 204 while
+// the encoder keeps running until its idle timeout.
+func TestAudioHLSJobIsBookkeptAndStoppedBySession(t *testing.T) {
+	sh, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	script := filepath.Join(t.TempDir(), "ffmpeg.sh")
+	body := "#!" + sh + "\n" +
+		"if [ \"$1\" = \"-hide_banner\" ] && [ \"$2\" = \"-encoders\" ]; then\n" +
+		"  printf 'Encoders:\\n A....D aac                  AAC\\n A....D libopus              Opus\\n'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"-hide_banner\" ] && [ \"$2\" = \"-hwaccels\" ]; then exit 0; fi\n" +
+		"if [ \"$1\" = \"-hide_banner\" ] && [ \"$2\" = \"-decoders\" ]; then exit 0; fi\n" +
+		"exec sleep 30\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st, err := sqlite.New(filepath.Join(t.TempDir(), "tinyfin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	srv := &Server{store: st, transcode: testAPIScheduler(t, transcode.Config{FFmpegPath: script, WorkDir: t.TempDir()})}
+	req := httptest.NewRequest(http.MethodGet, "/Audio/audio-1/main.m3u8?PlaySessionId=ps-audio&SegmentContainer=ts", nil)
+	q := caseInsensitiveQuery(req)
+	item := storage.Item{ID: storage.ItemID("audio-1"), Type: storage.ItemTypeAudio, Path: "/dev/null"}
+	target := audioTargets["aac"]
+	br := 128000
+	job, err := srv.ensureAudioJob(req, item, target, br, q)
+	if err != nil {
+		t.Fatalf("ensureAudioJob: %v", err)
+	}
+	if job == nil {
+		t.Fatal("ensureAudioJob returned a nil job")
+	}
+	key := audioJobKey(item.ID, target, br)
+	srv.encMu.Lock()
+	ps := srv.encodings.hls[key]
+	sessionKey := srv.hlsSessions[string(item.ID)+"|ps-audio"]
+	srv.encMu.Unlock()
+	if ps != "ps-audio" {
+		t.Fatalf("active encoding session = %q, want ps-audio", ps)
+	}
+	if sessionKey != key {
+		t.Fatalf("hls session key = %q, want %q", sessionKey, key)
+	}
+	if n := srv.killEncodings("PS-AUDIO"); n != 1 {
+		t.Fatalf("killEncodings stopped %d encodes, want 1", n)
+	}
+	if _, ok := srv.transcode.Get(key); ok {
+		t.Fatal("audio HLS job is still running after its play session was stopped")
 	}
 }
 

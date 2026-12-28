@@ -295,7 +295,18 @@ func (s *Server) serveAudioSegment(w http.ResponseWriter, r *http.Request, file 
 
 func (s *Server) ensureAudioJob(r *http.Request, item storage.Item, t audioTarget, br int, q url.Values) (*transcode.Job, error) {
 	key := audioJobKey(item.ID, t, br)
+	if ps := q.Get("playsessionid"); ps != "" {
+		sk := string(item.ID) + "|" + ps
+		s.encMu.Lock()
+		prev := s.hlsSessions[sk]
+		s.encMu.Unlock()
+		if prev != "" && prev != key {
+			s.transcode.Stop(prev)
+		}
+	}
 	if job, ok := s.transcode.Get(key); ok && (!job.Done() || job.Err() == nil) {
+		s.noteHLSEncoding(key, q)
+		s.rememberHLSSession(string(item.ID), key, q)
 		return job, nil
 	}
 	seg := strings.ToLower(q.Get("segmentcontainer"))
@@ -306,7 +317,13 @@ func (s *Server) ensureAudioJob(r *http.Request, item storage.Item, t audioTarge
 		InputPath: item.Path, VideoCodec: "none", AudioCodec: t.encoder, AudioBitrate: br, Container: seg,
 		Encoding: s.encoderSettings(r.Context()),
 	}
-	return s.transcode.StartFor(r.Context(), s.transcodeSpec(r, key, string(item.ID), req))
+	job, err := s.transcode.StartFor(r.Context(), s.transcodeSpec(r, key, string(item.ID), req))
+	if err != nil {
+		return nil, err
+	}
+	s.noteHLSEncoding(key, q)
+	s.rememberHLSSession(string(item.ID), key, q)
+	return job, nil
 }
 
 // handleAudioHLSMaster is GET /Audio/{itemId}/master.m3u8, the TranscodingUrl

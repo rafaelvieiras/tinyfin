@@ -309,8 +309,8 @@ that comes back is served as if it had stopped the play session itself: the next
 job at that position (`playback.encodings.R2`).
 
 Three lifecycle guards keep abandoned streams from piling up. `POST /Sessions/Playing/Stopped` ends the HLS
-jobs and progressive streams of the report's `PlaySessionId` immediately (the job key carries the item,
-device, session and stream parameters, so the item id alone is not the job key);
+jobs (video and audio) and progressive streams of the report's `PlaySessionId` immediately (the job key carries
+the item, device, session and stream parameters, so the item id alone is not the job key);
 `DELETE /Videos/ActiveEncodings` ends a session's jobs the same way (`playback.encodings.R1`). The
 active-encoding and per-session maps drop an entry as soon as its job stops or expires through the idle
 watchdog. Concurrent HLS/audio-HLS execution is admitted by the scheduler in

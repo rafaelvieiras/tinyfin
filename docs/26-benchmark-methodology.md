@@ -372,13 +372,12 @@ table. It contains the same non-sensitive data as the JSON.
   real media bitrates, network clients, NAS/remote storage, multi-host workers,
   simultaneous browser load or page-cache flushing (direct-play reads may hit
   page cache).
-- **`audio-transcode` cleanup boundary.** The current server does not register
-  audio HLS jobs in the active-encodings stop map, so `DELETE
-  /Videos/ActiveEncodings` returns 204 without stopping an audio job. That
-  scenario measures cleanup via the server shutdown path and reports it
-  explicitly; `stop-cleanup` covers DELETE cleanup for video HLS. If audio HLS
-  is wired into the stop map later, the `audio-transcode` scenario can measure
-  per-session stop cleanup like video scenarios.
+- **`audio-transcode` cleanup measurement.** That scenario measures cleanup
+  via the server shutdown path and reports it explicitly; `stop-cleanup` covers
+  `DELETE /Videos/ActiveEncodings` cleanup for video HLS. Audio HLS jobs are
+  also registered in the active-encoding bookkeeping and stop on session
+  stop (`internal/api/active_encodings_test.go`), but the benchmark scenario
+  does not yet measure per-session DELETE cleanup for audio.
 - **No reference-server comparison.** The harness benchmarks Tinyfin only.
   Reference-server parity is the conformance suite's job (`docs/04`,
   `docs/contract/`).
