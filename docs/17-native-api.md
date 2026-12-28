@@ -231,11 +231,15 @@ and case-sensitive. Every authenticated request that reaches a handler
 increments the registered `analytics.api.requests` counter.
 
 Responses use stable snake_case keys, empty arrays are `[]` (never `null`) and
-optional scalars are `null` when absent. Identifiers are limited to what the
-telemetry contract already allows (owner/user id, device id, job key, worker
-id, item id, event name, result/reason, duration); responses never include
-credentials, tokens, media paths, playlist contents, request bodies,
-credential-bearing URLs or remote worker secrets/base URLs. These routes are
+optional scalars are `null` when absent. Identifiers stay stable in the stored
+records (owner/user id, device id, job key, worker id, item id, event name,
+result/reason, duration); the read API resolves display labels at request time
+into optional `owner_name` and `item_name` fields (episodes as
+`Series SxxEyy 路 Episode`), and events include the catalog `description`.
+Jobs also expose the non-sensitive stream shape (`video_codec`, `audio_codec`
+and `transcode_reasons`). Unresolvable IDs omit the optional label fields.
+Responses never include credentials, tokens, media paths, playlist contents,
+request bodies, credential-bearing URLs or remote worker secrets/base URLs. These routes are
 bounded in memory and payload size (the event ring is fixed; the list routes
 clamp/cap their output and never return an unbounded history).
 
@@ -259,9 +263,13 @@ Returns the recorder snapshot plus the ring window:
   },
   "recent_events": [
     {
-      "seq": 7, "name": "transcode.job.started", "at": "2026-12-22T12:00:00Z",
-      "owner": "user-id", "device_id": "device-id", "job_key": "job-key",
-      "worker": "local", "item_id": "item-id", "result": "", "reason": "", "duration_ms": 120
+      "seq": 7, "name": "transcode.job.started",
+      "description": "A transcode job was admitted to a worker and started.",
+      "at": "2026-12-22T12:00:00Z",
+      "owner": "user-id", "owner_name": "admin", "device_id": "device-id",
+      "job_key": "job-key", "worker": "local", "item_id": "item-id",
+      "item_name": "Heavy Gear S01E02 路 Epis贸dio 2",
+      "result": "", "reason": "", "duration_ms": 120
     }
   ]
 }
@@ -295,9 +303,12 @@ Response:
 ```json
 {
   "events": [
-    {"seq": 12, "name": "transcode.job.queued", "at": "2026-12-22T12:00:00Z",
-     "owner": "user-id", "device_id": "", "job_key": "job-key", "worker": "",
-     "item_id": "item-id", "result": "", "reason": "", "duration_ms": 0}
+    {"seq": 12, "name": "transcode.job.queued",
+     "description": "A transcode request entered the fair admission queue.",
+     "at": "2026-12-22T12:00:00Z", "owner": "user-id", "owner_name": "admin",
+     "device_id": "", "job_key": "job-key", "worker": "", "item_id": "item-id",
+     "item_name": "Heavy Gear S01E02 路 Epis贸dio 2",
+     "result": "", "reason": "", "duration_ms": 0}
   ],
   "next_cursor": "czoxMg"
 }
@@ -358,15 +369,18 @@ owner id). A malformed value is `400 validation` naming the field.
   "generated_at": "2026-12-22T12:00:00Z",
   "jobs": [
     {
-      "key": "job-key", "owner": "user-id", "item_id": "item-id",
+      "key": "job-key", "owner": "user-id", "owner_name": "admin",
+      "item_id": "item-id", "item_name": "Heavy Gear S01E02 路 Epis贸dio 2",
       "worker_id": "local", "state": "running",
       "cost": {"cpu": 1, "gpu": 0},
+      "video_codec": "copy", "audio_codec": "aac",
+      "transcode_reasons": ["AudioCodecNotSupported"],
       "enqueued_at": "2026-12-22T11:59:59Z",
       "started_at": "2026-12-22T12:00:00Z", "finished_at": null,
       "wait_ms": 1000, "run_ms": 4000
     }
   ],
-  "owners": [{"owner": "user-id", "active": 1, "queued": 0, "quota": 3}],
+  "owners": [{"owner": "user-id", "owner_name": "admin", "active": 1, "queued": 0, "quota": 3}],
   "summary": {
     "workers": 1, "running": 1, "starting": 0, "queued": 0,
     "finished_held": 0, "tracked": 1, "owners": 1, "max_per_user": 3
@@ -385,8 +399,10 @@ each owner's active reservation count (running plus starting), queued waiters
 and quota; `quota` and `summary.max_per_user` are `null` when unlimited (or
 unconfigured). `summary` counts the whole scheduler state, unaffected by the
 query filters; `truncated` is true when either the filtered `jobs` list or the
-`owners` list was cut to `limit`. No secrets, tokens, media/playlist paths or
-request fields are exposed.
+`owners` list was cut to `limit`. `video_codec`, `audio_codec` and
+`transcode_reasons` are omitted when empty; a copied stream reports `copy`
+and an audio-only HLS job reports `video_codec: "none"`. No secrets, tokens,
+media/playlist paths or request bodies are exposed.
 
 ## Native keys on the Jellyfin-compatible routes
 
@@ -505,9 +521,9 @@ Read-only monitoring panel in the same dashboard chrome, reached from Tinyfin 鈫
 Analytics. It reads the stored session token from `localStorage.jellyfin_credentials` and
 queries the five admin read routes over `/v1` with the MediaBrowser Authorization header in
 parallel; there is no second login, no credential in a query string and no mutation. Every
-value is written with `textContent`; the page displays only identifiers the read API exposes
-(owner/item/job/worker ids, event names, result/reason, durations) and never tokens, secrets
-or media paths.
+value is written with `textContent`; the page displays the resolved owner and media names
+alongside their stable IDs, readable event titles with the catalog description, job codec/mode
+and reasons, result/reason and durations, and never tokens, secrets or media paths.
 
 - Header: title, subtitle, Refresh, an auto-refresh toggle with interval selection (default
 off, clearly labelled, paused while the document is hidden and stopped when the page is
@@ -518,11 +534,13 @@ ring capacity/retained and freshness (newest retained event).
 - Workers: table of id, kind (local/remote/unknown), CPU/GPU capacity, used, reserved and
 running/finished job counts; empty state when the scheduler reports none.
 - Jobs: summary counts (running, starting, queued, finished held, owners, max per user with
-`null` shown as unlimited), job rows (owner, item, worker, state, wait/run ms), a truncated
-warning when the server signals truncation, and an owner quota table (`null` = unlimited).
+`null` shown as unlimited), job rows (owner name + ID, item name + ID, mode with codecs and
+transcode reasons, worker, state, wait/run ms), a truncated warning when the server signals
+truncation, and an owner quota table (owner name + ID, `null` = unlimited).
 - Analytics: paged events list backed by `/v1/analytics/history` (`next_cursor` + Load more,
-event-type filter populated from observed/counted event names, result/reason and duration
-columns) and a CSS bar chart for the `transcode.job.wait_ms` histogram with bucket labels,
+event-type filter populated from observed/counted event names with readable labels, event
+title + raw name + catalog description, owner name + ID, item name + ID, result/reason and
+duration columns) and a CSS bar chart for the `transcode.job.wait_ms` histogram with bucket labels,
 counts and numeric sample/total wait figures (empty state when there are no samples).
 - States: initial loading, empty, per-section error with Retry, a missing-session sign-in
 state and an explicit 403 permission message; a failing endpoint only shows its own section's

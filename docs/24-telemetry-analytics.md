@@ -98,16 +98,20 @@ credential is `401`), is `GET`-only and exact/case-sensitive, and increments
 
 | Route | Answers |
 |---|---|
-| `GET /v1/analytics/summary` | Recorder snapshot: `generated_at`, `counters`, `gauges`, `histograms`, `event_counts`, `invalid`, the bounded event ring window (`capacity`, `retained`, oldest/newest timestamp) and up to the newest 20 `recent_events`. |
-| `GET /v1/analytics/events` (alias `GET /v1/analytics/history`) | Bounded chronological events (`limit` default 50, max 200; optional opaque `cursor`, `type`, inclusive `since`, exclusive `before`) as `{events, next_cursor}`. Cursors wrap the monotonic event sequence. The dashboard calls `/v1/analytics/history` because EasyPrivacy rule `/analytics/event` blocks `/events` in ad-blocked browsers; both paths share one handler and stay documented. |
+| `GET /v1/analytics/summary` | Recorder snapshot: `generated_at`, `counters`, `gauges`, `histograms`, `event_counts`, `invalid`, the bounded event ring window (`capacity`, `retained`, oldest/newest timestamp) and up to the newest 20 `recent_events` enriched with display names and catalog descriptions. |
+| `GET /v1/analytics/events` (alias `GET /v1/analytics/history`) | Bounded chronological events (`limit` default 50, max 200; optional opaque `cursor`, `type`, inclusive `since`, exclusive `before`) as `{events, next_cursor}`. Cursors wrap the monotonic event sequence. Each event carries its catalog `description`, optional `owner_name`/`item_name` resolved from storage on read. The dashboard calls `/v1/analytics/history` because EasyPrivacy rule `/analytics/event` blocks `/events` in ad-blocked browsers; both paths share one handler and stay documented. |
 | `GET /v1/analytics/histograms/{metric}` | One registered histogram (`metric`, `unit`, `count`, `sum`, `buckets`, `counts`); unknown or non-histogram metrics are `404`. |
 | `GET /v1/transcode/workers` | Safe scheduler worker snapshot (`id`, `kind` local/remote/unknown, `capacity`, `used`, `reserved`, `running_jobs`, `finished_jobs`), never the remote worker URL or secret. |
-| `GET /v1/transcode/jobs` | Bounded merged `jobs` (queued/starting/running/finished-held with owner, item id, worker id, state, cost, wait/start timestamps and durations), per-owner `owners` (`active`, `queued`, `quota`) and queue `summary`; `limit` default 100, max 500, optional `state`/`owner` filters. |
+| `GET /v1/transcode/jobs` | Bounded merged `jobs` (queued/starting/running/finished-held with owner + `owner_name`, item id + `item_name`, `video_codec`, `audio_codec`, `transcode_reasons`, worker id, state, cost, wait/start timestamps and durations), per-owner `owners` (`active`, `queued`, `quota` + `owner_name`) and queue `summary`; `limit` default 100, max 500, optional `state`/`owner` filters. |
 
 The scheduler exposes `Scheduler.Snapshot()` in `internal/transcode` for this
 route: a lock-consistent copy of worker capacity/usage, queue and tracked jobs
-with their timing, and per-owner counts/quota, without calling any worker or
-carrying request/media-facing fields. Native routes are wired through
+with their timing and non-sensitive stream shape (target codecs and client
+transcode reasons), and per-owner counts/quota, without calling any worker or
+carrying media paths, encoder arguments or output directories. The telemetry
+event ring keeps only stable IDs and timings; `owner_name` and `item_name` are
+resolved by the native read API from the store when responding, and event
+descriptions come from the telemetry catalog. Native routes are wired through
 `api.Server.Telemetry()` and `api.Server.TranscodeSnapshot()`; a nil recorder
 or snapshot source still answers empty zero shapes.
 
@@ -123,9 +127,11 @@ tokens or media paths. All values are written with `textContent`.
 The panel presents an overview (running/queued jobs, owners, worker count,
 telemetry invalid count, event-ring capacity/retained/freshness), a workers
 table (id, kind, CPU/GPU capacity, used, reserved, running/finished jobs), a jobs
-section (summary counts, job rows with owner/item/worker/state/wait/run, owner
-quotas with `null` as unlimited, truncated warning), a filterable event list
-paged through `next_cursor` with Load more, and a CSS bar chart for the
+section (summary counts, job rows with owner/item names and IDs, transcode
+mode/codecs/reasons, worker/state/wait/run, owner quotas with `null` as
+unlimited, truncated warning), a filterable event list with readable event
+titles, raw names and catalog descriptions, owner/item names and IDs paged
+through `next_cursor` with Load more, and a CSS bar chart for the
 `transcode.job.wait_ms` histogram with bucket labels and counts plus sample and
 total-wait figures. A Refresh button re-fetches all five routes in parallel, and
 an explicit auto-refresh toggle with interval selection defaults to off and

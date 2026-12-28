@@ -143,20 +143,26 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 		generated_at: now,
 		jobs: [
 			{
-				key: 'job-1', owner: 'owner-admin', item_id: 'item-42', worker_id: 'local', state: 'running',
+				key: 'job-1', owner: 'owner-admin', owner_name: 'Admin User',
+				item_id: 'item-42', item_name: 'Heavy Gear S01E02 · Episódio 2',
+				video_codec: 'copy', audio_codec: 'aac', transcode_reasons: ['AudioCodecNotSupported'],
+				worker_id: 'local', state: 'running',
 				cost: { cpu: 1, gpu: 0 },
 				enqueued_at: '2026-12-28T11:59:50Z', started_at: now, finished_at: null,
 				wait_ms: 120, run_ms: 4000,
 			},
 			{
-				key: 'job-2', owner: 'owner-guest', item_id: 'item-43', worker_id: null, state: 'queued',
+				key: 'job-2', owner: 'owner-guest', owner_name: 'Guest User',
+				item_id: 'item-43', item_name: 'Another Movie',
+				video_codec: 'h264', audio_codec: 'aac', transcode_reasons: ['VideoCodecNotSupported', 'AudioCodecNotSupported'],
+				worker_id: null, state: 'queued',
 				cost: { cpu: 1, gpu: 0 }, enqueued_at: '2026-12-28T11:59:59Z',
 				started_at: null, finished_at: null, wait_ms: 300, run_ms: null,
 			},
 		],
 		owners: [
-			{ owner: 'owner-admin', active: 1, queued: 0, quota: 3 },
-			{ owner: 'owner-guest', active: 0, queued: 1, quota: null },
+			{ owner: 'owner-admin', owner_name: 'Admin User', active: 1, queued: 0, quota: 3 },
+			{ owner: 'owner-guest', owner_name: 'Guest User', active: 0, queued: 1, quota: null },
 		],
 		summary: {
 			workers: 2, running: 1, starting: 0, queued: 1, finished_held: 2,
@@ -166,8 +172,9 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 	});
 	const ev = (seq: number, name: string, extra: Record<string, unknown> = {}) => ({
 		seq, name, at: '2026-12-28T11:59:0' + (seq % 10) + 'Z',
-		owner: 'owner-admin', device_id: '', job_key: 'job-1', worker: 'local',
-		item_id: 'item-42', result: 'ok', reason: '', duration_ms: 120, ...extra,
+		description: name === 'transcode.job.failed' ? 'A transcode worker or ffmpeg process failed.' : 'Lifecycle event description.',
+		owner: 'owner-admin', owner_name: 'Admin User', device_id: '', job_key: 'job-1', worker: 'local',
+		item_id: 'item-42', item_name: 'Heavy Gear S01E02 · Episódio 2', result: 'ok', reason: '', duration_ms: 120, ...extra,
 	});
 	const histogram = {
 		metric: 'transcode.job.wait_ms', unit: 'ms',
@@ -248,8 +255,12 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 	await expect(page.locator('[data-tfa-job-summary="owners"]')).toHaveText('2');
 	await expect(page.locator('[data-tfa-job-summary="max-per-user"]')).toHaveText('3');
 	const runningJob = page.locator('[data-tfa-job-key="job-1"]');
+	await expect(runningJob).toContainText('Admin User');
 	await expect(runningJob).toContainText('owner-admin');
+	await expect(runningJob).toContainText('Heavy Gear S01E02 · Episódio 2');
 	await expect(runningJob).toContainText('item-42');
+	await expect(runningJob).toContainText('Audio transcode');
+	await expect(runningJob).toContainText('audio codec not supported');
 	await expect(runningJob).toContainText('local');
 	await expect(runningJob).toContainText('running');
 	await expect(runningJob).toContainText('120 ms');
@@ -257,12 +268,19 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 	const queuedJob = page.locator('[data-tfa-job-key="job-2"]');
 	await expect(queuedJob).toContainText('queued');
 	await expect(queuedJob).toContainText('300 ms');
+	await expect(page.locator('[data-tfa-owner="owner-admin"]')).toContainText('Admin User');
+	await expect(page.locator('[data-tfa-owner="owner-admin"]')).toContainText('owner-admin');
 	await expect(page.locator('[data-tfa-owner="owner-admin"]')).toContainText('3');
 	await expect(page.locator('[data-tfa-owner="owner-guest"]')).toContainText('Unlimited');
 	await expect(page.locator('[data-tfa-truncated]')).toBeHidden();
 
 	// Events: initial page, next_cursor Load more, then type filtering.
 	await expect(page.locator('[data-tfa-events-body] tr[data-tfa-event-seq]')).toHaveCount(2, { timeout: 15_000 });
+	const firstEventRow = page.locator('[data-tfa-event-seq="12"]');
+	await expect(firstEventRow).toContainText('Transcode job queued');
+	await expect(firstEventRow).toContainText('Admin User');
+	await expect(firstEventRow).toContainText('Heavy Gear S01E02 · Episódio 2');
+	await expect(firstEventRow).toContainText('Lifecycle event description.');
 	let eventsText = await page.locator('[data-tfa-events-body]').innerText();
 	expect(eventsText).not.toContain('undefined');
 	expect(eventsText).not.toContain('null');
@@ -271,7 +289,9 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 	await expect(loadMore).toBeVisible();
 	await loadMore.click();
 	await expect(page.locator('[data-tfa-events-body] tr[data-tfa-event-seq]')).toHaveCount(3);
+	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('Transcode job failed');
 	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('transcode.job.failed');
+	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('A transcode worker or ffmpeg process failed.');
 	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('worker start failed');
 	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('45 ms');
 	await expect(loadMore).toBeHidden();
@@ -311,6 +331,7 @@ test('native analytics: populated overview, workers, jobs, events filter, load m
 	// No horizontal overflow on mobile with populated tables.
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.locator('[data-tfa-job-key="job-1"]')).toBeVisible();
+
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

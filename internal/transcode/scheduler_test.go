@@ -494,7 +494,12 @@ func TestSchedulerSnapshotIdleAndRunningQueued(t *testing.T) {
 		t.Fatalf("idle summary = %+v", idle.Summary)
 	}
 
-	if _, err := s.StartFor(context.Background(), JobSpec{Key: "run-1", Owner: "alice", ItemID: "item-1", Request: testRequest()}); err != nil {
+	runReq := testRequest()
+	runReq.AudioCodec = "aac"
+	if _, err := s.StartFor(context.Background(), JobSpec{
+		Key: "run-1", Owner: "alice", ItemID: "item-1", Request: runReq,
+		TranscodeReasons: []string{"AudioCodecNotSupported"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	started := make(chan struct{})
@@ -511,7 +516,9 @@ func TestSchedulerSnapshotIdleAndRunningQueued(t *testing.T) {
 	}
 	if len(snap.Jobs) != 1 || snap.Jobs[0].Key != "run-1" || snap.Jobs[0].Owner != "alice" ||
 		snap.Jobs[0].ItemID != "item-1" || snap.Jobs[0].WorkerID != "local" || snap.Jobs[0].State != "running" ||
-		snap.Jobs[0].Cost.CPU != 1 || snap.Jobs[0].FinishedAt != nil || snap.Jobs[0].WaitMS < 0 || snap.Jobs[0].RunMS < 0 {
+		snap.Jobs[0].Cost.CPU != 1 || snap.Jobs[0].FinishedAt != nil || snap.Jobs[0].WaitMS < 0 || snap.Jobs[0].RunMS < 0 ||
+		snap.Jobs[0].VideoCodec != "copy" || snap.Jobs[0].AudioCodec != "aac" ||
+		len(snap.Jobs[0].TranscodeReasons) != 1 || snap.Jobs[0].TranscodeReasons[0] != "AudioCodecNotSupported" {
 		t.Fatalf("running job = %+v", snap.Jobs)
 	}
 	if len(snap.Queued) != 1 || snap.Queued[0].Key != "queued-1" || snap.Queued[0].Owner != "bob" ||

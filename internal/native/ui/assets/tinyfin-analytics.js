@@ -604,7 +604,7 @@ function buildPage(view) {
     jobsTable.setAttribute('aria-label', 'Transcode jobs');
     const jobsThead = document.createElement('thead');
     const jobsHeadRow = document.createElement('tr');
-    ['Owner', 'Item', 'Worker', 'State', 'Wait', 'Run'].forEach((label) => {
+    ['Owner', 'Item', 'Mode', 'Worker', 'State', 'Wait', 'Run'].forEach((label) => {
         const th = el('th', '', label);
         th.scope = 'col';
         jobsHeadRow.appendChild(th);
@@ -676,7 +676,7 @@ function buildPage(view) {
     eventsTable.setAttribute('aria-label', 'Recent telemetry events');
     const eventsThead = document.createElement('thead');
     const eventsHeadRow = document.createElement('tr');
-    ['Time', 'Event', 'Owner', 'Worker', 'Result / reason', 'Duration'].forEach((label) => {
+    ['Time', 'Event', 'Owner', 'Item', 'Worker', 'Result / reason', 'Duration'].forEach((label) => {
         const th = el('th', '', label);
         th.scope = 'col';
         eventsHeadRow.appendChild(th);
@@ -832,19 +832,51 @@ function buildPage(view) {
         });
     }
 
+    function formatEventTitle(name) {
+        const raw = String(name || '').trim();
+        if (!raw) return 'Unknown event';
+        const words = raw.split('.').map((part) => part.replace(/[_-]+/g, ' ').trim()).filter(Boolean);
+        if (words.length === 0) return raw;
+        words[0] = words[0].charAt(0).toUpperCase() + words[0].slice(1);
+        return words.join(' ');
+    }
+
+    function humanizeReason(value) {
+        return String(value || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim().toLowerCase();
+    }
+
+    function transcodeMode(job) {
+        const video = String(job.video_codec || '');
+        const audio = String(job.audio_codec || '');
+        if (!video && !audio) return '';
+        if (video === 'none') return audio ? 'Audio only' : '';
+        if (video === 'copy' && audio === 'copy') return 'Remux (copy)';
+        if (video === 'copy' && audio) return 'Audio transcode';
+        if (video && audio === 'copy') return 'Video transcode';
+        if (video && audio) return 'Video + audio transcode';
+        if (video && video !== 'none') return video === 'copy' ? 'Video copy' : 'Video transcode';
+        return audio ? 'Audio transcode' : '';
+    }
+
+    function identityNodes(name, id) {
+        const nodes = [el('span', 'tfa-strong', textOrDash(name || id))];
+        if (name && id) nodes.push(el('span', 'tfa-meta', id));
+        return nodes;
+    }
+
     function renderJobsBody() {
         jobsBody.textContent = '';
         if (state.jobs.status === 'loading' || state.jobs.status === 'idle') {
-            jobsBody.appendChild(stateCell(6, 'Loading jobs…'));
+            jobsBody.appendChild(stateCell(7, 'Loading jobs…'));
             return;
         }
         if (state.jobs.status === 'error') {
-            jobsBody.appendChild(stateCell(6, 'Jobs unavailable.', 'Retry above to reload the transcode scheduler snapshot.'));
+            jobsBody.appendChild(stateCell(7, 'Jobs unavailable.', 'Retry above to reload the transcode scheduler snapshot.'));
             return;
         }
         const jobs = Array.isArray(state.jobs.data && state.jobs.data.jobs) ? state.jobs.data.jobs : [];
         if (jobs.length === 0) {
-            jobsBody.appendChild(stateCell(6, 'No transcode jobs', 'Queued, starting and running transcode jobs appear here.'));
+            jobsBody.appendChild(stateCell(7, 'No transcode jobs', 'Queued, starting and running transcode jobs appear here.'));
             return;
         }
         jobs.forEach((job) => {
@@ -856,9 +888,22 @@ function buildPage(view) {
             else if (stateName === 'starting') badgeClass += ' starting';
             else if (stateName === 'finished') badgeClass += ' finished';
             else if (stateName === 'failed') badgeClass += ' failed';
+            const ownerNodes = identityNodes(job.owner_name, job.owner);
+            ownerNodes.push(el('span', 'tfa-meta', 'Job ' + textOrDash(job.key)));
+            const itemNodes = identityNodes(job.item_name, job.item_id);
+            const modeNodes = [];
+            const mode = transcodeMode(job);
+            if (mode) modeNodes.push(el('span', 'tfa-strong', mode));
+            if (job.video_codec || job.audio_codec) {
+                modeNodes.push(el('span', 'tfa-meta', 'video ' + textOrDash(job.video_codec) + ' · audio ' + textOrDash(job.audio_codec)));
+            }
+            const reasons = Array.isArray(job.transcode_reasons) ? job.transcode_reasons.filter(Boolean).map(humanizeReason) : [];
+            if (reasons.length) modeNodes.push(el('span', 'tfa-meta', reasons.join(', ')));
+            if (modeNodes.length === 0) modeNodes.push(el('span', 'tfa-muted', '—'));
             tr.append(
-                cell('Owner', el('span', 'tfa-mono', textOrDash(job.owner)), el('span', 'tfa-meta', 'Job ' + textOrDash(job.key))),
-                cell('Item', el('span', 'tfa-mono', textOrDash(job.item_id))),
+                cell('Owner', ...ownerNodes),
+                cell('Item', ...itemNodes),
+                cell('Mode', ...modeNodes),
                 cell('Worker', el('span', 'tfa-mono', textOrDash(job.worker_id))),
                 cell('State', el('span', badgeClass, stateName)),
                 cell('Wait', el('span', 'tfa-nowrap', formatMs(job.wait_ms))),
@@ -888,7 +933,7 @@ function buildPage(view) {
             tr.setAttribute('data-tfa-owner', owner.owner || '');
             const quota = owner.quota === null || owner.quota === undefined ? 'Unlimited' : formatNumber(owner.quota);
             tr.append(
-                cell('Owner', el('span', 'tfa-mono', textOrDash(owner.owner))),
+                cell('Owner', ...identityNodes(owner.owner_name, owner.owner)),
                 cell('Active', el('span', 'tfa-strong', formatNumber(owner.active || 0))),
                 cell('Queued', el('span', 'tfa-strong', formatNumber(owner.queued || 0))),
                 cell('Quota', el('span', '', quota)),
@@ -938,7 +983,7 @@ function buildPage(view) {
         all.value = '';
         filterSelect.appendChild(all);
         names.forEach((name) => {
-            const option = el('option', '', name);
+            const option = el('option', '', formatEventTitle(name) + ' (' + name + ')');
             option.value = name;
             filterSelect.appendChild(option);
         });
@@ -953,20 +998,20 @@ function buildPage(view) {
         loadMoreBtn.textContent = state.events.loadingMore ? 'Loading…' : 'Load more';
         eventsStatus.textContent = '';
         if (state.events.status === 'loading' || state.events.status === 'idle') {
-            eventsBody.appendChild(stateCell(6, 'Loading events…'));
+            eventsBody.appendChild(stateCell(7, 'Loading events…'));
             eventsStatus.textContent = 'Loading events…';
             return;
         }
         if (state.events.status === 'error' && state.events.items.length === 0) {
-            eventsBody.appendChild(stateCell(6, 'Events unavailable.', 'Retry above to reload recent telemetry events.'));
+            eventsBody.appendChild(stateCell(7, 'Events unavailable.', 'Retry above to reload recent telemetry events.'));
             eventsStatus.textContent = '';
             return;
         }
         if (state.events.items.length === 0) {
             if (state.events.filter) {
-                eventsBody.appendChild(stateCell(6, 'No events match this filter', 'Choose another event type or refresh to load recent events.'));
+                eventsBody.appendChild(stateCell(7, 'No events match this filter', 'Choose another event type or refresh to load recent events.'));
             } else {
-                eventsBody.appendChild(stateCell(6, 'No events recorded yet', 'Lifecycle events appear here as the server emits them.'));
+                eventsBody.appendChild(stateCell(7, 'No events recorded yet', 'Lifecycle events appear here as the server emits them.'));
             }
             eventsStatus.textContent = '';
             return;
@@ -985,12 +1030,16 @@ function buildPage(view) {
             whenCell.appendChild(timeEl(ev.at));
             if (ev.seq !== undefined && ev.seq !== null) whenCell.appendChild(el('span', 'tfa-meta', '#' + ev.seq));
             when.appendChild(whenCell);
-            const nameCell = cell('Event', el('span', 'tfa-mono tfa-strong', textOrDash(ev.name)));
-            const ownerCell = cell('Owner', el('span', 'tfa-mono', textOrDash(ev.owner)));
+            const eventNodes = [el('span', 'tfa-strong', formatEventTitle(ev.name))];
+            const eventMeta = [ev.name, ev.description].filter(Boolean).join(' — ');
+            if (eventMeta) eventNodes.push(el('span', 'tfa-meta', eventMeta));
+            const nameCell = cell('Event', ...eventNodes);
+            const ownerCell = cell('Owner', ...identityNodes(ev.owner_name, ev.owner));
+            const itemCell = cell('Item', ...identityNodes(ev.item_name, ev.item_id));
             const workerCell = cell('Worker', el('span', 'tfa-mono', textOrDash(ev.worker)));
             const resultCell = cell('Result / reason', ...resultNodes);
             const durationCell = cell('Duration', el('span', 'tfa-nowrap', formatMs(ev.duration_ms)));
-            tr.append(when, nameCell, ownerCell, workerCell, resultCell, durationCell);
+            tr.append(when, nameCell, ownerCell, itemCell, workerCell, resultCell, durationCell);
             eventsBody.appendChild(tr);
         });
         const count = state.events.items.length;

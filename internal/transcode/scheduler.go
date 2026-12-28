@@ -20,12 +20,13 @@ var ErrBusy = errors.New("transcode: busy")
 // request; Owner groups quotas and fair queuing, and the remaining fields are
 // telemetry identifiers (docs/23, docs/24).
 type JobSpec struct {
-	Key           string
-	Owner         string
-	DeviceID      string
-	PlaySessionID string
-	ItemID        string
-	Request       Request
+	Key              string
+	Owner            string
+	DeviceID         string
+	PlaySessionID    string
+	ItemID           string
+	TranscodeReasons []string
+	Request          Request
 }
 
 // SchedulerConfig configures the API-side scheduler. Workers is required.
@@ -895,32 +896,39 @@ type WorkerSnapshot struct {
 }
 
 // JobSnapshot is one tracked job in the scheduler snapshot (running or
-// finished-held). It carries identifiers and timing only, never the Request
-// (which holds media-facing fields) or the job's output directory.
+// finished-held). It carries identifiers, timing and the non-sensitive stream
+// shape (target codecs and client transcode reasons) for display; it never
+// carries the Request's media paths or the job's output directory.
 type JobSnapshot struct {
-	Key        string
-	Owner      string
-	ItemID     string
-	WorkerID   string
-	State      string // "running" or "finished"
-	Cost       Cost
-	EnqueuedAt time.Time
-	StartedAt  time.Time
-	FinishedAt *time.Time
-	WaitMS     int64
-	RunMS      int64
+	Key              string
+	Owner            string
+	ItemID           string
+	WorkerID         string
+	State            string // "running" or "finished"
+	Cost             Cost
+	EnqueuedAt       time.Time
+	StartedAt        time.Time
+	FinishedAt       *time.Time
+	WaitMS           int64
+	RunMS            int64
+	VideoCodec       string
+	AudioCodec       string
+	TranscodeReasons []string
 }
 
 // QueuedJobSnapshot is one admission waiter (queued or granted-and-starting).
 type QueuedJobSnapshot struct {
-	Key        string
-	Owner      string
-	ItemID     string
-	WorkerID   string // set only while state is "starting"
-	State      string // "queued" or "starting"
-	Cost       Cost
-	EnqueuedAt time.Time
-	WaitMS     int64
+	Key              string
+	Owner            string
+	ItemID           string
+	WorkerID         string // set only while state is "starting"
+	State            string // "queued" or "starting"
+	Cost             Cost
+	EnqueuedAt       time.Time
+	WaitMS           int64
+	VideoCodec       string
+	AudioCodec       string
+	TranscodeReasons []string
 }
 
 // OwnerSnapshot is one owner's current quota accounting. Active counts jobs
@@ -1052,6 +1060,8 @@ func (s *Scheduler) Snapshot() SchedulerSnapshot {
 			Key: t.spec.Key, Owner: t.spec.Owner, ItemID: t.spec.ItemID, WorkerID: workerID,
 			State: t.state, Cost: t.cost, EnqueuedAt: enqueued.UTC(), StartedAt: started.UTC(),
 			FinishedAt: finished, WaitMS: nonNegativeMS(started.Sub(enqueued)), RunMS: runMS,
+			VideoCodec: t.spec.Request.VideoCodec, AudioCodec: t.spec.Request.AudioCodec,
+			TranscodeReasons: append([]string(nil), t.spec.TranscodeReasons...),
 		})
 	}
 
@@ -1080,6 +1090,8 @@ func (s *Scheduler) Snapshot() SchedulerSnapshot {
 		snap.Queued = append(snap.Queued, QueuedJobSnapshot{
 			Key: w.spec.Key, Owner: w.spec.Owner, ItemID: w.spec.ItemID, WorkerID: workerID,
 			State: state, Cost: w.cost, EnqueuedAt: w.enqueued.UTC(), WaitMS: nonNegativeMS(now.Sub(w.enqueued)),
+			VideoCodec: w.spec.Request.VideoCodec, AudioCodec: w.spec.Request.AudioCodec,
+			TranscodeReasons: append([]string(nil), w.spec.TranscodeReasons...),
 		})
 	}
 

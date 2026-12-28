@@ -1,6 +1,7 @@
 package native
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -25,25 +26,109 @@ const (
 )
 
 type analyticsEventDTO struct {
-	Seq        uint64    `json:"seq"`
-	Name       string    `json:"name"`
-	At         time.Time `json:"at"`
-	Owner      string    `json:"owner"`
-	DeviceID   string    `json:"device_id"`
-	JobKey     string    `json:"job_key"`
-	Worker     string    `json:"worker"`
-	ItemID     string    `json:"item_id"`
-	Result     string    `json:"result"`
-	Reason     string    `json:"reason"`
-	DurationMS int64     `json:"duration_ms"`
+	Seq         uint64    `json:"seq"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	At          time.Time `json:"at"`
+	Owner       string    `json:"owner"`
+	OwnerName   string    `json:"owner_name,omitempty"`
+	DeviceID    string    `json:"device_id"`
+	JobKey      string    `json:"job_key"`
+	Worker      string    `json:"worker"`
+	ItemID      string    `json:"item_id"`
+	ItemName    string    `json:"item_name,omitempty"`
+	Result      string    `json:"result"`
+	Reason      string    `json:"reason"`
+	DurationMS  int64     `json:"duration_ms"`
 }
 
-func analyticsEventFrom(ev telemetry.Event) analyticsEventDTO {
+var analyticsEventDescriptions = func() map[string]string {
+	out := map[string]string{}
+	for name, def := range telemetry.EventDefs() {
+		out[string(name)] = def.Description
+	}
+	return out
+}()
+
+func analyticsEventFrom(ev telemetry.Event, names *analyticsNames) analyticsEventDTO {
 	return analyticsEventDTO{
-		Seq: ev.Seq, Name: string(ev.Name), At: ev.At.UTC(), Owner: ev.Owner,
-		DeviceID: ev.DeviceID, JobKey: ev.JobKey, Worker: ev.Worker, ItemID: ev.ItemID,
+		Seq: ev.Seq, Name: string(ev.Name), Description: analyticsEventDescriptions[string(ev.Name)], At: ev.At.UTC(),
+		Owner: ev.Owner, OwnerName: names.owner(ev.Owner), DeviceID: ev.DeviceID, JobKey: ev.JobKey,
+		Worker: ev.Worker, ItemID: ev.ItemID, ItemName: names.item(ev.ItemID),
 		Result: ev.Result, Reason: ev.Reason, DurationMS: ev.DurationMS,
 	}
+}
+
+// analyticsNames resolves the display labels for IDs kept in telemetry and
+// scheduler snapshots. Lookups are best effort and cached per response: the
+// telemetry ring stays compact and does not duplicate mutable names, while
+// the admin read API answers the current account and item titles.
+type analyticsNames struct {
+	server *Server
+	ctx    context.Context
+	owners map[string]string
+	items  map[string]string
+}
+
+func (s *Server) newAnalyticsNames(ctx context.Context) *analyticsNames {
+	return &analyticsNames{server: s, ctx: ctx, owners: map[string]string{}, items: map[string]string{}}
+}
+
+func (n *analyticsNames) owner(id string) string {
+	if id == "" {
+		return ""
+	}
+	if name, ok := n.owners[id]; ok {
+		return name
+	}
+	name := ""
+	if n.server != nil && n.server.store != nil {
+		if user, err := n.server.store.GetUser(n.ctx, storage.UserID(id)); err == nil {
+			name = strings.TrimSpace(user.Name)
+		}
+	}
+	n.owners[id] = name
+	return name
+}
+
+func (n *analyticsNames) item(id string) string {
+	if id == "" {
+		return ""
+	}
+	if name, ok := n.items[id]; ok {
+		return name
+	}
+	name := ""
+	if n.server != nil && n.server.store != nil {
+		if item, err := n.server.store.GetItem(n.ctx, storage.ItemID(id)); err == nil {
+			name = strings.TrimSpace(item.Name)
+			if item.Type == storage.ItemTypeEpisode && item.SeriesID != nil {
+				if series, err := n.server.store.GetItem(n.ctx, *item.SeriesID); err == nil {
+					if title := episodeDisplayTitle(strings.TrimSpace(series.Name), item); title != "" {
+						name = title
+					}
+				}
+			}
+		}
+	}
+	n.items[id] = name
+	return name
+}
+
+func episodeDisplayTitle(seriesName string, item storage.Item) string {
+	if seriesName == "" {
+		return ""
+	}
+	prefix := seriesName
+	if item.ParentIndexNumber != nil && item.IndexNumber != nil {
+		prefix = fmt.Sprintf("%s S%02dE%02d", seriesName, *item.ParentIndexNumber, *item.IndexNumber)
+	} else if item.IndexNumber != nil {
+		prefix = fmt.Sprintf("%s E%02d", seriesName, *item.IndexNumber)
+	}
+	if name := strings.TrimSpace(item.Name); name != "" {
+		return prefix + " · " + name
+	}
+	return prefix
 }
 
 type analyticsHistogramDTO struct {
@@ -110,6 +195,7 @@ func (s *Server) recordAnalyticsRead() {
 func (s *Server) routeAnalyticsSummary() *route {
 	return &route{scope: scopes.SystemRead, handler: func(w http.ResponseWriter, r *http.Request, _ *principal, _ storage.NativeKeyID) {
 		s.recordAnalyticsRead()
+		names := s.newAnalyticsNames(r.Context())
 		snap := s.telemetry.Snapshot()
 		generatedAt := snap.GeneratedAt
 		if generatedAt.IsZero() {
@@ -141,7 +227,7 @@ func (s *Server) routeAnalyticsSummary() *route {
 				start = len(snap.Events) - maxSummaryRecentEvents
 			}
 			for _, ev := range snap.Events[start:] {
-				dto.RecentEvents = append(dto.RecentEvents, analyticsEventFrom(ev))
+				dto.RecentEvents = append(dto.RecentEvents, analyticsEventFrom(ev, names))
 			}
 		}
 		writeJSON(w, http.StatusOK, dto)
@@ -194,9 +280,10 @@ func (s *Server) routeAnalyticsEvents() *route {
 			return
 		}
 		page := s.telemetry.EventsPage(query)
+		names := s.newAnalyticsNames(r.Context())
 		dto := analyticsEventsDTO{Events: make([]analyticsEventDTO, 0, len(page.Events))}
 		for _, ev := range page.Events {
-			dto.Events = append(dto.Events, analyticsEventFrom(ev))
+			dto.Events = append(dto.Events, analyticsEventFrom(ev, names))
 		}
 		if page.HasMore && page.NextSeq > 0 {
 			cursor := encodeEventsCursor(page.NextSeq)
@@ -287,24 +374,30 @@ type transcodeWorkerListDTO struct {
 }
 
 type transcodeJobDTO struct {
-	Key        string                `json:"key"`
-	Owner      string                `json:"owner"`
-	ItemID     string                `json:"item_id"`
-	WorkerID   *string               `json:"worker_id"`
-	State      string                `json:"state"`
-	Cost       transcodeResourcesDTO `json:"cost"`
-	EnqueuedAt time.Time             `json:"enqueued_at"`
-	StartedAt  *time.Time            `json:"started_at"`
-	FinishedAt *time.Time            `json:"finished_at"`
-	WaitMS     int64                 `json:"wait_ms"`
-	RunMS      *int64                `json:"run_ms"`
+	Key              string                `json:"key"`
+	Owner            string                `json:"owner"`
+	OwnerName        string                `json:"owner_name,omitempty"`
+	ItemID           string                `json:"item_id"`
+	ItemName         string                `json:"item_name,omitempty"`
+	WorkerID         *string               `json:"worker_id"`
+	State            string                `json:"state"`
+	Cost             transcodeResourcesDTO `json:"cost"`
+	VideoCodec       string                `json:"video_codec,omitempty"`
+	AudioCodec       string                `json:"audio_codec,omitempty"`
+	TranscodeReasons []string              `json:"transcode_reasons,omitempty"`
+	EnqueuedAt       time.Time             `json:"enqueued_at"`
+	StartedAt        *time.Time            `json:"started_at"`
+	FinishedAt       *time.Time            `json:"finished_at"`
+	WaitMS           int64                 `json:"wait_ms"`
+	RunMS            *int64                `json:"run_ms"`
 }
 
 type transcodeOwnerDTO struct {
-	Owner  string `json:"owner"`
-	Active int    `json:"active"`
-	Queued int    `json:"queued"`
-	Quota  *int   `json:"quota"`
+	Owner     string `json:"owner"`
+	OwnerName string `json:"owner_name,omitempty"`
+	Active    int    `json:"active"`
+	Queued    int    `json:"queued"`
+	Quota     *int   `json:"quota"`
 }
 
 type transcodeSummaryDTO struct {
@@ -406,6 +499,7 @@ func (s *Server) routeTranscodeJobs() *route {
 		}
 		ownerFilter := q.Get("owner")
 		snap := s.currentTranscodeSnapshot()
+		names := s.newAnalyticsNames(r.Context())
 
 		all := make([]transcodeJobDTO, 0, len(snap.Jobs)+len(snap.Queued))
 		for _, j := range snap.Jobs {
@@ -420,10 +514,11 @@ func (s *Server) routeTranscodeJobs() *route {
 				continue
 			}
 			item := transcodeJobDTO{
-				Key: j.Key, Owner: j.Owner, ItemID: j.ItemID,
+				Key: j.Key, Owner: j.Owner, OwnerName: names.owner(j.Owner), ItemID: j.ItemID, ItemName: names.item(j.ItemID),
 				WorkerID: optionalString(j.WorkerID), State: state,
-				Cost: costDTO(j.Cost), EnqueuedAt: j.EnqueuedAt.UTC(),
-				WaitMS: j.WaitMS, RunMS: &j.RunMS,
+				Cost: costDTO(j.Cost), VideoCodec: j.VideoCodec, AudioCodec: j.AudioCodec,
+				TranscodeReasons: append([]string(nil), j.TranscodeReasons...),
+				EnqueuedAt:       j.EnqueuedAt.UTC(), WaitMS: j.WaitMS, RunMS: &j.RunMS,
 			}
 			if !j.StartedAt.IsZero() {
 				started := j.StartedAt.UTC()
@@ -447,9 +542,11 @@ func (s *Server) routeTranscodeJobs() *route {
 				continue
 			}
 			all = append(all, transcodeJobDTO{
-				Key: qj.Key, Owner: qj.Owner, ItemID: qj.ItemID,
+				Key: qj.Key, Owner: qj.Owner, OwnerName: names.owner(qj.Owner), ItemID: qj.ItemID, ItemName: names.item(qj.ItemID),
 				WorkerID: optionalString(qj.WorkerID), State: state,
-				Cost: costDTO(qj.Cost), EnqueuedAt: qj.EnqueuedAt.UTC(), WaitMS: qj.WaitMS,
+				Cost: costDTO(qj.Cost), VideoCodec: qj.VideoCodec, AudioCodec: qj.AudioCodec,
+				TranscodeReasons: append([]string(nil), qj.TranscodeReasons...),
+				EnqueuedAt:       qj.EnqueuedAt.UTC(), WaitMS: qj.WaitMS,
 			})
 		}
 		sort.SliceStable(all, func(i, j int) bool {
@@ -484,7 +581,7 @@ func (s *Server) routeTranscodeJobs() *route {
 		}
 		dto.Jobs = append(dto.Jobs, all...)
 
-		owners := append([]transcodeOwnerDTO{}, makeOwnersDTO(snap.Owners)...)
+		owners := append([]transcodeOwnerDTO{}, makeOwnersDTO(snap.Owners, names)...)
 		sort.SliceStable(owners, func(i, j int) bool { return owners[i].Owner < owners[j].Owner })
 		if len(owners) > limit {
 			dto.Truncated = true
@@ -495,11 +592,11 @@ func (s *Server) routeTranscodeJobs() *route {
 	}}
 }
 
-func makeOwnersDTO(list []transcode.OwnerSnapshot) []transcodeOwnerDTO {
+func makeOwnersDTO(list []transcode.OwnerSnapshot, names *analyticsNames) []transcodeOwnerDTO {
 	out := make([]transcodeOwnerDTO, 0, len(list))
 	for _, o := range list {
 		out = append(out, transcodeOwnerDTO{
-			Owner: o.Owner, Active: o.Active, Queued: o.Queued, Quota: optionalQuota(o.Quota),
+			Owner: o.Owner, OwnerName: names.owner(o.Owner), Active: o.Active, Queued: o.Queued, Quota: optionalQuota(o.Quota),
 		})
 	}
 	return out

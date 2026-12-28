@@ -4,6 +4,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"net/http"
+	"strings"
 
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
@@ -28,13 +29,20 @@ func (s *Server) transcodeSpec(r *http.Request, key, itemID string, req transcod
 	if owner == "anonymous" && device != "" {
 		owner = "device:" + device
 	}
+	var reasons []string
+	for _, part := range strings.Split(caseInsensitiveQuery(r).Get("transcodereasons"), ",") {
+		if reason := strings.TrimSpace(part); reason != "" {
+			reasons = append(reasons, reason)
+		}
+	}
 	return transcode.JobSpec{
-		Key:           key,
-		Owner:         owner,
-		DeviceID:      device,
-		PlaySessionID: caseInsensitiveQuery(r).Get("playsessionid"),
-		ItemID:        itemID,
-		Request:       req,
+		Key:              key,
+		Owner:            owner,
+		DeviceID:         device,
+		PlaySessionID:    caseInsensitiveQuery(r).Get("playsessionid"),
+		ItemID:           itemID,
+		TranscodeReasons: reasons,
+		Request:          req,
 	}
 }
 

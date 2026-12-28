@@ -46,7 +46,11 @@ CPU capacity is its available CPU count (`runtime.NumCPU()`), configurable with
 configured separately (`-transcode-capacity-gpu`/`TINYFIN_TRANSCODE_CAPACITY_GPU`,
 default `0`). A negative capacity means unlimited capacity (tests and explicit
 operators only). Capacity is per worker, never a global number of jobs: adding a
-worker adds its capacity to the pool.
+worker adds its capacity to the pool. The values are computed once when the
+process starts (the local worker reads `runtime.NumCPU()` and the configured
+GPU units); they are not recomputed dynamically against the encoding settings,
+GPU devices or other host processes, and each job costs `CPU=1, GPU=0` until
+weighted accounting changes `EstimateCost`.
 
 A job is admitted only when a worker has free capacity for its `Cost`:
 

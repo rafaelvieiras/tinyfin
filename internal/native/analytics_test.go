@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/scopes"
+	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/telemetry"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
@@ -377,7 +378,8 @@ func TestTranscodeReadRoutesAndBounds(t *testing.T) {
 				{ID: "remote-1", Kind: "remote", Capacity: transcode.Capacity{CPU: 2, GPU: 1}, Used: transcode.Cost{CPU: 1, GPU: 1}, Reserved: transcode.Cost{CPU: 1, GPU: 1}, RunningJobs: 1},
 			},
 			Jobs: []transcode.JobSnapshot{
-				{Key: "run-1", Owner: "alice", ItemID: "item-1", WorkerID: "local", State: "running", Cost: transcode.Cost{CPU: 1}, EnqueuedAt: t0, StartedAt: t0.Add(time.Second), WaitMS: 1000, RunMS: 4000},
+				{Key: "run-1", Owner: "alice", ItemID: "item-1", WorkerID: "local", State: "running", Cost: transcode.Cost{CPU: 1}, EnqueuedAt: t0, StartedAt: t0.Add(time.Second), WaitMS: 1000, RunMS: 4000,
+					VideoCodec: "copy", AudioCodec: "aac", TranscodeReasons: []string{"AudioCodecNotSupported"}},
 				{Key: "fin-1", Owner: "bob", ItemID: "item-2", WorkerID: "remote-1", State: "finished", Cost: transcode.Cost{CPU: 1, GPU: 1}, EnqueuedAt: t0, StartedAt: t0.Add(time.Second), FinishedAt: &finished, WaitMS: 1000, RunMS: 4000},
 			},
 			Queued: []transcode.QueuedJobSnapshot{
@@ -437,7 +439,8 @@ func TestTranscodeReadRoutesAndBounds(t *testing.T) {
 	}
 	run := jobs.Jobs[0]
 	if run.WorkerID == nil || *run.WorkerID != "local" || run.StartedAt == nil || run.FinishedAt != nil ||
-		run.RunMS == nil || *run.RunMS != 4000 || run.WaitMS != 1000 || run.Owner != "alice" || run.ItemID != "item-1" {
+		run.RunMS == nil || *run.RunMS != 4000 || run.WaitMS != 1000 || run.Owner != "alice" || run.ItemID != "item-1" ||
+		run.VideoCodec != "copy" || run.AudioCodec != "aac" || len(run.TranscodeReasons) != 1 || run.TranscodeReasons[0] != "AudioCodecNotSupported" {
 		t.Fatalf("running job = %+v", run)
 	}
 	starting := jobs.Jobs[1]
@@ -534,5 +537,93 @@ func TestTranscodeReadRoutesAndBounds(t *testing.T) {
 	status, _, raw = e.do(http.MethodGet, "/v1/transcode/workers", adminSess, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"workers":[]`) {
 		t.Fatalf("empty workers = %d %s", status, raw)
+	}
+}
+
+func TestAnalyticsRoutesEnrichDisplayNamesAndDescriptions(t *testing.T) {
+	e := newNativeEnv(t)
+	adminSess := sessionHeader(e.adminT)
+	ctx := context.Background()
+	libraryID := storage.LibraryID("lib-labels")
+	if err := e.st.UpsertLibrary(ctx, storage.Library{ID: libraryID, Name: "TV", CollectionType: storage.CollectionTypeTVShows}); err != nil {
+		t.Fatalf("seed library: %v", err)
+	}
+	seriesID := storage.ItemID("series-labels")
+	episodeID := storage.ItemID("item-labels")
+	season, episode := 1, 2
+	if err := e.st.UpsertItem(ctx, storage.Item{ID: seriesID, LibraryID: libraryID, Type: storage.ItemTypeSeries, Name: "Heavy Gear"}); err != nil {
+		t.Fatalf("seed series: %v", err)
+	}
+	if err := e.st.UpsertItem(ctx, storage.Item{
+		ID: episodeID, LibraryID: libraryID, Type: storage.ItemTypeEpisode, Name: "Episódio 2",
+		SeriesID: &seriesID, ParentIndexNumber: &season, IndexNumber: &episode,
+	}); err != nil {
+		t.Fatalf("seed episode: %v", err)
+	}
+	t0 := e.clock.now().UTC()
+	ownerID := string(e.admin.ID)
+	e.transcodeFn = func() transcode.SchedulerSnapshot {
+		return transcode.SchedulerSnapshot{
+			GeneratedAt: t0,
+			Jobs: []transcode.JobSnapshot{{
+				Key: "job-labels", Owner: ownerID, ItemID: string(episodeID), WorkerID: "local",
+				State: "running", Cost: transcode.Cost{CPU: 1}, EnqueuedAt: t0, StartedAt: t0,
+				WaitMS: 5, RunMS: 100, VideoCodec: "copy", AudioCodec: "aac",
+				TranscodeReasons: []string{"AudioCodecNotSupported"},
+			}},
+			Owners:  []transcode.OwnerSnapshot{{Owner: ownerID, Active: 1, Quota: 3}},
+			Summary: transcode.SchedulerSummary{Workers: 1, Running: 1, Tracked: 1, Owners: 1, MaxPerUser: 3},
+		}
+	}
+	e.rec.Emit(telemetry.Event{
+		Name: telemetry.EventTranscodeFinished, JobKey: "job-labels", Owner: ownerID,
+		ItemID: string(episodeID), Worker: "local", At: t0,
+	})
+
+	status, _, raw := e.do(http.MethodGet, "/v1/transcode/jobs", adminSess, nil)
+	if status != http.StatusOK {
+		t.Fatalf("jobs: %d %s", status, raw)
+	}
+	var jobs transcodeJobsDTO
+	if err := json.Unmarshal(raw, &jobs); err != nil {
+		t.Fatalf("decode jobs: %v %s", err, raw)
+	}
+	wantItem := "Heavy Gear S01E02 · Episódio 2"
+	if len(jobs.Jobs) != 1 || jobs.Jobs[0].OwnerName != "admin" || jobs.Jobs[0].ItemName != wantItem ||
+		jobs.Jobs[0].VideoCodec != "copy" || jobs.Jobs[0].AudioCodec != "aac" ||
+		len(jobs.Jobs[0].TranscodeReasons) != 1 || jobs.Jobs[0].TranscodeReasons[0] != "AudioCodecNotSupported" {
+		t.Fatalf("enriched job = %+v", jobs.Jobs)
+	}
+	if len(jobs.Owners) != 1 || jobs.Owners[0].OwnerName != "admin" {
+		t.Fatalf("enriched owners = %+v", jobs.Owners)
+	}
+
+	status, _, raw = e.do(http.MethodGet, "/v1/analytics/history", adminSess, nil)
+	if status != http.StatusOK {
+		t.Fatalf("history: %d %s", status, raw)
+	}
+	var history analyticsEventsDTO
+	if err := json.Unmarshal(raw, &history); err != nil {
+		t.Fatalf("decode history: %v %s", err, raw)
+	}
+	if len(history.Events) != 1 {
+		t.Fatalf("history events = %+v", history.Events)
+	}
+	ev := history.Events[0]
+	if ev.OwnerName != "admin" || ev.ItemName != wantItem || ev.Description != "A transcode job's ffmpeg process exited cleanly." {
+		t.Fatalf("enriched event = %+v", ev)
+	}
+
+	status, _, raw = e.do(http.MethodGet, "/v1/analytics/summary", adminSess, nil)
+	if status != http.StatusOK {
+		t.Fatalf("summary: %d %s", status, raw)
+	}
+	var summary analyticsSummaryDTO
+	if err := json.Unmarshal(raw, &summary); err != nil {
+		t.Fatalf("decode summary: %v %s", err, raw)
+	}
+	if len(summary.RecentEvents) != 1 || summary.RecentEvents[0].OwnerName != "admin" ||
+		summary.RecentEvents[0].ItemName != wantItem || summary.RecentEvents[0].Description == "" {
+		t.Fatalf("enriched recent events = %+v", summary.RecentEvents)
 	}
 }

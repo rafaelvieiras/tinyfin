@@ -13,10 +13,11 @@ import (
 
 func TestTranscodeSpecUsesUserOrDeviceWithoutSecrets(t *testing.T) {
 	s := &Server{}
-	req := httptest.NewRequest(http.MethodGet, "/Videos/x/main.m3u8?PlaySessionId=ps-1&DeviceId=dev-1&ApiKey=super-secret", nil)
+	req := httptest.NewRequest(http.MethodGet, "/Videos/x/main.m3u8?PlaySessionId=ps-1&DeviceId=dev-1&ApiKey=super-secret&TranscodeReasons=AudioCodecNotSupported,%20VideoCodecNotSupported,,", nil)
 	req = req.WithContext(contextWithAuth(req.Context(), &AuthContext{User: storage.User{ID: "user-1"}, Token: "super-secret"}))
 	spec := s.transcodeSpec(req, "job-key", "item-1", transcode.Request{})
-	if spec.Owner != "user-1" || spec.DeviceID != "dev-1" || spec.PlaySessionID != "ps-1" || spec.Key != "job-key" || spec.ItemID != "item-1" {
+	if spec.Owner != "user-1" || spec.DeviceID != "dev-1" || spec.PlaySessionID != "ps-1" || spec.Key != "job-key" || spec.ItemID != "item-1" ||
+		len(spec.TranscodeReasons) != 2 || spec.TranscodeReasons[0] != "AudioCodecNotSupported" || spec.TranscodeReasons[1] != "VideoCodecNotSupported" {
 		t.Fatalf("spec = %+v", spec)
 	}
 
