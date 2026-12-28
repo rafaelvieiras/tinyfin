@@ -97,6 +97,7 @@ type Scheduler struct {
 
 	mu            sync.Mutex
 	workers       []*workerState
+	gpuBudgeted   bool // at least one worker advertises a non-zero GPU capacity
 	nextWorker    int
 	tracked       map[string]*trackedJob
 	waiting       map[string]*waiter
@@ -141,7 +142,11 @@ func NewScheduler(cfg SchedulerConfig) *Scheduler {
 		stopCh:        make(chan struct{}),
 	}
 	for _, w := range cfg.Workers {
-		s.workers = append(s.workers, &workerState{worker: w, cap: w.Capacity()})
+		cap := w.Capacity()
+		if cap.GPU != 0 {
+			s.gpuBudgeted = true
+		}
+		s.workers = append(s.workers, &workerState{worker: w, cap: cap})
 		if lw, ok := w.(interface{ AddOnStopped(func(string)) }); ok {
 			lw.AddOnStopped(s.onWorkerStopped)
 		}
@@ -214,6 +219,13 @@ func (s *Scheduler) StartFor(ctx context.Context, spec JobSpec) (*Job, error) {
 	s.Stop(spec.Key)
 
 	cost := EstimateCost(spec.Request)
+	// A pool with GPU capacity 0 on every worker has no GPU budget
+	// configured; keep the pre-GPU-cost admission behaviour instead of
+	// rejecting every hardware-capable job (docs/23). Any non-zero GPU
+	// capacity, positive or negative unlimited, turns GPU accounting on.
+	if cost.GPU > 0 && !s.gpuBudgeted {
+		cost.GPU = 0
+	}
 	w := &waiter{
 		spec:      spec,
 		cost:      cost,

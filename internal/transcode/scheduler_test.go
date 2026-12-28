@@ -687,3 +687,80 @@ verifyIdle:
 		return sn.Summary.Tracked == 0 && sn.Summary.Running == 0 && sn.Workers[0].Used.CPU == 0 && sn.Workers[0].Reserved.CPU == 0
 	}, "idle snapshot after load")
 }
+
+// holdingWorker keeps admitted jobs in the running state without spawning a
+// subprocess, so GPU-capacity tests can assert admission and reservations
+// directly.
+type holdingWorker struct {
+	cap    Capacity
+	mu     sync.Mutex
+	starts int
+}
+
+func (w *holdingWorker) ID() string         { return "holding" }
+func (w *holdingWorker) Capacity() Capacity { return w.cap }
+func (w *holdingWorker) Start(context.Context, string, Request) (*Job, error) {
+	w.mu.Lock()
+	w.starts++
+	w.mu.Unlock()
+	return &Job{}, nil
+}
+func (w *holdingWorker) Stop(string)                   {}
+func (w *holdingWorker) Healthy(context.Context) error { return nil }
+
+func TestSchedulerChargesGPUForHardwareJobs(t *testing.T) {
+	worker := &holdingWorker{cap: Capacity{CPU: 4, GPU: 1}}
+	s := NewScheduler(SchedulerConfig{
+		Workers:      []Worker{worker},
+		MaxPerUser:   -1,
+		QueueTimeout: 80 * time.Millisecond,
+		IdleAfter:    -1,
+		PollInterval: 10 * time.Millisecond,
+	})
+	t.Cleanup(s.Close)
+	hw := hardwareEncodeRequest("nvenc", "h264")
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "hw1", Owner: "u1", Request: hw}); err != nil {
+		t.Fatalf("first hardware job: %v", err)
+	}
+	snap := s.Snapshot()
+	if len(snap.Jobs) != 1 || snap.Jobs[0].Cost != (Cost{CPU: 1, GPU: 1}) {
+		t.Fatalf("job cost = %+v, want CPU 1 GPU 1", snap.Jobs)
+	}
+	if len(snap.Workers) != 1 || snap.Workers[0].Used.GPU != 1 {
+		t.Fatalf("worker used GPU = %+v, want 1", snap.Workers)
+	}
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "hw2", Owner: "u2", Request: hw}); !errors.Is(err, ErrBusy) {
+		t.Fatalf("second hardware job error = %v, want ErrBusy", err)
+	}
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "sw", Owner: "u3", Request: testRequest()}); err != nil {
+		t.Fatalf("software job should not need the GPU slot: %v", err)
+	}
+	s.Stop("hw1")
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "hw2", Owner: "u2", Request: hw}); err != nil {
+		t.Fatalf("hardware job after GPU release: %v", err)
+	}
+}
+
+func TestSchedulerZeroGPUCapacityKeepsLegacyAdmission(t *testing.T) {
+	worker := &holdingWorker{cap: Capacity{CPU: 4, GPU: 0}}
+	s := NewScheduler(SchedulerConfig{
+		Workers:      []Worker{worker},
+		MaxPerUser:   -1,
+		QueueTimeout: 80 * time.Millisecond,
+		IdleAfter:    -1,
+		PollInterval: 10 * time.Millisecond,
+	})
+	t.Cleanup(s.Close)
+	hw := hardwareEncodeRequest("nvenc", "h264")
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "hw1", Owner: "u1", Request: hw}); err != nil {
+		t.Fatalf("first hardware job with no GPU budget: %v", err)
+	}
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "hw2", Owner: "u2", Request: hw}); err != nil {
+		t.Fatalf("second hardware job with no GPU budget: %v", err)
+	}
+	for _, job := range s.Snapshot().Jobs {
+		if job.Cost != (Cost{CPU: 1, GPU: 0}) {
+			t.Fatalf("job cost = %+v, want CPU 1 GPU 0 when GPU accounting is off", job.Cost)
+		}
+	}
+}

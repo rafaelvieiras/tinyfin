@@ -38,19 +38,28 @@ Capacity{CPU, GPU}   worker total budget
 Cost{CPU, GPU}       estimated cost of one job
 ```
 
-The initial cost estimator is deliberately conservative: one job costs
-`CPU=1, GPU=0` regardless of resolution or codec, because a hardware encoder
-that falls back to software must still be accounted for. A worker's default
-CPU capacity is its available CPU count (`runtime.NumCPU()`), configurable with
-`-transcode-capacity-cpu`/`TINYFIN_TRANSCODE_CAPACITY_CPU`; GPU capacity is
-configured separately (`-transcode-capacity-gpu`/`TINYFIN_TRANSCODE_CAPACITY_GPU`,
-default `0`). A negative capacity means unlimited capacity (tests and explicit
-operators only). Capacity is per worker, never a global number of jobs: adding a
-worker adds its capacity to the pool. The values are computed once when the
-process starts (the local worker reads `runtime.NumCPU()` and the configured
-GPU units); they are not recomputed dynamically against the encoding settings,
-GPU devices or other host processes, and each job costs `CPU=1, GPU=0` until
-weighted accounting changes `EstimateCost`.
+The cost estimator charges `CPU=1` for every job and `GPU=1` when the request
+selects a hardware encoder or decoder through its `Encoding` settings
+(`hardwareEncodeSelection` or `hardwareDecodeSelection`); software, copied
+video, audio-only and copy jobs cost `CPU=1, GPU=0`. The GPU charge is decided
+at admission from the configured path, before the per-job host check can fall
+back to software, so a hardware-capable request cannot bypass the GPU budget;
+`CPU=1` remains charged so a software fallback stays accounted for. A worker's
+default CPU capacity is its available CPU count (`runtime.NumCPU()`),
+configurable with `-transcode-capacity-cpu`/`TINYFIN_TRANSCODE_CAPACITY_CPU`;
+GPU capacity is configured separately
+(`-transcode-capacity-gpu`/`TINYFIN_TRANSCODE_CAPACITY_GPU`, default `0`). A
+positive GPU capacity is the number of hardware-path jobs the pool admits at
+once; a negative capacity means unlimited (tests and explicit operators only).
+When every worker advertises GPU capacity `0` (the default), GPU accounting is
+off and hardware-capable jobs keep the legacy `CPU=1, GPU=0` admission, so
+enabling hardware acceleration without configuring a GPU budget does not reject
+every transcode; set a non-zero GPU capacity to enforce the GPU limit. Capacity
+is per worker, never a global number of jobs: adding a worker adds its capacity
+to the pool. The values are computed once when the process starts (the local
+worker reads `runtime.NumCPU()` and the configured GPU units); they are not
+recomputed dynamically against the encoding settings, GPU devices or other host
+processes.
 
 A job is admitted only when a worker has free capacity for its `Cost`:
 
@@ -60,8 +69,9 @@ A job is admitted only when a worker has free capacity for its `Cost`:
 - If the worker failed to start the job, the reservation is released and the
   request fails cleanly.
 - The seam for weighted accounting is `transcode.EstimateCost(Request) Cost`
-  plus worker capacities; later estimates can charge CPU units, GPU units or
-  more CPU units for software 4K/HDR without changing the scheduler API.
+  plus worker capacities; later estimates can charge more CPU units, more GPU
+  units or resolution/codec-weighted costs for software 4K/HDR without changing
+  the scheduler API.
 
 ## Fair admission and quotas
 
@@ -127,7 +137,7 @@ directory and shutdown stops all leased jobs.
 | `-transcode-workers` | `TINYFIN_TRANSCODE_WORKERS` | empty | Comma-separated worker base URLs. Empty registers the embedded local worker. |
 | `-transcode-secret` | `TINYFIN_TRANSCODE_SECRET` | empty | Shared bearer secret for remote workers; required when workers are configured remotely. Never printed. |
 | `-transcode-capacity-cpu` | `TINYFIN_TRANSCODE_CAPACITY_CPU` | `0` (auto `NumCPU`) | CPU units of the embedded local worker or of a `-transcode-worker` process; remote workers advertise their own value (`<0` unlimited). |
-| `-transcode-capacity-gpu` | `TINYFIN_TRANSCODE_CAPACITY_GPU` | `0` | GPU units of the embedded local worker or worker process (`<0` unlimited). |
+| `-transcode-capacity-gpu` | `TINYFIN_TRANSCODE_CAPACITY_GPU` | `0` | GPU units of the embedded local worker or worker process (`<0` unlimited). `0` on every worker disables GPU cost accounting; a positive value caps concurrent hardware-path jobs (e.g. `10` on a shared Quadro P2000). |
 | `-transcode-max-per-user` | `TINYFIN_TRANSCODE_MAX_PER_USER` | `3` | Running jobs per owner (`<0` unlimited). |
 | `-transcode-queue-timeout` | `TINYFIN_TRANSCODE_QUEUE_TIMEOUT` | `15s` | Maximum admission wait before `503`. |
 | `-transcode-worker` | `TINYFIN_TRANSCODE_WORKER` | false | Run the worker HTTP role instead of the API role. |

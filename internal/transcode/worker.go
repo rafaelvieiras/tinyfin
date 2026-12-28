@@ -23,20 +23,32 @@ type Capacity struct {
 	GPU int `json:"gpu"`
 }
 
-// Cost is the estimated resource cost of one job. The initial estimator
-// charges one CPU unit for every job; this type and EstimateCost are the seam
-// for weighted cost accounting (option 3) without changing the scheduler API.
+// Cost is the estimated resource cost of one job. Every job charges one CPU
+// unit; jobs whose request selects a hardware encoder or decoder also charge
+// one GPU unit (docs/23's capacity model).
 type Cost struct {
 	CPU int `json:"cpu"`
 	GPU int `json:"gpu"`
 }
 
-// EstimateCost returns the scheduler cost of req. Version 1 counts every job
-// equally (CPU=1, GPU=0) because a hardware encoder may fall back to software
-// and must still be accounted for. Weighted resolution/codec/HDR accounting
-// changes only this function and worker capacities.
+// EstimateCost returns the scheduler cost of req. A job that selects a
+// hardware encoder or decoder through the request's Encoding settings costs
+// CPU=1, GPU=1; software/copied/audio-only jobs cost CPU=1, GPU=0. The GPU
+// charge is made from the configured path at admission, before the per-job
+// host check can fall back to software, so a hardware-capable request never
+// bypasses the GPU budget; CPU is still charged for every job so a software
+// fallback stays accounted for. Resolution/codec/HDR weighted costs can extend
+// this function and worker capacities without changing the scheduler API.
 func EstimateCost(req Request) Cost {
-	return Cost{CPU: 1}
+	cost := Cost{CPU: 1}
+	if _, ok := hardwareEncodeSelection(req); ok {
+		cost.GPU = 1
+		return cost
+	}
+	if _, ok := hardwareDecodeSelection(req); ok {
+		cost.GPU = 1
+	}
+	return cost
 }
 
 // DefaultCPUCapacity returns the default per-worker CPU capacity: the host's

@@ -351,7 +351,9 @@ An unknown metric or a registered non-histogram metric (counter/gauge) is
 }
 ```
 
-`kind` is `local`, `remote` or `unknown`. `used` is the cost of tracked jobs
+`kind` is `local`, `remote` or `unknown`. `cost` is the scheduler charge for
+the job (`cpu: 1`, plus `gpu: 1` for a hardware-path job when GPU capacity
+accounting is configured; `gpu: 0` otherwise). `used` is the cost of tracked jobs
 currently holding capacity on that worker; `reserved` is the worker's full
 current reservation (running jobs plus granted waiters still starting);
 `running_jobs` and `finished_jobs` count tracked running and finished-held jobs.
@@ -372,7 +374,7 @@ owner id). A malformed value is `400 validation` naming the field.
       "key": "job-key", "owner": "user-id", "owner_name": "admin",
       "item_id": "item-id", "item_name": "Heavy Gear S01E02 · Episódio 2",
       "worker_id": "local", "state": "running",
-      "cost": {"cpu": 1, "gpu": 0},
+      "cost": {"cpu": 1, "gpu": 1},
       "video_codec": "copy", "audio_codec": "aac",
       "transcode_reasons": ["AudioCodecNotSupported"],
       "enqueued_at": "2026-12-22T11:59:59Z",
