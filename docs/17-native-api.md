@@ -5,8 +5,9 @@ what unchanged clients speak. The native surface below is the first Tinyfin feat
 reference server has no equivalent for. It lives on its own prefix, in its own package, and never
 changes a compatibility response.
 
-Decision record: **D17** in [`00-decision-log.md`](00-decision-log.md). Divergences (category C,
-no reference equivalent): **DIV-53** to **DIV-55** in [`13-divergences.md`](13-divergences.md).
+Decision records: **D17** and **D26** in [`00-decision-log.md`](00-decision-log.md).
+Divergences (category C, no reference equivalent): **DIV-53** to **DIV-55** and
+**DIV-65** in [`13-divergences.md`](13-divergences.md).
 
 ## Shape and boundaries
 
@@ -88,7 +89,7 @@ Twelve scopes, `resource:action`. `internal/scopes` is the single list both pack
 | `sessions:control` | session commands, remote control, device options, device deletion | only with `EnableRemoteControlOfOtherUsers` |
 | `users:read` | user listing and detail | administrators only |
 | `users:write` | create/modify/delete users, policy, password, user images | administrators only |
-| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages | administrators only |
+| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics recorder summary/events/histograms, transcode workers/jobs | administrators only |
 | `system:write` | server configuration, task control, backup operations | administrators only |
 | `keys:read` | list and inspect native keys, usage trail | yes |
 | `keys:write` | create, rename, narrow, rotate, revoke native keys | yes |
@@ -169,6 +170,11 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `GET` | `/v1/plugins/catalog` | `system:read` | fetch repository catalogs |
 | `POST` | `/v1/plugins/packages/{id}/install` | `system:write` | install a catalog package |
 | `POST` | `/v1/plugins/upload` | `system:write` | upload an executable plugin |
+| `GET` | `/v1/analytics/summary` | `system:read` | recorder snapshot: counters, gauges, histograms, event counts, ring window and bounded recent events |
+| `GET` | `/v1/analytics/events` | `system:read` | bounded, filterable, cursor-paginated recent events |
+| `GET` | `/v1/analytics/histograms/{metric}` | `system:read` | one registered histogram metric |
+| `GET` | `/v1/transcode/workers` | `system:read` | worker capacities, current usage and job counts |
+| `GET` | `/v1/transcode/jobs` | `system:read` | queued/starting/running/finished-held jobs and per-owner quota summary |
 
 Create body:
 `{"name":"...","scopes":["catalog:read"],"expires_at":"2027-02-01T00:00:00Z"}` (`expires_at`
@@ -212,6 +218,170 @@ name for the same owner is `409 conflict`. The `201` body is the key object belo
   than 30 days or beyond the newest 500 per key, whichever leaves the smaller set, and deletes
   keys revoked more than 90 days ago (cascading their usage). It is not listed in
   `GET /ScheduledTasks`, whose twenty-task list is part of the compatibility contract.
+
+## Analytics and transcode read API
+
+Five read-only admin routes expose the in-process telemetry recorder and the
+transcode scheduler snapshot ([`24`](24-telemetry-analytics.md), **D26**,
+**DIV-65**). They require `system:read`, so an administrator session and a
+native key holding `system:read` are allowed and a non-administrator session
+gets `403 scope_not_grantable`. All five are `GET` only (any other method is
+`405 method_not_allowed` with `Allow: GET`) and, like every `/v1` path, exact
+and case-sensitive. Every authenticated request that reaches a handler
+increments the registered `analytics.api.requests` counter.
+
+Responses use stable snake_case keys, empty arrays are `[]` (never `null`) and
+optional scalars are `null` when absent. Identifiers are limited to what the
+telemetry contract already allows (owner/user id, device id, job key, worker
+id, item id, event name, result/reason, duration); responses never include
+credentials, tokens, media paths, playlist contents, request bodies,
+credential-bearing URLs or remote worker secrets/base URLs. These routes are
+bounded in memory and payload size (the event ring is fixed; the list routes
+clamp/cap their output and never return an unbounded history).
+
+### `GET /v1/analytics/summary`
+
+Returns the recorder snapshot plus the ring window:
+
+```json
+{
+  "generated_at": "2026-12-22T12:00:00Z",
+  "counters": {"analytics.api.requests": 3, "transcode.worker.errors": 0},
+  "gauges": {"transcode.jobs.running": 1, "transcode.jobs.queued": 0},
+  "histograms": {
+    "transcode.job.wait_ms": {"count": 2, "sum": 412, "buckets": [1, 5, 10], "counts": [0, 0, 1, 1]}
+  },
+  "event_counts": {"transcode.job.queued": 4, "transcode.job.started": 2},
+  "invalid": 0,
+  "ring": {
+    "capacity": 512, "retained": 7,
+    "oldest_event_at": "2026-12-22T11:59:00Z", "newest_event_at": "2026-12-22T12:00:00Z"
+  },
+  "recent_events": [
+    {
+      "seq": 7, "name": "transcode.job.started", "at": "2026-12-22T12:00:00Z",
+      "owner": "user-id", "device_id": "device-id", "job_key": "job-key",
+      "worker": "local", "item_id": "item-id", "result": "", "reason": "", "duration_ms": 120
+    }
+  ]
+}
+```
+
+`recent_events` is at most the newest 20 retained events, oldest first. The
+histogram objects in the map carry `count`, `sum`, `buckets` (upper bounds,
+last `counts` slot is `+Inf`) and `counts`. With no recorder configured the
+server still answers the same shape with empty maps and arrays, capacity/retained
+zero and `null` oldest/newest timestamps.
+
+### `GET /v1/analytics/events`
+
+Query parameters:
+
+| Parameter | Default | Rules |
+|---|---|---|
+| `limit` | 50 | integer 1..200 |
+| `cursor` | — | opaque cursor from a previous `next_cursor` (returns events with a later sequence) |
+| `type` | all | one registered event name from the catalog in `docs/24` |
+| `since` | — | RFC 3339 timestamp, inclusive |
+| `before` | — | RFC 3339 timestamp, exclusive; may not be earlier than `since` |
+
+Response:
+
+```json
+{
+  "events": [
+    {"seq": 12, "name": "transcode.job.queued", "at": "2026-12-22T12:00:00Z",
+     "owner": "user-id", "device_id": "", "job_key": "job-key", "worker": "",
+     "item_id": "item-id", "result": "", "reason": "", "duration_ms": 0}
+  ],
+  "next_cursor": "czoxMg"
+}
+```
+
+Events are ordered oldest to newest. `next_cursor` is `null` on the last page
+and otherwise passed back as `cursor`; it wraps the recorder's monotonic event
+sequence so equal timestamps never duplicate or skip an event. A malformed
+`limit`, unknown `type`, malformed `cursor`, malformed timestamp or
+`before < since` is `400 validation` with the offending field in `errors[]`.
+
+### `GET /v1/analytics/histograms/{metric}`
+
+Returns one registered histogram metric (catalog names are public):
+
+```json
+{
+  "metric": "transcode.job.wait_ms", "unit": "ms",
+  "count": 2, "sum": 412, "buckets": [1, 5, 10], "counts": [0, 0, 1, 1]
+}
+```
+
+An unknown metric or a registered non-histogram metric (counter/gauge) is
+`404 not_found`.
+
+### `GET /v1/transcode/workers`
+
+```json
+{
+  "generated_at": "2026-12-22T12:00:00Z",
+  "workers": [
+    {
+      "id": "local", "kind": "local",
+      "capacity": {"cpu": 8, "gpu": 0},
+      "used": {"cpu": 1, "gpu": 0},
+      "reserved": {"cpu": 2, "gpu": 0},
+      "running_jobs": 1, "finished_jobs": 0
+    }
+  ]
+}
+```
+
+`kind` is `local`, `remote` or `unknown`. `used` is the cost of tracked jobs
+currently holding capacity on that worker; `reserved` is the worker's full
+current reservation (running jobs plus granted waiters still starting);
+`running_jobs` and `finished_jobs` count tracked running and finished-held jobs.
+The remote worker address and bearer secret are never part of the snapshot.
+With no scheduler configured `workers` is `[]`.
+
+### `GET /v1/transcode/jobs`
+
+Query parameters: `limit` (default 100, integer 1..500), optional `state`
+(`running`, `starting`, `queued` or `finished`) and optional `owner` (exact
+owner id). A malformed value is `400 validation` naming the field.
+
+```json
+{
+  "generated_at": "2026-12-22T12:00:00Z",
+  "jobs": [
+    {
+      "key": "job-key", "owner": "user-id", "item_id": "item-id",
+      "worker_id": "local", "state": "running",
+      "cost": {"cpu": 1, "gpu": 0},
+      "enqueued_at": "2026-12-22T11:59:59Z",
+      "started_at": "2026-12-22T12:00:00Z", "finished_at": null,
+      "wait_ms": 1000, "run_ms": 4000
+    }
+  ],
+  "owners": [{"owner": "user-id", "active": 1, "queued": 0, "quota": 3}],
+  "summary": {
+    "workers": 1, "running": 1, "starting": 0, "queued": 0,
+    "finished_held": 0, "tracked": 1, "owners": 1, "max_per_user": 3
+  },
+  "truncated": false
+}
+```
+
+`jobs` merges tracked (`running`/`finished`, where finished means ffmpeg exited
+and the output is retained for the idle window) and waiting (`queued` or
+granted-and-`starting`) entries, ordered running, starting, queued, finished,
+then `enqueued_at` and `key`. `worker_id`, `started_at`, `finished_at` and
+`run_ms` are `null` under the states that do not have them; `wait_ms` is the
+admission wait (elapsed so far for queued/starting entries). `owners` reports
+each owner's active reservation count (running plus starting), queued waiters
+and quota; `quota` and `summary.max_per_user` are `null` when unlimited (or
+unconfigured). `summary` counts the whole scheduler state, unaffected by the
+query filters; `truncated` is true when either the filtered `jobs` list or the
+`owners` list was cut to `limit`. No secrets, tokens, media/playlist paths or
+request fields are exposed.
 
 ## Native keys on the Jellyfin-compatible routes
 
@@ -269,19 +439,21 @@ These two reference routes move from catalog-only to served. `internal/api` answ
 delegates the page content to the `NativeBridge`; no compatibility client sees anything else
 change.
 
-- `GET /web/ConfigurationPages` answers the reference's array shape:
-  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
-  With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on both
-  entries so the stock "Plugins" drawer section does not gain duplicates; with `-native-ui=false`
-  both are `true`, making the pages reachable under "Plugins" with no injection. A request with
-  `enableInMainMenu=true` filters to entries with that flag set.
+- `GET /web/ConfigurationPages` answers the reference's array shape with three entries:
+  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
+  With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on all
+  three entries so the stock "Plugins" drawer section does not gain duplicates; with
+  `-native-ui=false` all three are `true`, making the pages reachable under "Plugins" with no
+  injection. A request with `enableInMainMenu=true` filters to entries with that flag set.
 - `GET /web/ConfigurationPage?name=tinyfin-keys` is anonymous (the client imports the
   controller module as a plain browser module fetch, which carries no Authorization header)
   and answers the HTML fragment
   `<div data-role="page" class="page" id="tinyfinKeysPage" data-controller="__plugin/tinyfin-keys.js"></div>`;
   `?name=tinyfin-keys.js` answers the ES module. `name=tinyfin-plugins` and
   `name=tinyfin-plugins.js` do the same for the plugins page
-  (`id="tinyfinPluginsPage"`, [`19`](19-plugins-registry.md)). An unknown `name` is `404`.
+  (`id="tinyfinPluginsPage"`, [`19`](19-plugins-registry.md)). `name=tinyfin-analytics` and
+  `name=tinyfin-analytics.js` do the same for the analytics page
+  (`id="tinyfinAnalyticsPage"`, [`24`](24-telemetry-analytics.md)). An unknown `name` is `404`.
   `name` missing is `400`.
 
 ### Shell (`/web/tinyfin/shell.js`)
@@ -298,8 +470,9 @@ never editing jellyfin-web's files. It is route-aware and re-applies on `hashcha
 1. inserts a **Tinyfin** group in the drawer below the server branding and before the
    stock navigation groups (`ul.MuiList-root` with its own heading, accent colour and
    inline icon) containing an expanded, toggleable **Advanced** entry, an **API keys**
-   item (`#/configurationpage?name=tinyfin-keys`) and a **Plugins** item
-   (`#/configurationpage?name=tinyfin-plugins`); the active item carries
+   item (`#/configurationpage?name=tinyfin-keys`), a **Plugins** item
+   (`#/configurationpage?name=tinyfin-plugins`) and an **Analytics** item
+   (`#/configurationpage?name=tinyfin-analytics`); the active item carries
    `aria-current="page"` while its page is open;
 2. on `#/dashboard/keys`, inserts a warning callout above the stock keys table explaining
    that the keys there are full administrator credentials with no scope and no expiry,
@@ -321,26 +494,64 @@ handling, labelled fields, scope checkboxes with descriptions, a show-once secre
 feedback, a revoke confirmation, and a usage summary plus recent-activity table backed by
 `/v1/keys/{id}/usage`. All user-supplied values are written with `textContent`.
 
+### Analytics page (`tinyfin-analytics.js`)
+
+Read-only monitoring panel in the same dashboard chrome, reached from Tinyfin → Advanced →
+Analytics. It reads the stored session token from `localStorage.jellyfin_credentials` and
+queries the five admin read routes over `/v1` with the MediaBrowser Authorization header in
+parallel; there is no second login, no credential in a query string and no mutation. Every
+value is written with `textContent`; the page displays only identifiers the read API exposes
+(owner/item/job/worker ids, event names, result/reason, durations) and never tokens, secrets
+or media paths.
+
+- Header: title, subtitle, Refresh, an auto-refresh toggle with interval selection (default
+off, clearly labelled, paused while the document is hidden and stopped when the page is
+unmounted), a last-updated timestamp and a note that telemetry is in memory and resets on
+server restart.
+- Overview cards: running/queued jobs, owners, worker count, telemetry invalid count, event
+ring capacity/retained and freshness (newest retained event).
+- Workers: table of id, kind (local/remote/unknown), CPU/GPU capacity, used, reserved and
+running/finished job counts; empty state when the scheduler reports none.
+- Jobs: summary counts (running, starting, queued, finished held, owners, max per user with
+`null` shown as unlimited), job rows (owner, item, worker, state, wait/run ms), a truncated
+warning when the server signals truncation, and an owner quota table (`null` = unlimited).
+- Analytics: paged events list backed by `/v1/analytics/events` (`next_cursor` + Load more,
+event-type filter populated from observed/counted event names, result/reason and duration
+columns) and a CSS bar chart for the `transcode.job.wait_ms` histogram with bucket labels,
+counts and numeric sample/total wait figures (empty state when there are no samples).
+- States: initial loading, empty, per-section error with Retry, a missing-session sign-in
+state and an explicit 403 permission message; a failing endpoint only shows its own section's
+error and leaves the other sections usable. Responsive tables collapse into labelled cards
+below 1100px, no horizontal overflow at desktop or ~390px mobile, semantic headings/tables/
+labels, visible focus and prefers-reduced-motion-safe CSS. No chart library and no `<dialog>`
+(no mutations require confirmation).
+
 ## Test map
 
 - `internal/scopes` — scope algebra and the fixed catalogue.
 - `internal/native` — token format/hash, throttled counters, problem code set, HTTP table for
   every route (401/403/404/409/422/201-once), live inheritance over time, rotation/revocation,
-  usage trail, pruning, boundary lints.
+  usage trail, pruning, boundary lints, analytics/transcode read routes (scopes, bounds,
+  pagination/filters, validation problems, empty shapes, no secrets).
 - `internal/api` — scope mapping lint over every registered route, synthetic unmapped route
   denies, one allow/deny case per scope, compatibility `/Auth/Keys` refusal and denial row,
   route list unchanged.
 - `internal/pluginregistry` — list/get/restart, ordering, live status, missing/non-restartable
   errors (`docs/19`).
 - `cmd/tinyfin` — end-to-end integration test over the real wired handler: web index injection,
-  configuration pages (keys and plugins), key creation through the session credential, key on
-  compatibility routes (allow/deny), rotation/revocation, usage trail, the plugin registry and
-  restart, and `-native-ui=false` byte-for-byte client output.
+  configuration pages (keys, plugins and analytics), key creation through the session
+  credential, key on compatibility routes (allow/deny), rotation/revocation, usage trail, the
+  plugin registry and restart, the wired analytics/transcode read routes, and
+  `-native-ui=false` byte-for-byte client output.
 - `e2e/tests/native-keys.spec.ts` — Playwright against a real unmodified jellyfin-web build
   (drawer group, warning, page create/show-once/revoke, key over HTTP, revoke gives 401).
 - `e2e/tests/native-plugins.spec.ts` — Playwright for the plugins page: drawer link, compact grid,
   search/filter, detail/settings/restart, upload/enable/disable/uninstall, repositories/catalog
   install/revisions, failed/disabled/empty/error states and mobile layout.
+- `e2e/tests/native-analytics.spec.ts` — Playwright for the analytics page: drawer link under
+  Advanced, empty state against the real server, mocked overview/workers/jobs/owner
+  quotas/events/histogram rendering, event-type filter and Load more pagination, error with
+  Retry, partial failure isolation, 403 forbidden state, sign-in state and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 

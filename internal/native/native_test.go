@@ -20,6 +20,8 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/scopes"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
+	"github.com/rafaelvieiras/tinyfin/internal/telemetry"
+	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
 
 type fakePolicy struct {
@@ -75,6 +77,9 @@ type nativeTestEnv struct {
 	user    storage.User
 	adminT  string
 	userT   string
+	rec     *telemetry.Recorder
+	// transcodeFn answers /v1/transcode/* in tests; nil serves an empty snapshot.
+	transcodeFn func() transcode.SchedulerSnapshot
 }
 
 func newNativeEnv(t *testing.T) *nativeTestEnv {
@@ -115,15 +120,28 @@ func newNativeEnv(t *testing.T) *nativeTestEnv {
 	if err := pm.Load(context.Background()); err != nil {
 		t.Fatalf("pluginmanager.Load: %v", err)
 	}
-	srv := New(Config{Store: st, Policy: policy, Plugins: plugins, PluginsManager: pm, Now: clock.now})
+	rec := telemetry.NewRecorder(64)
+	env := &nativeTestEnv{t: t, st: st, clock: clock, policy: policy, plugins: plugins, manager: pm, dataDir: dir,
+		admin: admin, user: user, adminT: adminTok.Token, userT: userTok.Token, rec: rec}
+	srv := New(Config{
+		Store: st, Policy: policy, Plugins: plugins, PluginsManager: pm, Now: clock.now,
+		Telemetry: rec,
+		TranscodeSnapshots: func() transcode.SchedulerSnapshot {
+			if env.transcodeFn != nil {
+				return env.transcodeFn()
+			}
+			return transcode.SchedulerSnapshot{GeneratedAt: clock.now().UTC()}
+		},
+	})
+	env.srv = srv
 	ts := httptest.NewServer(srv.Handler())
+	env.ts = ts
 	t.Cleanup(func() {
 		srv.FlushUsage(context.Background())
 		ts.Close()
 		_ = pm.Close()
 	})
-	return &nativeTestEnv{t: t, st: st, srv: srv, ts: ts, clock: clock, policy: policy, plugins: plugins, manager: pm, dataDir: dir,
-		admin: admin, user: user, adminT: adminTok.Token, userT: userTok.Token}
+	return env
 }
 
 func sessionHeader(token string) string {
@@ -160,7 +178,7 @@ func (e *nativeTestEnv) do(method, path, authHeader string, body any) (int, http
 	if err != nil {
 		e.t.Fatalf("%s %s: %v", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, resp.Header, raw
 }
@@ -238,7 +256,7 @@ func TestNativeAuthRefusals(t *testing.T) {
 			t.Fatalf("%s: %v", h, err)
 		}
 		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized || decodeProblem(t, raw).Code != CodeCredentialNotAccepted {
 			t.Errorf("%s: %d %s", h, resp.StatusCode, raw)
 		}

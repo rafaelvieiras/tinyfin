@@ -90,7 +90,7 @@ func (e *integrationEnv) login(name, password, device string) string {
 	if err != nil {
 		e.t.Fatalf("login: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		e.t.Fatalf("login %s: %d %s", name, resp.StatusCode, raw)
@@ -128,7 +128,7 @@ func (e *integrationEnv) request(method, path, authHeader string, body any) (int
 	if err != nil {
 		e.t.Fatalf("%s %s: %v", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, resp.Header, raw
 }
@@ -173,7 +173,9 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPages", adminAuth, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"Name":"tinyfin-keys"`) ||
-		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) || strings.Count(string(raw), `"EnableInMainMenu":false`) != 2 {
+		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) ||
+		strings.Count(string(raw), `"EnableInMainMenu":false`) != 3 {
 		t.Fatalf("GET /web/ConfigurationPages = %d %s", status, raw)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-keys", adminAuth, nil)
@@ -185,11 +187,17 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 		!strings.Contains(string(raw), `class="page"`) {
 		t.Fatalf("GET /web/ConfigurationPage plugins fragment = %d %s", status, raw)
 	}
+	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-analytics", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-analytics.js"`) ||
+		!strings.Contains(string(raw), `class="page"`) {
+		t.Fatalf("GET /web/ConfigurationPage analytics fragment = %d %s", status, raw)
+	}
 	// The controller module is fetched by the browser's plain module loader
 	// (no Authorization header), so this route is anonymous like the reference.
 	for _, tc := range []struct{ name, needle string }{
 		{"tinyfin-keys.js", "export default function TinyfinKeysPage"},
 		{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
+		{"tinyfin-analytics.js", "export default function TinyfinAnalyticsPage"},
 	} {
 		status, hdr, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name="+tc.name, "", nil)
 		if status != http.StatusOK || !strings.HasPrefix(hdr.Get("Content-Type"), "text/javascript") ||
@@ -440,14 +448,109 @@ func TestNativeSurfaceDisabledLeavesWebClientUnchanged(t *testing.T) {
 		t.Fatalf("shell route with -native-ui=false = %d, want 404", status)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPages?enableInMainMenu=true", adminAuth, nil)
-	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 2 ||
-		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) {
+	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 3 ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) {
 		t.Fatalf("fallback ConfigurationPages = %d %s", status, raw)
 	}
-	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js"} {
+	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js", "tinyfin-analytics.js"} {
 		status, _, _ = e.request(http.MethodGet, "/web/ConfigurationPage?name="+name, adminAuth, nil)
 		if status != http.StatusOK {
 			t.Fatalf("%s should stay reachable with -native-ui=false: %d", name, status)
 		}
+	}
+}
+
+// TestNativeAnalyticsAndTranscodeReadRoutesWired drives the read-only admin
+// analytics/transcode routes over the real cmd/tinyfin wiring: the admin
+// session sees the recorder and the actual scheduler snapshot, a non-admin
+// session is refused, and a native key with only system:read can read them.
+func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
+	e := newIntegrationEnv(t, true)
+	adminAuth := sessionAuth(e.adminSession)
+	plainAuth := sessionAuth(e.plainSession)
+
+	routes := []string{
+		"/v1/analytics/summary", "/v1/analytics/events",
+		"/v1/analytics/histograms/transcode.job.wait_ms",
+		"/v1/transcode/workers", "/v1/transcode/jobs",
+	}
+	for _, path := range routes {
+		if status, _, raw := e.request(http.MethodGet, path, "", nil); status != http.StatusUnauthorized {
+			t.Errorf("anonymous %s = %d %s", path, status, raw)
+		}
+		if status, _, raw := e.request(http.MethodGet, path, plainAuth, nil); status != http.StatusForbidden {
+			t.Errorf("non-admin %s = %d %s", path, status, raw)
+		}
+	}
+
+	status, _, raw := e.request(http.MethodGet, "/v1/analytics/summary", adminAuth, nil)
+	if status != http.StatusOK {
+		t.Fatalf("summary: %d %s", status, raw)
+	}
+	if !strings.Contains(string(raw), `"ring"`) || !strings.Contains(string(raw), `"recent_events"`) {
+		t.Fatalf("summary missing ring/recent_events: %s", raw)
+	}
+
+	status, _, raw = e.request(http.MethodGet, "/v1/transcode/workers", adminAuth, nil)
+	if status != http.StatusOK {
+		t.Fatalf("workers: %d %s", status, raw)
+	}
+	var workers struct {
+		Workers []struct {
+			ID       string `json:"id"`
+			Kind     string `json:"kind"`
+			Capacity struct {
+				CPU int `json:"cpu"`
+			} `json:"capacity"`
+		} `json:"workers"`
+	}
+	if err := json.Unmarshal(raw, &workers); err != nil {
+		t.Fatalf("decode workers: %v %s", err, raw)
+	}
+	if len(workers.Workers) == 0 || workers.Workers[0].ID != "local" || workers.Workers[0].Kind != "local" || workers.Workers[0].Capacity.CPU < 1 {
+		t.Fatalf("wired workers = %+v", workers)
+	}
+
+	status, _, raw = e.request(http.MethodGet, "/v1/transcode/jobs", adminAuth, nil)
+	if status != http.StatusOK {
+		t.Fatalf("jobs: %d %s", status, raw)
+	}
+	if !strings.Contains(string(raw), `"jobs":[]`) || !strings.Contains(string(raw), `"summary"`) {
+		t.Fatalf("jobs shape = %s", raw)
+	}
+
+	// A native key holding only system:read reads the analytics surface;
+	// the recorder counter proves the read was served through the handler.
+	status, _, raw = e.request(http.MethodPost, "/v1/keys", adminAuth, map[string]any{
+		"name": "analytics", "scopes": []string{scopes.SystemRead},
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create analytics key: %d %s", status, raw)
+	}
+	var created struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(raw, &created)
+	if created.Token == "" {
+		t.Fatalf("created key has no token: %s", raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/v1/analytics/summary", "Bearer "+created.Token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("key summary: %d %s", status, raw)
+	}
+	var summary struct {
+		Counters map[string]int64 `json:"counters"`
+	}
+	_ = json.Unmarshal(raw, &summary)
+	if summary.Counters["analytics.api.requests"] < 1 {
+		t.Fatalf("analytics.api.requests not recorded: %s", raw)
+	}
+	if strings.Contains(string(raw), created.Token) || strings.Contains(string(raw), "tfk_") {
+		t.Fatalf("summary leaked the key secret: %s", raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/v1/analytics/events?limit=5", "Bearer "+created.Token, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"events":[]`) {
+		t.Fatalf("key events: %d %s", status, raw)
 	}
 }

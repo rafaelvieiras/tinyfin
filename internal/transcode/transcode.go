@@ -336,9 +336,10 @@ type Subtitle struct {
 type Manager struct {
 	cfg Config
 
-	mu   sync.Mutex
-	jobs map[string]*Job
-	kf   kfCache
+	mu        sync.Mutex
+	jobs      map[string]*Job
+	onStopped []func(string)
+	kf        kfCache
 
 	encOnce  sync.Once
 	encoders map[string]bool
@@ -358,6 +359,43 @@ func New(cfg Config) *Manager {
 	return &Manager{
 		cfg:  cfg,
 		jobs: make(map[string]*Job),
+	}
+}
+
+// SetOnStopped registers the callback invoked once for every job that ends by
+// being stopped or expired by the idle watchdog. It replaces any callbacks
+// registered earlier. The callback runs outside the manager's locks so it can
+// touch caller bookkeeping.
+func (m *Manager) SetOnStopped(fn func(sessionID string)) {
+	m.mu.Lock()
+	if fn == nil {
+		m.onStopped = nil
+	} else {
+		m.onStopped = []func(string){fn}
+	}
+	m.mu.Unlock()
+}
+
+// AddOnStopped appends a callback invoked like SetOnStopped, without removing
+// callbacks already registered (a scheduler and the API layer both observe a
+// job ending).
+func (m *Manager) AddOnStopped(fn func(sessionID string)) {
+	if fn == nil {
+		return
+	}
+	m.mu.Lock()
+	m.onStopped = append(m.onStopped, fn)
+	m.mu.Unlock()
+}
+
+func (m *Manager) notifyStopped(sessionIDs ...string) {
+	m.mu.Lock()
+	cbs := append([]func(string){}, m.onStopped...)
+	m.mu.Unlock()
+	for _, id := range sessionIDs {
+		for _, cb := range cbs {
+			cb(id)
+		}
 	}
 }
 
@@ -473,7 +511,7 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	}
 
 	if err := cmd.Start(); err != nil {
-		logFile.Close()
+		_ = logFile.Close()
 		cancel()
 		os.RemoveAll(jobDir)
 		return nil, fmt.Errorf("transcode: start ffmpeg: %w", err)
@@ -509,7 +547,7 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	}
 	go func() {
 		waitErr := cmd.Wait()
-		logFile.Close()
+		_ = logFile.Close()
 		if waitErr != nil && (hardwareEncode || hardwareToneMap) && jobCtx.Err() == nil {
 			waitErr = m.fallbackHardwareEncode(job, req, hardwarePlan, waitErr)
 		}
@@ -580,7 +618,7 @@ func (m *Manager) fallbackHardwareEncode(job *Job, req Request, plan hardwareEnc
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
-		logFile.Close()
+		_ = logFile.Close()
 		return fmt.Errorf("%v; fallback start: %w", cause, err)
 	}
 	job.mu.Lock()
@@ -588,7 +626,7 @@ func (m *Manager) fallbackHardwareEncode(job *Job, req Request, plan hardwareEnc
 	job.paused = false
 	job.mu.Unlock()
 	waitErr := cmd.Wait()
-	logFile.Close()
+	_ = logFile.Close()
 	return waitErr
 }
 
@@ -658,6 +696,25 @@ func (m *Manager) Stop(sessionID string) {
 	}
 
 	teardown(job)
+	m.notifyStopped(sessionID)
+}
+
+// StopAll stops every job this manager still tracks and removes their output
+// directories. Worker shutdown uses it so no ffmpeg child outlives the worker.
+func (m *Manager) StopAll() {
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.jobs))
+	jobs := make([]*Job, 0, len(m.jobs))
+	for id, j := range m.jobs {
+		ids = append(ids, id)
+		jobs = append(jobs, j)
+		delete(m.jobs, id)
+	}
+	m.mu.Unlock()
+	for _, j := range jobs {
+		teardown(j)
+	}
+	m.notifyStopped(ids...)
 }
 
 // killIdle ends the job once the client has not asked for anything for the
@@ -702,6 +759,7 @@ func (m *Manager) stopIfCurrent(job *Job) {
 	m.mu.Unlock()
 	if ok {
 		teardown(job)
+		m.notifyStopped(job.sessionID)
 	}
 }
 

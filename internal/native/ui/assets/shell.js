@@ -6,6 +6,7 @@
 const PAGES = [
     { name: 'tinyfin-keys', label: 'API keys' },
     { name: 'tinyfin-plugins', label: 'Plugins' },
+    { name: 'tinyfin-analytics', label: 'Analytics' },
 ];
 const KEYS_PAGE_NAME = 'tinyfin-keys';
 const PAGE_HASH = '#/configurationpage?name=' + encodeURIComponent(KEYS_PAGE_NAME);

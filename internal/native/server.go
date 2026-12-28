@@ -11,6 +11,8 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
+	"github.com/rafaelvieiras/tinyfin/internal/telemetry"
+	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
 
 // PolicySource answers which native scopes a user can grant (docs/17).
@@ -54,22 +56,32 @@ type Config struct {
 	// answers 404; the served jellyfin-web client is then byte-for-byte as
 	// it is without this feature.
 	UIEnabled bool
+	// Telemetry is the shared in-process recorder exposed by the read-only
+	// /v1/analytics/* routes (docs/24). Nil creates an empty bounded recorder
+	// so a server assembled without telemetry still answers the documented
+	// zero/empty shapes.
+	Telemetry *telemetry.Recorder
+	// TranscodeSnapshots returns a consistent scheduler view for the
+	// read-only /v1/transcode/* routes. Nil serves empty arrays.
+	TranscodeSnapshots func() transcode.SchedulerSnapshot
 }
 
 // Server is the native /v1 surface. Construct with New.
 type Server struct {
-	store            storage.Store
-	policy           PolicySource
-	now              func() time.Time
-	usage            *usageTracker
-	usageRetention   time.Duration
-	usageKeepPerKey  int
-	revokedRetention time.Duration
-	pruneInterval    time.Duration
-	uiEnabled        bool
-	plugins          *pluginregistry.Registry
-	pluginsManager   *pluginmanager.Manager
-	pluginFallback   func(pluginID string) (apiKey, rawConfig string)
+	store              storage.Store
+	policy             PolicySource
+	now                func() time.Time
+	usage              *usageTracker
+	usageRetention     time.Duration
+	usageKeepPerKey    int
+	revokedRetention   time.Duration
+	pruneInterval      time.Duration
+	uiEnabled          bool
+	plugins            *pluginregistry.Registry
+	pluginsManager     *pluginmanager.Manager
+	pluginFallback     func(pluginID string) (apiKey, rawConfig string)
+	telemetry          *telemetry.Recorder
+	transcodeSnapshots func() transcode.SchedulerSnapshot
 }
 
 // New builds a native Server.
@@ -86,18 +98,23 @@ func New(cfg Config) *Server {
 	if cfg.RevokedRetention <= 0 {
 		cfg.RevokedRetention = 90 * 24 * time.Hour
 	}
+	if cfg.Telemetry == nil {
+		cfg.Telemetry = telemetry.NewRecorder(0)
+	}
 	s := &Server{
-		store:            cfg.Store,
-		policy:           cfg.Policy,
-		now:              cfg.Now,
-		usageRetention:   cfg.UsageRetention,
-		usageKeepPerKey:  cfg.UsageKeepPerKey,
-		revokedRetention: cfg.RevokedRetention,
-		pruneInterval:    24 * time.Hour,
-		uiEnabled:        cfg.UIEnabled,
-		plugins:          cfg.Plugins,
-		pluginsManager:   cfg.PluginsManager,
-		pluginFallback:   cfg.PluginFallbackConfig,
+		store:              cfg.Store,
+		policy:             cfg.Policy,
+		now:                cfg.Now,
+		usageRetention:     cfg.UsageRetention,
+		usageKeepPerKey:    cfg.UsageKeepPerKey,
+		revokedRetention:   cfg.RevokedRetention,
+		pruneInterval:      24 * time.Hour,
+		uiEnabled:          cfg.UIEnabled,
+		plugins:            cfg.Plugins,
+		pluginsManager:     cfg.PluginsManager,
+		pluginFallback:     cfg.PluginFallbackConfig,
+		telemetry:          cfg.Telemetry,
+		transcodeSnapshots: cfg.TranscodeSnapshots,
 	}
 	if s.plugins == nil {
 		s.plugins = pluginregistry.New()
@@ -215,6 +232,37 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			return s.routeKeysCreate(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET, POST"
+	case "/v1/analytics/summary":
+		if method == http.MethodGet {
+			return s.routeAnalyticsSummary(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/events":
+		if method == http.MethodGet {
+			return s.routeAnalyticsEvents(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/transcode/workers":
+		if method == http.MethodGet {
+			return s.routeTranscodeWorkers(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/transcode/jobs":
+		if method == http.MethodGet {
+			return s.routeTranscodeJobs(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	}
+	const histogramPrefix = "/v1/analytics/histograms/"
+	if strings.HasPrefix(path, histogramPrefix) {
+		rest := strings.TrimPrefix(path, histogramPrefix)
+		if rest == "" || strings.Contains(rest, "/") {
+			return nil, http.StatusNotFound, ""
+		}
+		if method == http.MethodGet {
+			return s.routeAnalyticsHistogram(rest), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
 	}
 	const packagePrefix = "/v1/plugins/packages/"
 	if strings.HasPrefix(path, packagePrefix) {

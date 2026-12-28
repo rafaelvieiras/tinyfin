@@ -37,6 +37,37 @@ func (s *Server) noteHLSEncoding(key string, q url.Values) {
 	s.encodings.hls[key] = ps
 }
 
+// rememberHLSSession records (or restores) the job key serving a play
+// session's current HLS track. The scheduler's stop callback forgets entries
+// for a replaced job, so the caller re-records the mapping after a new job
+// starts.
+func (s *Server) rememberHLSSession(itemID, key string, q url.Values) {
+	ps := q.Get("playsessionid")
+	if ps == "" {
+		return
+	}
+	s.encMu.Lock()
+	if s.hlsSessions == nil {
+		s.hlsSessions = map[string]string{}
+	}
+	s.hlsSessions[itemID+"|"+ps] = key
+	s.encMu.Unlock()
+}
+
+// forgetHLSEncoding removes the bookkeeping of a job that has ended (stopped
+// or idle-expired) so abandoned play sessions do not accumulate map entries
+// for the life of the process.
+func (s *Server) forgetHLSEncoding(key string) {
+	s.encMu.Lock()
+	defer s.encMu.Unlock()
+	delete(s.encodings.hls, key)
+	for sk, k := range s.hlsSessions {
+		if k == key {
+			delete(s.hlsSessions, sk)
+		}
+	}
+}
+
 // trackProgressiveEncoding ties a progressive transcode to its play session:
 // the returned context is canceled when the session is killed, release forgets
 // the encode once the response is over. A request without a play session is
@@ -76,14 +107,6 @@ func (s *Server) killEncodings(playSession string) int {
 			delete(s.encodings.hls, k)
 		}
 	}
-	for id, p := range s.encodings.prog {
-		if p.session == ps {
-			cancels = append(cancels, p.cancel)
-			delete(s.encodings.prog, id)
-		}
-	}
-	s.encMu.Unlock()
-	s.hlsMu.Lock()
 	for sk, k := range s.hlsSessions {
 		for _, dead := range keys {
 			if k == dead {
@@ -91,7 +114,13 @@ func (s *Server) killEncodings(playSession string) int {
 			}
 		}
 	}
-	s.hlsMu.Unlock()
+	for id, p := range s.encodings.prog {
+		if p.session == ps {
+			cancels = append(cancels, p.cancel)
+			delete(s.encodings.prog, id)
+		}
+	}
+	s.encMu.Unlock()
 	for _, k := range keys {
 		s.transcode.Stop(k)
 	}

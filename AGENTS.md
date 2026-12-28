@@ -113,7 +113,11 @@ All six are in the [README](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md):
 Wire compatibility is the product (principle 4), which makes every deliberate
 difference from the reference server a decision that has to be written down —
 otherwise nobody can tell a decision from a bug, and the next contributor
-"fixes" it back.
+"fixes" it back. This includes **features and behavior the reference has no
+equivalent for**: new routes, dashboard pages, background jobs, schedulers,
+telemetry surfaces, limits, quotas, operator flags or defaults that change what
+a client or operator observes are divergences too and belong in the same file.
+No new feature is exempt from this check.
 
 [`docs/13-divergences.md`](docs/13-divergences.md) is the one index of them. A
 change that **introduces, changes or removes** a divergence updates that file in
@@ -130,15 +134,42 @@ names its ID there:
   an order the reference derives from something the files do not show) belongs
   in section B with a `DIV-<n>` ID — nothing fails if it drifts, so it needs the
   entry and a human reading it;
-- something the reference has **no equivalent for** at all (a generated library
-  picture, an extra field on a push) belongs in section C, with the decision-log
-  entry or spec note it came from.
+- something the reference has **no equivalent for** at all — a new feature or
+  surface such as a generated library picture, an extra field on a push, the
+  native API, the transcode scheduler/workers or admin telemetry — belongs in
+  section C, with the decision-log entry or spec note it came from.
+
+Before committing any new feature, check whether the reference server behaves
+the same way; if it does not, or has nothing equivalent, add or update its
+entry in `docs/13-divergences.md` in that commit. If the comparison was not
+measured, write that down in the entry instead of leaving the feature
+unlisted.
 
 Choosing the reference's own defective behavior "for compatibility" is not an
 option either: assert the correct behavior, record the divergence, and move on.
 Not implemented is a different thing from divergent — gaps live in
 [`docs/11`](docs/11-jellyfin-web-route-coverage.md)'s route table and the
 contract specs' "Known differences" sections, not here.
+
+## Telemetry and analytics are part of done
+
+The admin analytics panel is planned but not built yet. Every new feature or
+background operation must be born with its telemetry so the panel can show a
+complete, detailed view when it arrives:
+
+- add its lifecycle events and metrics to the single catalog in
+  `internal/telemetry/events.go` with descriptions and units;
+- emit them from the production code (`Emit`/`Inc`/`Gauge`/`Observe`), never
+  with an ad-hoc string name;
+- assert them in a Go test; `go test ./internal/telemetry` is the ratchet and
+  fails when a name is undeclared, unemitted or untested;
+- update [`docs/24-telemetry-analytics.md`](docs/24-telemetry-analytics.md)
+  with the contract when it changes; no analytics HTTP route or UI is added
+  without its own decision/divergence entry.
+
+Never put secrets, token values, API keys, media paths, request bodies or
+credential-bearing URLs in a telemetry event or metric. Keep cardinality and
+memory bounded; do not add unbounded maps/history.
 
 ## Clean-room requirement
 
@@ -228,5 +259,8 @@ ships (a Tinyfin deployment's own `/web`) — treat it as generating a hypothesi
 | Concrete memory/performance targets and why | [`docs/09-memory-and-performance-goals.md`](docs/09-memory-and-performance-goals.md) |
 | Delivery order | [`docs/10-roadmap.md`](docs/10-roadmap.md) |
 | Where does Tinyfin deliberately differ from the reference, and why? | [`docs/13-divergences.md`](docs/13-divergences.md) |
+| How do the transcode scheduler and workers admit and route jobs? | [`docs/23-transcode-scheduler.md`](docs/23-transcode-scheduler.md) |
+| What telemetry/analytics contract must every feature satisfy? | [`docs/24-telemetry-analytics.md`](docs/24-telemetry-analytics.md) |
+| How is the advisory vxlint CI pilot configured and promoted? | [`docs/25-vxlint-pilot.md`](docs/25-vxlint-pilot.md) |
 | What does each control on the Networking page do, and how does a client find this server without typing its address? | [`docs/16-networking-page.md`](docs/16-networking-page.md) |
 | What's actually done so far | [`ROADMAP.md`](ROADMAP.md) |

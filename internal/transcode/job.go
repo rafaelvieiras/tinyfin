@@ -3,6 +3,7 @@ package transcode
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -27,6 +28,7 @@ type Job struct {
 	pid            int    // ffmpeg's pid, for the throttle pair's signals
 	ctx            context.Context
 	cancel         context.CancelFunc
+	remote         *remoteJob // non-nil when the job runs on a remote worker
 
 	mu          sync.Mutex
 	done        bool
@@ -73,6 +75,9 @@ func (j *Job) StartTicks() int64 { return j.startTicks }
 // writing (the one ffmpeg is on, maybe not yet complete), or -1 when none
 // exists.
 func (j *Job) Written(ext string) int {
+	if j.remote != nil {
+		return j.remote.written(j, ext)
+	}
 	last := -1
 	for n := j.startNumber; ; n++ {
 		if _, err := os.Stat(filepath.Join(j.dir, fmt.Sprintf("seg_%05d.%s", n, ext))); err != nil {
@@ -82,6 +87,38 @@ func (j *Job) Written(ext string) int {
 	}
 }
 
+// ReadPlaylist returns the media playlist bytes. On a remote job the bytes
+// are fetched from the owning worker; os.ErrNotExist means ffmpeg has not
+// written it yet. This is the transport-agnostic replacement for reading
+// PlaylistPath directly in the API layer.
+func (j *Job) ReadPlaylist() ([]byte, error) {
+	if j.remote != nil {
+		return j.remote.readPlaylist(j)
+	}
+	return os.ReadFile(j.PlaylistPath())
+}
+
+// FileExists reports whether the job directory currently holds name. On a
+// remote job it performs a HEAD against the worker's file endpoint.
+func (j *Job) FileExists(name string) bool {
+	if j.remote != nil {
+		return j.remote.fileExists(j, name)
+	}
+	_, err := os.Stat(filepath.Join(j.dir, name))
+	return err == nil
+}
+
+// ServeFile serves one playlist/segment file to w, forwarding range and
+// conditional headers to the owning worker for a remote job. It returns a
+// non-nil error only when the transport failed before writing a response.
+func (j *Job) ServeFile(w http.ResponseWriter, r *http.Request, name string) error {
+	if j.remote != nil {
+		return j.remote.serveFile(w, r, j, name)
+	}
+	http.ServeFile(w, r, filepath.Join(j.dir, name))
+	return nil
+}
+
 // Touch records that the client asked for something from this job. The idle
 // watchdog (Manager.killIdle) ends a job no request has touched for its idle
 // window, so a client that closes the tab, loses the network or pauses forever
@@ -89,7 +126,11 @@ func (j *Job) Written(ext string) int {
 func (j *Job) Touch() {
 	j.mu.Lock()
 	j.lastRequest = time.Now()
+	remote := j.remote
 	j.mu.Unlock()
+	if remote != nil {
+		remote.touch(j)
+	}
 }
 
 // Idle is how long it has been since the client last asked for something from
@@ -110,6 +151,9 @@ func (j *Job) SessionID() string {
 // encoding, or have been asked to stop but not yet torn down — callers
 // waiting on output (e.g. for PlaylistPath to appear) should keep polling.
 func (j *Job) Done() bool {
+	if j.remote != nil {
+		return j.remote.done(j)
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.done
@@ -122,6 +166,9 @@ func (j *Job) Done() bool {
 // instead of waiting for a file that will never arrive, per docs/07's
 // requirement that this role tear itself down cleanly rather than hang.
 func (j *Job) Err() error {
+	if j.remote != nil {
+		return j.remote.err(j)
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.exitErr

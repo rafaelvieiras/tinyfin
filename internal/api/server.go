@@ -35,6 +35,7 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scan"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
+	"github.com/rafaelvieiras/tinyfin/internal/telemetry"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 	"github.com/rafaelvieiras/tinyfin/internal/trickplay"
 )
@@ -98,6 +99,32 @@ type Config struct {
 	// subtitles in (internal/transcode.Config.FontsDir). Empty means the
 	// system fonts through fontconfig.
 	TranscodeFontsDir string
+
+	// TranscodeWorkers is the comma-separated list of remote worker base
+	// URLs (docs/23). Empty registers the embedded local worker.
+	TranscodeWorkers []string
+
+	// TranscodeSecret is the shared bearer secret sent to remote workers.
+	// Never logged. Required when TranscodeWorkers is non-empty.
+	TranscodeSecret string
+
+	// TranscodeCapacityCPU/GPU configure each worker's advertised capacity
+	// (docs/23). CPU 0 means the embedded local worker uses NumCPU; negative
+	// means unlimited. GPU defaults to 0.
+	TranscodeCapacityCPU int
+	TranscodeCapacityGPU int
+
+	// TranscodeMaxPerUser bounds running jobs per owner. Zero uses the
+	// scheduler default (3); negative disables the quota.
+	TranscodeMaxPerUser int
+
+	// TranscodeQueueTimeout bounds admission wait before ErrBusy/503. Zero
+	// uses the scheduler default (15s).
+	TranscodeQueueTimeout time.Duration
+
+	// Telemetry is the recorder used by the scheduler and future analytics
+	// endpoints (docs/24). Nil creates a new bounded recorder in NewServer.
+	Telemetry *telemetry.Recorder
 
 	// TMDBAPIKey configures internal/scan's metadata.Provider (Phase 3,
 	// docs/08 and docs/00-decision-log.md's D3) as a metadata.TMDBProvider.
@@ -237,17 +264,20 @@ type Server struct {
 	store     storage.Store
 	cfg       Config
 	mux       *http.ServeMux
-	transcode *transcode.Manager
-	// hlsSessions maps "<item>|<PlaySessionId>" to the transcode job key it
-	// is currently served from, so that a change of audio or subtitle
-	// track in a session stops the job of the track it replaces.
-	hlsMu       sync.Mutex
+	transcode *transcode.Scheduler
+	telemetry *telemetry.Recorder
+	// encMu guards encodings (the play session of each running encode) and
+	// hlsSessions ("<item>|<PlaySessionId>" -> the transcode job key it is
+	// currently served from, so a change of track in a session stops the old
+	// job).
+	encMu       sync.Mutex
+	encodings   activeEncodings
 	hlsSessions map[string]string
-	// encMu guards encodings: the play session of each running encode
-	// (active_encodings.go).
-	encMu     sync.Mutex
-	encodings activeEncodings
-	scanner   *scan.Scanner
+	// jobStripes serializes the lookup/start/replace path for the same HLS
+	// job key without a global lock: queue admission may wait, and requests
+	// for other keys/users must not block behind it.
+	jobStripes [64]sync.Mutex
+	scanner    *scan.Scanner
 	// imageCache holds copies of the images already served (imagecache.go);
 	// nil when the cache is disabled.
 	imageCache *imageCache
@@ -345,20 +375,68 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		})
 	}
 
+	telemetryRecorder := cfg.Telemetry
+	if telemetryRecorder == nil {
+		telemetryRecorder = telemetry.NewRecorder(0)
+	}
+	localTranscode := transcode.New(transcode.Config{
+		FFmpegPath: cfg.TranscodeFFmpegPath,
+		FontsDir:   cfg.TranscodeFontsDir,
+		KeyFrames:  keyFrameStore{store: store},
+		// job output lives under the data directory, beside the stills
+		// and the cache, the way the reference keeps its transcodes
+		// inside its own config volume rather than in a temporary
+		// directory nobody owns (issue #78 sweeps them at startup)
+		WorkDir: cfg.DataDir,
+	})
+	var workers []transcode.Worker
+	if len(cfg.TranscodeWorkers) == 0 {
+		cpu := cfg.TranscodeCapacityCPU
+		if cpu == 0 {
+			cpu = transcode.DefaultCPUCapacity()
+		}
+		workers = append(workers, transcode.NewLocalWorker("local", localTranscode, transcode.Capacity{
+			CPU: cpu,
+			GPU: cfg.TranscodeCapacityGPU,
+		}))
+	} else {
+		if cfg.TranscodeSecret == "" {
+			log.Printf("tinyfin: remote transcode workers configured without a transcode secret")
+		}
+		for _, baseURL := range cfg.TranscodeWorkers {
+			w, err := transcode.NewRemoteWorker(baseURL, cfg.TranscodeSecret, nil)
+			if err != nil {
+				log.Printf("tinyfin: transcode worker unavailable: %v", err)
+				continue
+			}
+			workers = append(workers, w)
+		}
+		if len(workers) == 0 {
+			log.Printf("tinyfin: no remote transcode worker reachable; using the embedded local worker")
+			cpu := cfg.TranscodeCapacityCPU
+			if cpu == 0 {
+				cpu = transcode.DefaultCPUCapacity()
+			}
+			workers = append(workers, transcode.NewLocalWorker("local", localTranscode, transcode.Capacity{
+				CPU: cpu,
+				GPU: cfg.TranscodeCapacityGPU,
+			}))
+		}
+	}
+	scheduler := transcode.NewScheduler(transcode.SchedulerConfig{
+		Workers:      workers,
+		MaxPerUser:   cfg.TranscodeMaxPerUser,
+		QueueTimeout: cfg.TranscodeQueueTimeout,
+		Telemetry:    telemetryRecorder,
+		LocalManager: localTranscode,
+	})
+
 	s := &Server{
-		store: store,
-		cfg:   cfg,
-		mux:   http.NewServeMux(),
-		transcode: transcode.New(transcode.Config{
-			FFmpegPath: cfg.TranscodeFFmpegPath,
-			FontsDir:   cfg.TranscodeFontsDir,
-			KeyFrames:  keyFrameStore{store: store},
-			// job output lives under the data directory, beside the stills
-			// and the cache, the way the reference keeps its transcodes
-			// inside its own config volume rather than in a temporary
-			// directory nobody owns (issue #78 sweeps them at startup)
-			WorkDir: cfg.DataDir,
-		}),
+		store:     store,
+		cfg:       cfg,
+		mux:       http.NewServeMux(),
+		transcode: scheduler,
+		telemetry: telemetryRecorder,
 		scanner: scan.New(store, providerManager, scan.Config{
 			FFprobePath:      cfg.ScanFFprobePath,
 			ImageDir:         cfg.ScanImageDir,
@@ -401,6 +479,7 @@ func NewServer(store storage.Store, cfg Config) *Server {
 	// gone, so a directory that exists here is a film's worth of segments
 	// nobody will ever serve (issue #78; the reference sweeps them from a
 	// scheduled task instead)
+	s.transcode.AddOnStopped(s.forgetHLSEncoding)
 	if err := s.transcode.SweepOrphans(); err != nil {
 		log.Printf("transcode: leftover job directories were not swept: %v", err)
 	}
@@ -438,6 +517,9 @@ func (s *Server) Shutdown() {
 		return
 	}
 	s.baseCancel()
+	if s.transcode != nil {
+		s.transcode.Close()
+	}
 	s.closeDiscovery()
 	s.scanState.cancelAll()
 	s.chapterimg.CancelTask()
@@ -463,6 +545,25 @@ func (s *Server) Shutdown() {
 			}
 		}
 	})
+}
+
+// Telemetry returns the shared in-process recorder the native analytics
+// routes read (docs/24).
+func (s *Server) Telemetry() *telemetry.Recorder {
+	if s == nil {
+		return nil
+	}
+	return s.telemetry
+}
+
+// TranscodeSnapshot returns a consistent snapshot of the scheduler/queue
+// state for the native transcode read routes (docs/23, docs/24). A nil
+// scheduler answers an empty snapshot.
+func (s *Server) TranscodeSnapshot() transcode.SchedulerSnapshot {
+	if s == nil || s.transcode == nil {
+		return transcode.SchedulerSnapshot{GeneratedAt: time.Now().UTC()}
+	}
+	return s.transcode.Snapshot()
 }
 
 // scanRun is one library scan in the current batch: which library it reads,

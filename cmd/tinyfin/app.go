@@ -48,7 +48,9 @@ func buildApp(store storage.Store, cfg api.Config, webDir string, nativeUI bool)
 		PluginFallbackConfig: func(string) (string, string) {
 			return cfg.TMDBAPIKey, cfg.MetadataPluginConfig
 		},
-		UIEnabled: nativeUI,
+		Telemetry:          apiSrv.Telemetry(),
+		TranscodeSnapshots: apiSrv.TranscodeSnapshot,
+		UIEnabled:          nativeUI,
 	})
 	apiSrv.SetNative(nativeSrv)
 

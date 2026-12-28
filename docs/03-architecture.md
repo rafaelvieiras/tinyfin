@@ -65,6 +65,11 @@ a store the API/metadata role reads and writes, implemented in-process by defaul
   deployment this is trivially true (same filesystem). In a split deployment, it means shared
   network storage or object storage — not a Tinyfin-specific requirement, the same constraint
   every distributed transcoding setup for any media server has.
+- The API/metadata role owns the admission scheduler (per-worker capacity, fair per-owner queue,
+  per-user quota) and proxies remote workers' playlist/segment bytes; the worker role is also
+  available as a standalone process (`-transcode-worker`). Full contract:
+  [`23-transcode-scheduler.md`](23-transcode-scheduler.md) (D24). Telemetry emitted by both roles
+  follows [`24-telemetry-analytics.md`](24-telemetry-analytics.md) (D25).
 
 ## Storage layer
 

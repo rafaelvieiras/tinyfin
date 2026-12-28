@@ -304,18 +304,16 @@ re-arms a 60-second timer on every request and kills the job when it fires, whet
 suspended by the throttler. This server counts any playlist, initialization-segment or segment request
 (`Job.Touch`) and, on the same 60 seconds, resumes a throttled encoder, kills it and removes the directory
 (`Manager.killIdle`). A suspended abandoned job therefore lives 60 s here against roughly eight and a half
-minutes there, where the throttler keeps re-arming the timer — the only observable difference, recorded in
-`playback.encodings.R3`. A client that comes back is served as if it had stopped the play session itself: the
-next segment request starts a new job at that position (`playback.encodings.R2`).
+minutes there, where the throttler keeps re-arming the timer — recorded in `playback.encodings.R3`. A client
+that comes back is served as if it had stopped the play session itself: the next segment request starts a new
+job at that position (`playback.encodings.R2`).
 
-Because this role is stateless per request (`02`, `03`), nothing about scaling it out later
-requires touching the decision logic above it — adding a second transcode worker is a deployment
-change, not a code change, exactly per decision **D6**.
-
-## Trickplay
-
-Seek-preview thumbnails, pre-generated after the scan and served as sprite sheets — this is a
-scan-time concern more than a playback-time one. Implemented in `internal/trickplay` (behavior in
-`contract/specs/trickplay.md`): opt-in per library, one single-threaded ffmpeg at a time by default
-(`-trickplay-concurrency`), incremental by file size and mtime, stored under `<data dir>/trickplay`.
-Hardware acceleration is not used.
+Three lifecycle guards keep abandoned streams from piling up. `POST /Sessions/Playing/Stopped` ends the HLS
+jobs (video and audio) and progressive streams of the report's `PlaySessionId` immediately (the job key carries
+the item, device, session and stream parameters, so the item id alone is not the job key);
+`DELETE /Videos/ActiveEncodings` ends a session's jobs the same way (`playback.encodings.R1`). The
+active-encoding and per-session maps drop an entry as soon as its job stops or expires through the idle
+watchdog. Concurrent HLS/audio-HLS execution is admitted by the scheduler in
+[`23-transcode-scheduler.md`](23-transcode-scheduler.md): per-worker capacity, a fair per-owner queue and a
+per-user running quota replace the single-process cap (D24, `DIV-62`/`DIV-63`). The reference has no
+scheduler, worker pool or quota; its 60-second idle timer is the only limit beyond the host hardware.

@@ -101,3 +101,14 @@ detail metadata table, write-only TMDB settings dialog, confirmed restart,
 upload/toggle/uninstall, repositories and catalog install/revisions with a
 local manifest server, and mocked failed/disabled/empty/error states with
 desktop and mobile overflow checks.
+
+## Analytics page (`native-analytics.spec.ts`)
+
+`tests/native-analytics.spec.ts` drives the read-only analytics page
+(`docs/24-telemetry-analytics.md`, `docs/17-native-api.md`) against the same
+jellyfin-web build: the Tinyfin drawer group's Advanced -> Analytics link and
+`aria-current="page"`, the empty state from the real server's in-memory
+telemetry, mocked overview/workers/jobs/owner-quota/event/histogram responses,
+event-type filtering and `next_cursor` Load more, an endpoint error with Retry
+and partial failure isolation, the 403 forbidden message, the sign-in state
+when no session token is stored, and a mobile viewport overflow check.
