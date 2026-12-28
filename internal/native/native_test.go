@@ -178,7 +178,7 @@ func (e *nativeTestEnv) do(method, path, authHeader string, body any) (int, http
 	if err != nil {
 		e.t.Fatalf("%s %s: %v", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, resp.Header, raw
 }
@@ -256,7 +256,7 @@ func TestNativeAuthRefusals(t *testing.T) {
 			t.Fatalf("%s: %v", h, err)
 		}
 		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized || decodeProblem(t, raw).Code != CodeCredentialNotAccepted {
 			t.Errorf("%s: %d %s", h, resp.StatusCode, raw)
 		}

@@ -128,7 +128,7 @@ func NewRemoteWorker(baseURL, secret string, client *http.Client) (*RemoteWorker
 	if err != nil {
 		return nil, fmt.Errorf("transcode: worker %s: %w", baseURL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("transcode: worker %s: capacity HTTP %d", baseURL, resp.StatusCode)
 	}
@@ -180,7 +180,7 @@ func (w *RemoteWorker) Start(ctx context.Context, key string, req Request) (*Job
 	if err != nil {
 		return nil, fmt.Errorf("transcode: worker %s start %s: %w", w.id, key, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		return nil, startHTTPError(resp)
 	}
@@ -196,8 +196,8 @@ func (w *RemoteWorker) Stop(key string) {
 	}
 	resp, err := w.client.Do(req)
 	if err == nil {
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 	}
 }
 
@@ -219,8 +219,8 @@ func (w *RemoteWorker) Healthy(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("worker %s capacity HTTP %d", w.id, resp.StatusCode)
 	}

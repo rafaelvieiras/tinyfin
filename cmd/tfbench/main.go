@@ -60,17 +60,17 @@ func parseFlags(args []string) (config, bool, error) {
 	fs.BoolVar(&cfg.keepTemp, "keep-temp", false, "keep the temporary fixture/data directory for inspection")
 	fs.Usage = func() {
 		out := fs.Output()
-		fmt.Fprintln(out, "Usage: tfbench [flags]")
-		fmt.Fprintln(out, "")
-		fmt.Fprintln(out, "Repeatable benchmark harness for the Tinyfin server binary, synthetic ffmpeg fixtures")
-		fmt.Fprintln(out, "and real playback/HLS requests. Progress goes to stderr; results to -out and -summary.")
-		fmt.Fprintln(out, "")
-		fmt.Fprintln(out, "Scenarios:")
+		_, _ = fmt.Fprintln(out, "Usage: tfbench [flags]")
+		_, _ = fmt.Fprintln(out, "")
+		_, _ = fmt.Fprintln(out, "Repeatable benchmark harness for the Tinyfin server binary, synthetic ffmpeg fixtures")
+		_, _ = fmt.Fprintln(out, "and real playback/HLS requests. Progress goes to stderr; results to -out and -summary.")
+		_, _ = fmt.Fprintln(out, "")
+		_, _ = fmt.Fprintln(out, "Scenarios:")
 		for _, d := range scenarioRegistryFor(cfg) {
-			fmt.Fprintf(out, "  %-24s %s\n", d.Name, d.Description)
+			_, _ = fmt.Fprintf(out, "  %-24s %s\n", d.Name, d.Description)
 		}
-		fmt.Fprintln(out, "")
-		fmt.Fprintln(out, "Flags:")
+		_, _ = fmt.Fprintln(out, "")
+		_, _ = fmt.Fprintln(out, "Flags:")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -84,7 +84,7 @@ func parseFlags(args []string) (config, bool, error) {
 
 func printScenarioList(w *os.File, cfg config) {
 	for _, d := range scenarioRegistryFor(cfg) {
-		fmt.Fprintf(w, "%-24s %s\n", d.Name, d.Description)
+		_, _ = fmt.Fprintf(w, "%-24s %s\n", d.Name, d.Description)
 	}
 }
 
@@ -189,7 +189,7 @@ func runBenchmark(ctx context.Context, cfg config) int {
 	if cfg.keepTemp {
 		defer func() { fmt.Fprintln(os.Stderr, "tfbench: kept temporary directory:", tempRoot) }()
 	} else {
-		defer os.RemoveAll(tempRoot)
+		defer func() { _ = os.RemoveAll(tempRoot) }()
 	}
 
 	binPath := cfg.tinyfinBin

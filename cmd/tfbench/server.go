@@ -102,7 +102,7 @@ func startServer(ctx context.Context, opts serverOptions) (*serverProcess, error
 	cmd.Stderr = logFile
 	configureProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
-		logFile.Close()
+		_ = logFile.Close()
 		return nil, fmt.Errorf("start %s process: %w", opts.Role, err)
 	}
 	p := &serverProcess{
@@ -143,7 +143,7 @@ func waitServerReady(ctx context.Context, p *serverProcess, probePath string, ti
 		resp, err := client.Get(url)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return nil
 			}

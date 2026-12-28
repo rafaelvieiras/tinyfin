@@ -90,7 +90,7 @@ func (e *integrationEnv) login(name, password, device string) string {
 	if err != nil {
 		e.t.Fatalf("login: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		e.t.Fatalf("login %s: %d %s", name, resp.StatusCode, raw)
@@ -128,7 +128,7 @@ func (e *integrationEnv) request(method, path, authHeader string, body any) (int
 	if err != nil {
 		e.t.Fatalf("%s %s: %v", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, resp.Header, raw
 }

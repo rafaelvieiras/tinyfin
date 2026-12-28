@@ -511,7 +511,7 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	}
 
 	if err := cmd.Start(); err != nil {
-		logFile.Close()
+		_ = logFile.Close()
 		cancel()
 		os.RemoveAll(jobDir)
 		return nil, fmt.Errorf("transcode: start ffmpeg: %w", err)
@@ -547,7 +547,7 @@ func (m *Manager) Start(ctx context.Context, sessionID string, req Request) (*Jo
 	}
 	go func() {
 		waitErr := cmd.Wait()
-		logFile.Close()
+		_ = logFile.Close()
 		if waitErr != nil && (hardwareEncode || hardwareToneMap) && jobCtx.Err() == nil {
 			waitErr = m.fallbackHardwareEncode(job, req, hardwarePlan, waitErr)
 		}
@@ -618,7 +618,7 @@ func (m *Manager) fallbackHardwareEncode(job *Job, req Request, plan hardwareEnc
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
-		logFile.Close()
+		_ = logFile.Close()
 		return fmt.Errorf("%v; fallback start: %w", cause, err)
 	}
 	job.mu.Lock()
@@ -626,7 +626,7 @@ func (m *Manager) fallbackHardwareEncode(job *Job, req Request, plan hardwareEnc
 	job.paused = false
 	job.mu.Unlock()
 	waitErr := cmd.Wait()
-	logFile.Close()
+	_ = logFile.Close()
 	return waitErr
 }
 

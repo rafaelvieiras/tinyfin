@@ -60,7 +60,7 @@ func seedDatabase(ctx context.Context, dbPath string, fixtures fixtureSet, fixtu
 	if err != nil {
 		return fmt.Errorf("opening benchmark database: %w", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(benchUserPass), bcrypt.DefaultCost)
 	if err != nil {

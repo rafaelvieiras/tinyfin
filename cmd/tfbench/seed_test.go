@@ -61,7 +61,7 @@ func TestSeedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	ctx := context.Background()
 
 	for _, name := range []string{benchUserA, benchUserB} {
@@ -105,7 +105,9 @@ func TestSeedDatabase(t *testing.T) {
 			t.Errorf("item %s id = %q, want %q", def.Key, item.ID, id)
 		}
 	}
-	if benchItemID("direct-play") != benchItemID("direct-play") {
+	firstID := benchItemID("direct-play")
+	secondID := benchItemID("direct-play")
+	if firstID != secondID {
 		t.Error("benchItemID is not deterministic")
 	}
 	if benchItemID("direct-play") == benchItemID("remux") {

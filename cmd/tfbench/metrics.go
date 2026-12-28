@@ -234,5 +234,3 @@ func msPtr(d time.Duration) *float64 {
 	v := msFloat(d)
 	return &v
 }
-
-func floatPtr(v float64) *float64 { return &v }

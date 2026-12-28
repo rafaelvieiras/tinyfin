@@ -132,13 +132,6 @@ func (m *procMonitor) sample() {
 		}
 	}
 
-	var roots []int
-	if m.apiPID > 0 {
-		roots = append(roots, m.apiPID)
-	}
-	if m.workerPID > 0 {
-		roots = append(roots, m.workerPID)
-	}
 	seen := make(map[procKey]bool)
 	var count int
 	var totalRSS uint64

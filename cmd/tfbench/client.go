@@ -246,7 +246,7 @@ func (c *benchClient) do(ctx context.Context, method, target string, body []byte
 		c.recordResult(record, label, kind, 0, 0, start, time.Time{}, time.Now(), err)
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var firstByte time.Time
 	var buf bytes.Buffer

@@ -273,10 +273,6 @@ func (sc *scenarioContext) runHLSPlayback(ctx context.Context, c *benchClient, o
 	return hls, nil
 }
 
-func (sc *scenarioContext) maxSegmentsForScenario() int {
-	return sc.b.cfg.maxSegments
-}
-
 func directPlayScenario() scenarioDef {
 	return scenarioDef{
 		Name:        "direct-play",

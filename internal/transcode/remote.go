@@ -115,7 +115,7 @@ func (r *remoteJob) statusRequest(j *Job, ext string) (remoteStatus, error) {
 		r.cacheStatus(ext, remoteStatus{}, err)
 		return remoteStatus{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		err := fmt.Errorf("worker status %s: HTTP %d", j.sessionID, resp.StatusCode)
 		r.cacheStatus(ext, remoteStatus{}, err)
@@ -177,7 +177,7 @@ func (r *remoteJob) readPlaylist(j *Job) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, os.ErrNotExist
 	}
@@ -199,7 +199,7 @@ func (r *remoteJob) fileExists(j *Job, name string) bool {
 	if err != nil {
 		return false
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return resp.StatusCode == http.StatusOK
 }
 
@@ -222,7 +222,7 @@ func (r *remoteJob) serveFile(w http.ResponseWriter, req *http.Request, j *Job, 
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
 		if v := resp.Header.Get(h); v != "" {
 			w.Header().Set(h, v)
@@ -245,8 +245,8 @@ func (r *remoteJob) touch(j *Job) {
 	}
 	resp, err := r.client.Do(req)
 	if err == nil {
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 	}
 }
 
@@ -260,7 +260,7 @@ func (r *remoteJob) watch(j *Job, ticks int64) {
 	}
 	resp, err := r.client.Do(req)
 	if err == nil {
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 	}
 }

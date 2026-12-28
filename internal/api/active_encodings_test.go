@@ -149,7 +149,7 @@ func TestStoppedReportStopsThePlaySessionEncodings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("Stopped status = %d, want 204", resp.StatusCode)
 	}
