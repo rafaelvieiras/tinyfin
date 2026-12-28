@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Transcode scheduler, worker pool and fair admission (`D24`, [`docs/23`](docs/23-transcode-scheduler.md)): per-worker `{CPU,GPU}` capacity, fair round-robin per-owner queue, per-user running quota (default 3, `-transcode-max-per-user`), queue timeout (15 s, `503`), and no active-stream eviction (`DIV-62`). The default binary still runs an embedded local worker; `-transcode-workers`/`-transcode-secret` add remote workers over the internal versioned HTTP protocol, and `-transcode-worker` runs the worker role. Capacity edges are prepared for weighted job cost (`EstimateCost`). `DELETE /Videos/ActiveEncodings` and stopped reports still end a session's jobs immediately.
 - In-process telemetry recorder and analytics validation gate (`D25`, [`docs/24`](docs/24-telemetry-analytics.md)): bounded memory ring, registered event/metric catalog, scheduler/worker lifecycle events and metrics, and a Go test gate that rejects undeclared, unemitted or untested analytics names. No analytics HTTP route or UI yet.
+- Advisory `vxlint` CI pilot pinned to `vxc` v0.6.1 ([`docs/25`](docs/25-vxlint-pilot.md)): reports new findings on pull requests and pushes to `main` without blocking merges while the tool matures.
 - Tone mapping of HDR sources for SDR clients (issue #85,
   [`docs/07`](docs/07-transcoding-pipeline.md)): the Transcoding page's `EnableTonemapping`,
   algorithm/mode/range/desaturation/peak/param and QSV VPP brightness/contrast settings now drive the

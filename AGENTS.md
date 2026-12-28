@@ -261,5 +261,6 @@ ships (a Tinyfin deployment's own `/web`) — treat it as generating a hypothesi
 | Where does Tinyfin deliberately differ from the reference, and why? | [`docs/13-divergences.md`](docs/13-divergences.md) |
 | How do the transcode scheduler and workers admit and route jobs? | [`docs/23-transcode-scheduler.md`](docs/23-transcode-scheduler.md) |
 | What telemetry/analytics contract must every feature satisfy? | [`docs/24-telemetry-analytics.md`](docs/24-telemetry-analytics.md) |
+| How is the advisory vxlint CI pilot configured and promoted? | [`docs/25-vxlint-pilot.md`](docs/25-vxlint-pilot.md) |
 | What does each control on the Networking page do, and how does a client find this server without typing its address? | [`docs/16-networking-page.md`](docs/16-networking-page.md) |
 | What's actually done so far | [`ROADMAP.md`](ROADMAP.md) |

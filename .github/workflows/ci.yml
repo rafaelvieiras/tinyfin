@@ -67,6 +67,34 @@ jobs:
       - name: Coverage tracker is valid and up to date
         run: go run ./cmd/conformance coverage -check
 
+  # Advisory pilot: vxlint reports findings but never blocks a pull request or a
+  # push. Promotion to a blocking gate and the reasons it is advisory today are
+  # in docs/25-vxlint-pilot.md. The run is read-only: the action runs `vxc lint`
+  # without a fixer and never runs vxfmt.
+  vxlint:
+    name: vxlint (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+      # only-new-issues reads the pull request's patch through the API.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      # Pinned by commit, so version is required: an empty version reads the
+      # action's own tag, which a commit SHA is not. The action verifies the
+      # release archive against the release's SHA256SUMS, annotates findings
+      # and reports only new lines on pull requests and pushed commits.
+      - uses: versatile-sh/vxc@f294fdab951fa11f1544691d10059a07d6a4937c # v0.6.1
+        with:
+          version: "0.6.1"
+          only-new-issues: true
+
   release-notes:
     name: Release tooling
     runs-on: ubuntu-24.04
