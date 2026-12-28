@@ -388,6 +388,9 @@ func TestSchedulerRemoteWorkerProtocolAndFiles(t *testing.T) {
 	if !job.FileExists("seg_00000.ts") {
 		t.Fatal("remote worker segment not visible through FileExists")
 	}
+	if size, ok := job.FileSize("seg_00000.ts"); !ok || size != int64(len("segment-data")) {
+		t.Fatalf("remote segment FileSize = %d, %v; want %d, true", size, ok, len("segment-data"))
+	}
 	rw := httptest.NewRecorder()
 	rr := httptest.NewRequest(http.MethodGet, "/seg", nil)
 	if err := job.ServeFile(rw, rr, "seg_00000.ts"); err != nil {

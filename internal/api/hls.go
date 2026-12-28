@@ -676,7 +676,7 @@ func segmentContentType(name string) string {
 func waitForInitSegment(ctx context.Context, job *transcode.Job, ext string, deadline time.Time) (string, int) {
 	file := transcode.InitFileName(ext)
 	for {
-		if job.FileExists(file) {
+		if size, ok := job.FileSize(file); ok && size > 0 {
 			return file, 0
 		}
 		if job.Done() {
@@ -751,7 +751,7 @@ func rewritePlaylistSegmentQueries(playlist []byte, rawQuery string) []byte {
 func waitForPlaylist(job *transcode.Job, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if job.FileExists("main.m3u8") {
+		if size, ok := job.FileSize("main.m3u8"); ok && size > 0 {
 			return true
 		}
 		if job.Done() && job.Err() != nil {

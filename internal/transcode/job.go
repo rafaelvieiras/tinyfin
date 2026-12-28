@@ -101,11 +101,23 @@ func (j *Job) ReadPlaylist() ([]byte, error) {
 // FileExists reports whether the job directory currently holds name. On a
 // remote job it performs a HEAD against the worker's file endpoint.
 func (j *Job) FileExists(name string) bool {
+	_, ok := j.FileSize(name)
+	return ok
+}
+
+// FileSize reports the size of name in the job directory and whether it
+// exists. On a remote job it reads the Content-Length of a HEAD response.
+// Callers use the size to avoid serving a file ffmpeg has created but not
+// filled yet (the fMP4 init segment starts as an empty file).
+func (j *Job) FileSize(name string) (int64, bool) {
 	if j.remote != nil {
-		return j.remote.fileExists(j, name)
+		return j.remote.fileSize(j, name)
 	}
-	_, err := os.Stat(filepath.Join(j.dir, name))
-	return err == nil
+	info, err := os.Stat(filepath.Join(j.dir, name))
+	if err != nil {
+		return 0, false
+	}
+	return info.Size(), true
 }
 
 // ServeFile serves one playlist/segment file to w, forwarding range and

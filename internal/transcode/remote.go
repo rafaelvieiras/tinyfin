@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -187,20 +188,27 @@ func (r *remoteJob) readPlaylist(j *Job) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 }
 
-func (r *remoteJob) fileExists(j *Job, name string) bool {
+func (r *remoteJob) fileSize(j *Job, name string) (int64, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	u := j.remoteURL("/jobs/" + jobPath(j.sessionID) + "/files/" + url.PathEscape(name))
 	req, err := r.request(ctx, http.MethodHead, u, nil, "")
 	if err != nil {
-		return false
+		return 0, false
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("Content-Length")), 10, 64)
+	if err != nil || n < 0 {
+		return 0, true
+	}
+	return n, true
 }
 
 func (r *remoteJob) serveFile(w http.ResponseWriter, req *http.Request, j *Job, name string) error {
