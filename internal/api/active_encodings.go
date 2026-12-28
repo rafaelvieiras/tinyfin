@@ -37,9 +37,26 @@ func (s *Server) noteHLSEncoding(key string, q url.Values) {
 	s.encodings.hls[key] = ps
 }
 
-// forgetHLSEncoding removes the bookkeeping of a job that has ended (stopped,
-// evicted or idle-expired) so abandoned play sessions do not accumulate map
-// entries for the life of the process.
+// rememberHLSSession records (or restores) the job key serving a play
+// session's current HLS track. The scheduler's stop callback forgets entries
+// for a replaced job, so the caller re-records the mapping after a new job
+// starts.
+func (s *Server) rememberHLSSession(itemID, key string, q url.Values) {
+	ps := q.Get("playsessionid")
+	if ps == "" {
+		return
+	}
+	s.encMu.Lock()
+	if s.hlsSessions == nil {
+		s.hlsSessions = map[string]string{}
+	}
+	s.hlsSessions[itemID+"|"+ps] = key
+	s.encMu.Unlock()
+}
+
+// forgetHLSEncoding removes the bookkeeping of a job that has ended (stopped
+// or idle-expired) so abandoned play sessions do not accumulate map entries
+// for the life of the process.
 func (s *Server) forgetHLSEncoding(key string) {
 	s.encMu.Lock()
 	defer s.encMu.Unlock()

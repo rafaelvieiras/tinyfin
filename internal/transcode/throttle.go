@@ -53,7 +53,11 @@ func (j *Job) WatchClientPosition(ticks int64) {
 	if ticks > j.clientTicks {
 		j.clientTicks = ticks
 	}
+	remote := j.remote
 	j.mu.Unlock()
+	if remote != nil {
+		remote.watch(j, ticks)
+	}
 }
 
 // encoderTicks is how far the encoder has got: the end of the last segment it

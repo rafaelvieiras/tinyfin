@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -290,7 +288,9 @@ func (s *Server) serveAudioSegment(w http.ResponseWriter, r *http.Request, file 
 	if strings.HasSuffix(file, ".ts") {
 		w.Header().Set("Content-Type", "video/mp2t")
 	}
-	http.ServeFile(w, r, filepath.Join(job.Dir(), file))
+	if err := job.ServeFile(w, r, file); err != nil {
+		http.Error(w, "Error processing request.", http.StatusBadGateway)
+	}
 }
 
 func (s *Server) ensureAudioJob(r *http.Request, item storage.Item, t audioTarget, br int, q url.Values) (*transcode.Job, error) {
@@ -302,10 +302,11 @@ func (s *Server) ensureAudioJob(r *http.Request, item storage.Item, t audioTarge
 	if seg == "" {
 		seg = "ts"
 	}
-	return s.transcode.Start(r.Context(), key, transcode.Request{
+	req := transcode.Request{
 		InputPath: item.Path, VideoCodec: "none", AudioCodec: t.encoder, AudioBitrate: br, Container: seg,
 		Encoding: s.encoderSettings(r.Context()),
-	})
+	}
+	return s.transcode.StartFor(r.Context(), s.transcodeSpec(r, key, string(item.ID), req))
 }
 
 // handleAudioHLSMaster is GET /Audio/{itemId}/master.m3u8, the TranscodingUrl
@@ -329,14 +330,14 @@ func (s *Server) handleAudioHLSPlaylist(w http.ResponseWriter, r *http.Request) 
 	t, br := audioHLSParams(q)
 	job, err := s.ensureAudioJob(r, item, t, br, q)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		writeTranscodeError(w, err)
 		return
 	}
 	if !waitForPlaylist(job, hlsPlaylistWaitTimeout) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	playlist, err := os.ReadFile(job.PlaylistPath())
+	playlist, err := job.ReadPlaylist()
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return

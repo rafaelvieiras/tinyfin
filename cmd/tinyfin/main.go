@@ -24,6 +24,7 @@ import (
 	"github.com/rafaelvieiras/tinyfin/internal/logfile"
 	"github.com/rafaelvieiras/tinyfin/internal/plugin/bundled"
 	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
+	"github.com/rafaelvieiras/tinyfin/internal/transcode"
 )
 
 // envOrDefault reads key from the environment, falling back to def if
@@ -42,6 +43,28 @@ func envInt(key string, def int) int {
 	if v := os.Getenv(key); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			return n
+		}
+	}
+	return def
+}
+
+// envIntAllowNegative is envInt for flags where negative has a meaning
+// (unlimited capacities, unlimited per-user quota).
+func envIntAllowNegative(key string, def int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+// envDuration reads a time.Duration env var, falling back to def when unset
+// or invalid.
+func envDuration(key string, def time.Duration) time.Duration {
+	if v := os.Getenv(key); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
 		}
 	}
 	return def
@@ -112,9 +135,25 @@ func main() {
 	fontsDir := flag.String("fonts-dir", envOrDefault("TINYFIN_FONTS_DIR", ""),
 		"directory of fonts for burned-in text subtitles (libass fontsdir); empty uses the system fonts "+
 			"through fontconfig, so the image/host needs a font package. Overridable via TINYFIN_FONTS_DIR.")
-	maxTranscodes := flag.Int("max-transcodes", envInt("TINYFIN_MAX_TRANSCODES", 0),
-		"maximum concurrent HLS transcodes (default 8); a new job over the limit stops the least recently "+
-			"requested one. Negative allows any number. Overridable via TINYFIN_MAX_TRANSCODES.")
+	transcodeWorkers := flag.String("transcode-workers", envOrDefault("TINYFIN_TRANSCODE_WORKERS", ""),
+		"comma-separated remote transcode worker base URLs (docs/23); empty uses the embedded local worker. "+
+			"Overridable via TINYFIN_TRANSCODE_WORKERS.")
+	transcodeSecret := flag.String("transcode-secret", envOrDefault("TINYFIN_TRANSCODE_SECRET", ""),
+		"shared bearer secret for remote transcode workers; required when -transcode-workers is set. Never logged.")
+	transcodeWorker := flag.Bool("transcode-worker", envBool("TINYFIN_TRANSCODE_WORKER", false),
+		"run the transcode worker role instead of the API role (docs/23).")
+	transcodeWorkerAddr := flag.String("transcode-worker-addr", envOrDefault("TINYFIN_TRANSCODE_WORKER_ADDR", "127.0.0.1:8097"),
+		"listen address for the transcode worker role.")
+	transcodeWorkerID := flag.String("transcode-worker-id", envOrDefault("TINYFIN_TRANSCODE_WORKER_ID", ""),
+		"reported transcode worker id (default worker).")
+	transcodeCapacityCPU := flag.Int("transcode-capacity-cpu", envIntAllowNegative("TINYFIN_TRANSCODE_CAPACITY_CPU", 0),
+		"CPU units of each transcode worker; 0 uses the host CPU count, negative means unlimited.")
+	transcodeCapacityGPU := flag.Int("transcode-capacity-gpu", envIntAllowNegative("TINYFIN_TRANSCODE_CAPACITY_GPU", 0),
+		"GPU units of each transcode worker; 0 is the default, negative means unlimited.")
+	transcodeMaxPerUser := flag.Int("transcode-max-per-user", envIntAllowNegative("TINYFIN_TRANSCODE_MAX_PER_USER", 3),
+		"maximum running transcode jobs per owner; negative disables the quota (default 3).")
+	transcodeQueueTimeout := flag.Duration("transcode-queue-timeout", envDuration("TINYFIN_TRANSCODE_QUEUE_TIMEOUT", 15*time.Second),
+		"maximum admission queue wait before 503 (default 15s).")
 	tmdbAPIKey := flag.String("tmdb-api-key", envOrDefault("TINYFIN_TMDB_API_KEY", ""),
 		"TMDB API key for the direct metadata provider (docs/08's D3 reference provider); "+
 			"empty disables remote enrichment — the scanner still catalogs every item from "+
@@ -147,6 +186,15 @@ func main() {
 			"The cache exists so a client scrolling a library does not re-read the same poster off a remote media "+
 			"mount on every request. Overridable via TINYFIN_IMAGE_CACHE_MB.")
 	flag.Parse()
+
+	if *transcodeWorker {
+		runTranscodeWorker(*transcodeWorkerAddr, *transcodeSecret, *transcodeWorkerID, *ffmpegPath, *fontsDir,
+			filepath.Dir(*dataPath), *transcodeCapacityCPU, *transcodeCapacityGPU)
+		return
+	}
+	if len(splitList(*transcodeWorkers)) > 0 && *transcodeSecret == "" {
+		log.Fatal("tinyfin: -transcode-workers requires -transcode-secret or TINYFIN_TRANSCODE_SECRET")
+	}
 
 	resolvedMetadataPlugin, resolvedMetadataPluginArgs, metadataPluginConfig, metadataPluginBundled :=
 		resolveMetadataPlugin(*metadataPlugin, *tmdbAPIKey)
@@ -208,30 +256,35 @@ func main() {
 	}
 
 	application := buildApp(store, api.Config{
-		ServerID:                   serverID,
-		TranscodeFFmpegPath:        resolvedFFmpegPath,
-		TranscodeFontsDir:          *fontsDir,
-		TranscodeMaxConcurrentJobs: *maxTranscodes,
-		ScanFFprobePath:            resolvedFFprobePath,
-		ScanImageDir:               scanImageDir,
-		ImageHosts:                 splitList(*imageHosts),
-		ImageCacheDir:              filepath.Join(scanImageDir, "cache"),
-		ImageCacheBytes:            int64(*imageCacheMB) << 20,
-		ScanConcurrency:            *scanConc,
-		ScanProbeConcurrency:       *scanProbeConc,
-		ScanLibraryParallelism:     *scanLibPar,
-		ScanForceProbe:             *scanForceProbe,
-		TrickplayConcurrency:       *trickplayConc,
-		TMDBAPIKey:                 *tmdbAPIKey,
-		MetadataPluginPath:         resolvedMetadataPlugin,
-		MetadataPluginArgs:         resolvedMetadataPluginArgs,
-		MetadataPluginBundled:      metadataPluginBundled,
-		MetadataPluginConfig:       metadataPluginConfig,
-		DataDir:                    filepath.Dir(*dataPath),
-		WebDir:                     resolvedWebDir,
-		QuickConnectDisabled:       *noQuickConnect,
-		DiscoveryUDPAddr:           *discoveryAddr,
-		ListenPort:                 listenPort,
+		ServerID:               serverID,
+		TranscodeFFmpegPath:    resolvedFFmpegPath,
+		TranscodeFontsDir:      *fontsDir,
+		TranscodeWorkers:       splitList(*transcodeWorkers),
+		TranscodeSecret:        *transcodeSecret,
+		TranscodeCapacityCPU:   *transcodeCapacityCPU,
+		TranscodeCapacityGPU:   *transcodeCapacityGPU,
+		TranscodeMaxPerUser:    *transcodeMaxPerUser,
+		TranscodeQueueTimeout:  *transcodeQueueTimeout,
+		ScanFFprobePath:        resolvedFFprobePath,
+		ScanImageDir:           scanImageDir,
+		ImageHosts:             splitList(*imageHosts),
+		ImageCacheDir:          filepath.Join(scanImageDir, "cache"),
+		ImageCacheBytes:        int64(*imageCacheMB) << 20,
+		ScanConcurrency:        *scanConc,
+		ScanProbeConcurrency:   *scanProbeConc,
+		ScanLibraryParallelism: *scanLibPar,
+		ScanForceProbe:         *scanForceProbe,
+		TrickplayConcurrency:   *trickplayConc,
+		TMDBAPIKey:             *tmdbAPIKey,
+		MetadataPluginPath:     resolvedMetadataPlugin,
+		MetadataPluginArgs:     resolvedMetadataPluginArgs,
+		MetadataPluginBundled:  metadataPluginBundled,
+		MetadataPluginConfig:   metadataPluginConfig,
+		DataDir:                filepath.Dir(*dataPath),
+		WebDir:                 resolvedWebDir,
+		QuickConnectDisabled:   *noQuickConnect,
+		DiscoveryUDPAddr:       *discoveryAddr,
+		ListenPort:             listenPort,
 	}, resolvedWebDir, *nativeUI)
 	server := application.api
 	nativeSrv := application.native
@@ -322,4 +375,56 @@ func loadOrCreateServerID(dataPath string) (string, error) {
 		return "", err
 	}
 	return id, nil
+}
+
+// runTranscodeWorker serves the internal worker protocol (docs/23) instead of
+// the API role. It needs no storage and no server id: a worker owns only its
+// jellyfin-ffmpeg subprocesses and their output directory. A secret is
+// mandatory so the listener cannot be driven anonymously on a shared network.
+func runTranscodeWorker(addr, secret, id, ffmpegPath, fontsDir, workDir string, cpuCapacity, gpuCapacity int) {
+	if secret == "" {
+		log.Fatal("tinyfin: -transcode-worker requires -transcode-secret or TINYFIN_TRANSCODE_SECRET")
+	}
+	if id == "" {
+		id = "worker"
+	}
+	ffmpeg := ""
+	if info, err := os.Stat(ffmpegPath); err == nil && !info.IsDir() {
+		ffmpeg = ffmpegPath
+	} else {
+		log.Printf("tinyfin worker: %s not found, falling back to \"ffmpeg\" on $PATH", ffmpegPath)
+	}
+	capacity := transcode.Capacity{CPU: cpuCapacity, GPU: gpuCapacity}
+	if capacity.CPU == 0 {
+		capacity.CPU = transcode.DefaultCPUCapacity()
+	}
+	mgr := transcode.New(transcode.Config{
+		FFmpegPath: ffmpeg,
+		FontsDir:   fontsDir,
+		WorkDir:    workDir,
+	})
+	if err := mgr.SweepOrphans(); err != nil {
+		log.Printf("tinyfin worker: sweeping leftover job directories: %v", err)
+	}
+	handler := transcode.NewWorkerHandler(transcode.WorkerConfig{
+		ID:       id,
+		Capacity: capacity,
+		Secret:   secret,
+		Manager:  mgr,
+	})
+	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+		mgr.StopAll()
+	}()
+	log.Printf("tinyfin worker %s: listening on %s (capacity cpu=%d gpu=%d)", id, addr, capacity.CPU, capacity.GPU)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("tinyfin worker: %v", err)
+	}
+	mgr.StopAll()
 }

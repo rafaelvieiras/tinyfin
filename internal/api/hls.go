@@ -13,7 +13,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -173,25 +172,25 @@ func (s *Server) resolveHLS(r *http.Request, item storage.Item) hlsRequest {
 // before: choosing another audio or subtitle track within a session starts a
 // new transcode and stops the old one.
 func (s *Server) ensureTranscodeJob(r *http.Request, h hlsRequest) (*transcode.Job, error) {
+	unlock := s.lockJobKey(h.key)
+	defer unlock()
 	if ps := hlsQuery(r).Get("playsessionid"); ps != "" {
 		sk := string(h.item.ID) + "|" + ps
 		s.encMu.Lock()
-		if s.hlsSessions == nil {
-			s.hlsSessions = map[string]string{}
-		}
 		prev := s.hlsSessions[sk]
-		s.hlsSessions[sk] = h.key
 		s.encMu.Unlock()
 		if prev != "" && prev != h.key {
 			s.transcode.Stop(prev)
 		}
 	}
 	if job, ok := s.transcode.Get(h.key); ok && (!job.Done() || job.Err() == nil) {
+		s.rememberHLSSession(string(h.item.ID), h.key, hlsQuery(r))
 		return job, nil
 	}
-	job, err := s.transcode.Start(context.Background(), h.key, h.req)
+	job, err := s.transcode.StartFor(r.Context(), s.transcodeSpec(r, h.key, string(h.item.ID), h.req))
 	if err == nil {
 		s.noteHLSEncoding(h.key, hlsQuery(r))
+		s.rememberHLSSession(string(h.item.ID), h.key, hlsQuery(r))
 		s.noteTranscodeSession(r, h)
 	}
 	return job, err
@@ -357,7 +356,7 @@ func (s *Server) handleHLSPlaylist(w http.ResponseWriter, r *http.Request) {
 	if len(durations) == 0 {
 		job, err := s.ensureTranscodeJob(r, h)
 		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
+			writeTranscodeError(w, err)
 			return
 		}
 		job.Touch()
@@ -365,7 +364,7 @@ func (s *Server) handleHLSPlaylist(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		if data, err := os.ReadFile(job.PlaylistPath()); err == nil {
+		if data, err := job.ReadPlaylist(); err == nil {
 			durations = playlistDurations(data)
 		}
 		if len(durations) == 0 {
@@ -442,7 +441,7 @@ func waitForFinished(job *transcode.Job, timeout time.Duration) bool {
 			if job.Err() != nil {
 				return false
 			}
-			_, err := os.Stat(job.PlaylistPath())
+			_, err := job.ReadPlaylist()
 			return err == nil
 		}
 		if time.Now().After(deadline) {
@@ -470,6 +469,8 @@ const hlsPastEndTicks = 5 * ticksPerSecond
 // has done, a seek back, a transcode that failed or is over) a new one starts
 // at startTicks, numbering its segments from n, and replaces the old one.
 func (s *Server) segmentJob(r *http.Request, h hlsRequest, n int, startTicks int64) (*transcode.Job, error) {
+	unlock := s.lockJobKey(h.key)
+	defer unlock()
 	var cuts []int64
 	// an fMP4 job is cut by the HLS muxer on the grid: the segment muxer
 	// writes no initialization segment, and its cut list would have to carry
@@ -477,16 +478,10 @@ func (s *Server) segmentJob(r *http.Request, h hlsRequest, n int, startTicks int
 	if h.decision.VideoCodec == "copy" && !transcode.IsFMP4(h.decision.Container) {
 		_, cuts = s.segmentPlan(r.Context(), h, h.req.SegmentSeconds)
 	}
-	s.hlsMu.Lock()
-	defer s.hlsMu.Unlock()
 	if ps := hlsQuery(r).Get("playsessionid"); ps != "" {
 		sk := string(h.item.ID) + "|" + ps
 		s.encMu.Lock()
-		if s.hlsSessions == nil {
-			s.hlsSessions = map[string]string{}
-		}
 		prev := s.hlsSessions[sk]
-		s.hlsSessions[sk] = h.key
 		s.encMu.Unlock()
 		if prev != "" && prev != h.key {
 			s.transcode.Stop(prev)
@@ -496,11 +491,13 @@ func (s *Server) segmentJob(r *http.Request, h hlsRequest, n int, startTicks int
 	if job, ok := s.transcode.Get(h.key); ok && (!job.Done() || job.Err() == nil) && n >= job.StartNumber() {
 		last := job.Written(ext)
 		if job.Done() {
-			if _, err := os.Stat(filepath.Join(job.Dir(), fmt.Sprintf("seg_%05d.%s", n, ext))); err == nil {
+			if job.FileExists(fmt.Sprintf("seg_%05d.%s", n, ext)) {
+				s.rememberHLSSession(string(h.item.ID), h.key, hlsQuery(r))
 				s.renoteTranscodeSession(r, h)
 				return job, nil
 			}
 		} else if n <= last+hlsSegmentLookahead {
+			s.rememberHLSSession(string(h.item.ID), h.key, hlsQuery(r))
 			s.renoteTranscodeSession(r, h)
 			return job, nil
 		}
@@ -522,9 +519,10 @@ func (s *Server) segmentJob(r *http.Request, h hlsRequest, n int, startTicks int
 		}
 	}
 	req.StartTimeTicks, req.StartNumber, req.Cuts = startTicks, n, cuts
-	job, err := s.transcode.Start(context.Background(), h.key, req)
+	job, err := s.transcode.StartFor(r.Context(), s.transcodeSpec(r, h.key, string(h.item.ID), req))
 	if err == nil {
 		s.noteHLSEncoding(h.key, hlsQuery(r))
+		s.rememberHLSSession(string(h.item.ID), h.key, hlsQuery(r))
 		s.noteTranscodeSession(r, h)
 	}
 	return job, err
@@ -599,7 +597,7 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 			job, err = s.segmentJob(r, h, n, startTicks)
 		}
 		if err != nil {
-			writeHLSFailure(w, http.StatusInternalServerError)
+			writeTranscodeError(w, err)
 			return
 		}
 		var file string
@@ -618,7 +616,9 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 			if ct := segmentContentType(file); ct != "" {
 				w.Header().Set("Content-Type", ct)
 			}
-			http.ServeFile(w, r, file)
+			if err := job.ServeFile(w, r, file); err != nil {
+				http.Error(w, "Error processing request.", http.StatusBadGateway)
+			}
 			return
 		}
 		// a transcode replaced by a seek while this request waited: ask again
@@ -633,16 +633,15 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 // waitForSegment waits for ffmpeg to finish segment n of job (the next one
 // exists, or ffmpeg is over). It returns the file, or the failure status.
 func waitForSegment(ctx context.Context, job *transcode.Job, n int, ext string, deadline time.Time) (string, int) {
-	file := filepath.Join(job.Dir(), fmt.Sprintf("seg_%05d.%s", n, ext))
-	next := filepath.Join(job.Dir(), fmt.Sprintf("seg_%05d.%s", n+1, ext))
+	file := fmt.Sprintf("seg_%05d.%s", n, ext)
+	next := fmt.Sprintf("seg_%05d.%s", n+1, ext)
 	for {
-		_, errF := os.Stat(file)
-		_, errN := os.Stat(next)
-		if errF == nil && (errN == nil || job.Done()) {
+		done := job.Done()
+		if job.FileExists(file) && (job.FileExists(next) || done) {
 			return file, 0
 		}
-		if job.Done() {
-			if errF == nil {
+		if done {
+			if job.FileExists(file) {
 				return file, 0
 			}
 			if job.Err() != nil {
@@ -675,9 +674,9 @@ func segmentContentType(name string) string {
 // waitForInitSegment waits for the initialization segment of an fMP4 job,
 // which ffmpeg writes before the first media segment.
 func waitForInitSegment(ctx context.Context, job *transcode.Job, ext string, deadline time.Time) (string, int) {
-	file := filepath.Join(job.Dir(), transcode.InitFileName(ext))
+	file := transcode.InitFileName(ext)
 	for {
-		if _, err := os.Stat(file); err == nil {
+		if job.FileExists(file) {
 			return file, 0
 		}
 		if job.Done() {
@@ -752,7 +751,7 @@ func rewritePlaylistSegmentQueries(playlist []byte, rawQuery string) []byte {
 func waitForPlaylist(job *transcode.Job, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if _, err := os.Stat(job.PlaylistPath()); err == nil {
+		if job.FileExists("main.m3u8") {
 			return true
 		}
 		if job.Done() && job.Err() != nil {
@@ -790,7 +789,9 @@ func (s *Server) handleHLSSegment(w http.ResponseWriter, r *http.Request, itemID
 	if strings.HasSuffix(file, ".ts") {
 		w.Header().Set("Content-Type", "video/mp2t")
 	}
-	http.ServeFile(w, r, filepath.Join(job.Dir(), file))
+	if err := job.ServeFile(w, r, file); err != nil {
+		http.Error(w, "Error processing request.", http.StatusBadGateway)
+	}
 }
 
 // mediaInput is what ffmpeg reads for item: the file, or the address a .strm

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rafaelvieiras/tinyfin/internal/storage/sqlite"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
@@ -45,7 +46,7 @@ func TestKillEncodingsStopsTheSessionOnly(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!"+sh+"\nlast=\"${!#}\"\ntouch \"$last\"\nsleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{transcode: transcode.New(transcode.Config{FFmpegPath: script, WorkDir: dir})}
+	s := &Server{transcode: testAPIScheduler(t, transcode.Config{FFmpegPath: script, WorkDir: dir})}
 	req := transcode.Request{InputPath: "/dev/null", VideoCodec: "copy", AudioCodec: "copy", Container: "ts"}
 	for _, k := range []string{"job-a", "job-b", "job-c"} {
 		if _, err := s.transcode.Start(context.Background(), k, req); err != nil {
@@ -81,7 +82,7 @@ func TestKillEncodingsStopsTheSessionOnly(t *testing.T) {
 }
 
 func TestDeleteActiveEncodingsValidation(t *testing.T) {
-	s := &Server{transcode: transcode.New(transcode.Config{})}
+	s := &Server{transcode: testAPIScheduler(t, transcode.Config{})}
 	for _, c := range []struct {
 		query string
 		want  int
@@ -210,4 +211,20 @@ func TestStoppingJobForgetsItsActiveEncoding(t *testing.T) {
 	if session {
 		t.Error("HLS session entry survived Stop")
 	}
+}
+
+// testAPIScheduler builds a scheduler around a local manager for tests that
+// exercise Server methods without NewServer.
+func testAPIScheduler(t *testing.T, cfg transcode.Config) *transcode.Scheduler {
+	t.Helper()
+	m := transcode.New(cfg)
+	sched := transcode.NewScheduler(transcode.SchedulerConfig{
+		Workers:      []transcode.Worker{transcode.NewLocalWorker("local", m, transcode.Capacity{CPU: -1})},
+		MaxPerUser:   -1,
+		QueueTimeout: time.Second,
+		IdleAfter:    -1,
+		LocalManager: m,
+	})
+	t.Cleanup(sched.Close)
+	return sched
 }
