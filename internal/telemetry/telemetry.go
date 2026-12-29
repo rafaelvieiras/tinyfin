@@ -78,7 +78,7 @@ func NewRecorder(ringSize int) *Recorder {
 	for name, def := range metricCatalog {
 		st := &metricState{def: def}
 		if def.Kind == MetricHistogram {
-			st.buckets = make([]uint64, len(histogramBounds)+1)
+			st.buckets = make([]uint64, len(metricBounds(def))+1)
 		}
 		r.metrics[name] = st
 	}
@@ -185,8 +185,9 @@ func (r *Recorder) Observe(name MetricName, value float64) {
 	st := r.metrics[name]
 	st.count++
 	st.sum += value
-	idx := len(histogramBounds)
-	for i, b := range histogramBounds {
+	bounds := metricBounds(st.def)
+	idx := len(bounds)
+	for i, b := range bounds {
 		if value <= b {
 			idx = i
 			break
@@ -253,7 +254,7 @@ func (r *Recorder) Snapshot() Snapshot {
 		case MetricGauge:
 			s.Gauges[string(name)] = st.value
 		case MetricHistogram:
-			bounds := append([]float64(nil), histogramBounds...)
+			bounds := append([]float64(nil), metricBounds(st.def)...)
 			counts := append([]uint64(nil), st.buckets...)
 			s.Histograms[string(name)] = HistogramSnapshot{
 				Count:   uint64(st.count),
@@ -370,22 +371,31 @@ func (r *Recorder) Histogram(name string) (HistogramSnapshot, bool) {
 		return HistogramSnapshot{}, false
 	}
 	if r == nil {
-		bounds := append([]float64(nil), histogramBounds...)
+		bounds := append([]float64(nil), metricBounds(def)...)
 		return HistogramSnapshot{Buckets: bounds, Counts: make([]uint64, len(bounds)+1)}, true
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := r.metrics[MetricName(name)]
 	if st == nil {
-		bounds := append([]float64(nil), histogramBounds...)
+		bounds := append([]float64(nil), metricBounds(def)...)
 		return HistogramSnapshot{Buckets: bounds, Counts: make([]uint64, len(bounds)+1)}, true
 	}
 	return HistogramSnapshot{
 		Count:   uint64(st.count),
 		Sum:     st.sum,
-		Buckets: append([]float64(nil), histogramBounds...),
+		Buckets: append([]float64(nil), metricBounds(st.def)...),
 		Counts:  append([]uint64(nil), st.buckets...),
 	}, true
+}
+
+// metricBounds returns the histogram bounds a metric def uses: its own
+// Bounds when declared, else the shared millisecond histogramBounds.
+func metricBounds(def MetricDef) []float64 {
+	if len(def.Bounds) > 0 {
+		return def.Bounds
+	}
+	return histogramBounds
 }
 
 // IsEventName reports whether name is in the event catalog.

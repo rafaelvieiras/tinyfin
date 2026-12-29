@@ -44,6 +44,10 @@ const (
 	MetricTranscodeQueued      MetricName = "transcode.jobs.queued"
 	MetricTranscodeWorkerError MetricName = "transcode.worker.errors"
 	MetricAnalyticsAPIRequests MetricName = "analytics.api.requests"
+
+	MetricBandwidthSessionBPS     MetricName = "bandwidth.session_bitrate_bps"
+	MetricBandwidthCombinedBPS    MetricName = "bandwidth.combined_bitrate_bps"
+	MetricBandwidthActiveSessions MetricName = "bandwidth.active_sessions"
 )
 
 // EventDef describes the required contract of an event.
@@ -53,12 +57,16 @@ type EventDef struct {
 	Required    []string
 }
 
-// MetricDef describes a metric's kind and unit.
+// MetricDef describes a metric's kind and unit. Bounds optionally overrides
+// the shared millisecond histogram bounds for a histogram whose unit is not
+// milliseconds (for example bitrate in bits per second); nil keeps the
+// default bounds. The last counts slot is always +Inf.
 type MetricDef struct {
 	Name        MetricName
 	Kind        MetricKind
 	Unit        string
 	Description string
+	Bounds      []float64
 }
 
 var eventCatalog = map[EventName]EventDef{
@@ -131,6 +139,25 @@ var metricCatalog = map[MetricName]MetricDef{
 		Unit:        "requests",
 		Description: "Authenticated analytics and transcode read API requests served.",
 	},
+	MetricBandwidthSessionBPS: {
+		Name:        MetricBandwidthSessionBPS,
+		Kind:        MetricHistogram,
+		Unit:        "bps",
+		Description: "Sampled live media bitrate of each active play session.",
+		Bounds:      []float64{500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000},
+	},
+	MetricBandwidthCombinedBPS: {
+		Name:        MetricBandwidthCombinedBPS,
+		Kind:        MetricGauge,
+		Unit:        "bps",
+		Description: "Combined current bitrate across active media sessions.",
+	},
+	MetricBandwidthActiveSessions: {
+		Name:        MetricBandwidthActiveSessions,
+		Kind:        MetricGauge,
+		Unit:        "sessions",
+		Description: "Active media sessions tracked by the in-memory bandwidth tracker.",
+	},
 }
 
 // EventDefs returns a copy of the event catalog (for docs/gates/tests).
@@ -197,4 +224,8 @@ var metricConsts = map[MetricName]string{
 	MetricTranscodeQueued:      "MetricTranscodeQueued",
 	MetricTranscodeWorkerError: "MetricTranscodeWorkerError",
 	MetricAnalyticsAPIRequests: "MetricAnalyticsAPIRequests",
+
+	MetricBandwidthSessionBPS:     "MetricBandwidthSessionBPS",
+	MetricBandwidthCombinedBPS:    "MetricBandwidthCombinedBPS",
+	MetricBandwidthActiveSessions: "MetricBandwidthActiveSessions",
 }

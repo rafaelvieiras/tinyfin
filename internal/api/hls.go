@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/bandwidth"
 	"github.com/rafaelvieiras/tinyfin/internal/playback"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
@@ -613,11 +614,12 @@ func (s *Server) handleHLSNumberedSegment(w http.ResponseWriter, r *http.Request
 			// the encoder against this position (internal/transcode)
 			job.Touch()
 			job.WatchClientPosition(startTicks)
+			cw := s.trackMedia(w, r, item.ID, bandwidth.KindHLS)
 			if ct := segmentContentType(file); ct != "" {
-				w.Header().Set("Content-Type", ct)
+				cw.Header().Set("Content-Type", ct)
 			}
-			if err := job.ServeFile(w, r, file); err != nil {
-				http.Error(w, "Error processing request.", http.StatusBadGateway)
+			if err := job.ServeFile(cw, r, file); err != nil {
+				http.Error(cw, "Error processing request.", http.StatusBadGateway)
 			}
 			return
 		}
@@ -786,11 +788,12 @@ func (s *Server) handleHLSSegment(w http.ResponseWriter, r *http.Request, itemID
 	// http.ServeFile's extension-based sniffing, which has no built-in
 	// mapping for ".ts" and would otherwise fall back to a generic
 	// application/octet-stream that some HLS client implementations reject.
+	cw := s.trackMedia(w, r, itemID, bandwidth.KindHLS)
 	if strings.HasSuffix(file, ".ts") {
-		w.Header().Set("Content-Type", "video/mp2t")
+		cw.Header().Set("Content-Type", "video/mp2t")
 	}
-	if err := job.ServeFile(w, r, file); err != nil {
-		http.Error(w, "Error processing request.", http.StatusBadGateway)
+	if err := job.ServeFile(cw, r, file); err != nil {
+		http.Error(cw, "Error processing request.", http.StatusBadGateway)
 	}
 }
 

@@ -26,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rafaelvieiras/tinyfin/internal/bandwidth"
 	"github.com/rafaelvieiras/tinyfin/internal/chapterimg"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/imagefetch"
@@ -266,6 +267,9 @@ type Server struct {
 	mux       *http.ServeMux
 	transcode *transcode.Scheduler
 	telemetry *telemetry.Recorder
+	// bandwidth tracks live per-session media bytes in process memory
+	// (docs/24, D29); nil tests may set their own tracker.
+	bandwidth *bandwidth.Tracker
 	// encMu guards encodings (the play session of each running encode) and
 	// hlsSessions ("<item>|<PlaySessionId>" -> the transcode job key it is
 	// currently served from, so a change of track in a session stops the old
@@ -437,6 +441,7 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		mux:       http.NewServeMux(),
 		transcode: scheduler,
 		telemetry: telemetryRecorder,
+		bandwidth: bandwidth.NewTracker(bandwidth.Config{}),
 		scanner: scan.New(store, providerManager, scan.Config{
 			FFprobePath:      cfg.ScanFFprobePath,
 			ImageDir:         cfg.ScanImageDir,
@@ -491,6 +496,7 @@ func NewServer(store storage.Store, cfg Config) *Server {
 	s.background(s.runWSWatchdog)
 	s.background(s.runLibraryMonitor)
 	s.background(s.runTaskScheduler)
+	s.background(s.runBandwidthSampler)
 	if cfg.DiscoveryUDPAddr != "" {
 		s.background(s.runDiscovery)
 	}
@@ -563,6 +569,49 @@ func (s *Server) PlaybackActivity() (sessions, playing int) {
 		return 0, 0
 	}
 	return s.sessions.activity()
+}
+
+// BandwidthSnapshot returns the live per-session bandwidth snapshot for the
+// native analytics read routes (docs/24, D29). A nil tracker answers the
+// documented empty shape.
+func (s *Server) BandwidthSnapshot() bandwidth.Snapshot {
+	if s == nil || s.bandwidth == nil {
+		return bandwidth.EmptySnapshot(time.Now().UTC())
+	}
+	return s.bandwidth.Snapshot()
+}
+
+// runBandwidthSampler samples the live bandwidth window once a second so the
+// since-start combined peak and the telemetry gauges/histogram stay current
+// even when nobody polls the read route. Shutdown stops it through baseCtx.
+func (s *Server) runBandwidthSampler(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.sampleBandwidth()
+		}
+	}
+}
+
+// sampleBandwidth snapshots the tracker and emits the catalogued bandwidth
+// telemetry metrics. The snapshot itself advances the peak calculation.
+func (s *Server) sampleBandwidth() {
+	if s == nil || s.bandwidth == nil {
+		return
+	}
+	snap := s.bandwidth.Snapshot()
+	if s.telemetry == nil {
+		return
+	}
+	s.telemetry.Gauge(telemetry.MetricBandwidthCombinedBPS, float64(snap.CombinedBitrateBPS))
+	s.telemetry.Gauge(telemetry.MetricBandwidthActiveSessions, float64(snap.ActiveSessions))
+	for _, session := range snap.Sessions {
+		s.telemetry.Observe(telemetry.MetricBandwidthSessionBPS, float64(session.BitrateBPS))
+	}
 }
 
 // TranscodeSnapshot returns a consistent snapshot of the scheduler/queue

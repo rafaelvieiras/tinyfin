@@ -87,3 +87,31 @@ func TestRecorderAssignsSequenceAndHonorsExplicitTime(t *testing.T) {
 		t.Fatalf("snapshot events = %+v", snap.Events)
 	}
 }
+
+func TestBandwidthMetricsHaveDedicatedHistogramBounds(t *testing.T) {
+	defs := MetricDefs()
+	for _, name := range []MetricName{MetricBandwidthSessionBPS, MetricBandwidthCombinedBPS, MetricBandwidthActiveSessions} {
+		if _, ok := defs[name]; !ok {
+			t.Fatalf("metric %q missing from catalog", name)
+		}
+	}
+	if defs[MetricBandwidthSessionBPS].Kind != MetricHistogram {
+		t.Fatalf("session bitrate kind = %q, want histogram", defs[MetricBandwidthSessionBPS].Kind)
+	}
+	if len(defs[MetricBandwidthSessionBPS].Bounds) == 0 {
+		t.Fatal("session bitrate histogram has no dedicated bounds")
+	}
+	r := NewRecorder(4)
+	r.Observe(MetricBandwidthSessionBPS, 750_000)
+	r.Observe(MetricBandwidthSessionBPS, 12_000_000)
+	h, ok := r.Histogram(string(MetricBandwidthSessionBPS))
+	if !ok || h.Count != 2 || len(h.Buckets) != len(defs[MetricBandwidthSessionBPS].Bounds) || len(h.Counts) != len(h.Buckets)+1 {
+		t.Fatalf("bandwidth histogram = %+v ok=%v bounds=%v", h, ok, defs[MetricBandwidthSessionBPS].Bounds)
+	}
+	r.Gauge(MetricBandwidthCombinedBPS, 5_000_000)
+	r.Gauge(MetricBandwidthActiveSessions, 2)
+	snap := r.Snapshot()
+	if snap.Gauges[string(MetricBandwidthCombinedBPS)] != 5_000_000 || snap.Gauges[string(MetricBandwidthActiveSessions)] != 2 {
+		t.Fatalf("bandwidth gauges = %+v", snap.Gauges)
+	}
+}

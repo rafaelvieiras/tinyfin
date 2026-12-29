@@ -38,7 +38,9 @@ with the data the panel needs.
 
 - typed `EventName` and `MetricName` constants, each registered in the catalog;
 - `Recorder` with `Emit(Event)`, `Inc(MetricName, labels...)`,
-  `Gauge(MetricName, value, labels...)` and `Observe(MetricName, seconds, labels...)`;
+  `Gauge(MetricName, value, labels...)` and `Observe(MetricName, value, labels...)`
+  (a histogram metric uses the shared millisecond buckets by default; a
+  `MetricDef.Bounds` slice overrides them for another unit such as bitrate);
 - `Snapshot()` returning JSON-serializable aggregates plus the bounded recent
   events and the ring capacity (`ringSize`), safe to read while other
   goroutines emit; each retained event carries a monotonic `seq` assigned by
@@ -65,6 +67,9 @@ the worker HTTP handler. The initial catalog covers at least:
 | `transcode.jobs.running` / `queued` gauges | Current workload. |
 | `transcode.worker.errors` counter | Worker start/status/proxy failures. |
 | `analytics.api.requests` counter | Authenticated admin analytics/transcode read route requests served. |
+| `bandwidth.session_bitrate_bps` histogram | Per-active-session sampled live media bitrate in bits per second (dedicated buckets: 0.5, 1, 2, 5, 10, 20 and 50 Mbps upper bounds, plus +Inf). |
+| `bandwidth.combined_bitrate_bps` gauge | Combined current bitrate across active media sessions in bits per second. |
+| `bandwidth.active_sessions` gauge | Active media sessions tracked by the in-memory bandwidth tracker. |
 
 Further slices add request, playback, scan, library, auth and plugin events
 with the same process.
@@ -148,6 +153,19 @@ re-fetches all routes in parallel; auto-refresh defaults to off and stops timers
 while the page is hidden or unmounted. The pages state whether data is in
 memory (telemetry resets on restart) or read from SQLite (`activity_log`,
 `playstates`, catalog).
+
+Live bandwidth sampling (Phase 2) instruments media byte serving in the
+compatibility API: HLS segments (local files and remote-worker proxies),
+progressive video/audio transcodes and direct/audio/remote stream bodies are
+counted through a byte-counting `http.ResponseWriter` wrapper that never
+changes bytes or status and skips error responses. The in-process
+`internal/bandwidth.Tracker` keeps at most 256 sessions keyed by
+`PlaySessionId` (falling back to `DeviceId`, then one unattributed bucket),
+ten one-second buckets per session for a sliding ten-second bitrate window,
+and removes entries idle for 30 seconds; it resets on restart. The API
+samples it once a second (`bandwidth.combined_bitrate_bps`,
+`bandwidth.active_sessions`, `bandwidth.session_bitrate_bps`) and advances the
+since-start combined peak without requiring a read.
 
 Limitations of the current surface: the recorder and scheduler snapshot are
 in-process only, so restarting the server clears counters, histograms and the
