@@ -3,7 +3,7 @@
 Tinyfin exposes an admin analytics surface: an administrator can read server
 activity, transcode queue/workload and worker health through the admin-only
 `/v1` read API below, and a read-only dashboard panel injected into the web
-administration UI (`tinyfin-analytics` and `tinyfin-transcoding`, see [`17-native-api.md`](17-native-api.md))
+administration UI (`tinyfin-analytics`, `tinyfin-transcoding` and `tinyfin-performance`, see [`17-native-api.md`](17-native-api.md))
 renders it (`tinyfin-performance` adds the live bandwidth, devices and alerts
 surface). This document fixes the data contract, bounded-memory recorder, read
 routes, dashboard panel and validation gate so every new implementation is born

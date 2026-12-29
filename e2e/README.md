@@ -102,12 +102,12 @@ upload/toggle/uninstall, repositories and catalog install/revisions with a
 local manifest server, and mocked failed/disabled/empty/error states with
 desktop and mobile overflow checks.
 
-## Analytics pages (`native-analytics.spec.ts`, `native-transcoding.spec.ts`)
+## Analytics pages (`native-analytics.spec.ts`, `native-transcoding.spec.ts`, `native-performance.spec.ts`)
 
 `tests/native-analytics.spec.ts` drives the read-only Overview page
 (`docs/24-telemetry-analytics.md`, `docs/17-native-api.md`) against the same
-jellyfin-web build: the three-level Tinyfin → Analytics → Overview/Transcoding
-and Tinyfin → Advanced → API keys/Plugins drawer, Overview data against the real
+jellyfin-web build: the three-level Tinyfin → Analytics → Overview/Transcoding/
+Performance and Tinyfin → Advanced → API keys/Plugins drawer, Overview data against the real
 server, mocked overview/content/storage/stale responses, range/library/media
 type/dimension/stale filters, stale Load more pagination, client-side CSV
 downloads, partial failure with Retry, 403 forbidden, sign-in state and mobile
@@ -118,3 +118,9 @@ drawer navigation and `aria-current="page"`, the real-server empty scheduler
 state, mocked workers/jobs/owner quotas/events with `next_cursor` Load more and
 event-type filtering, both wait and run histogram charts, failed/rejected KPI
 cards, truncation warning, Retry and 403 states, and mobile layout.
+
+`tests/native-performance.spec.ts` drives the Performance page (live bandwidth,
+device health, codec matrix/hotspots and read-only alerts): drawer navigation,
+mocked bandwidth/devices/alerts rendering, health component breakdown, bitrate
+chart and bands, alerts with thresholds, empty state, 403, missing-session
+sign-in state and mobile overflow check.

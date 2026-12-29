@@ -848,7 +848,7 @@ attributes, with no external dependency.
 - `internal/native` — new Phase 0 analytics aggregates and validation: overview range/stale/library
   errors, content/storage/stale filters and pagination, no media paths.
 - `e2e/tests/native-analytics.spec.ts` — Playwright for the three-level drawer
-  (Tinyfin → Analytics → Overview/Transcoding and Tinyfin → Advanced → API keys/Plugins), the
+  (Tinyfin → Analytics → Overview/Transcoding/Performance and Tinyfin → Advanced → API keys/Plugins), the
   Overview page against the real server, mocked overview/content/storage/stale rendering, filters,
   CSV exports, error with Retry, partial failure isolation, 403 forbidden state, sign-in state
   and mobile layout.

@@ -14,6 +14,7 @@ const (
 	nativePluginsPageName     = "tinyfin-plugins"
 	nativeAnalyticsPageName   = "tinyfin-analytics"
 	nativeTranscodingPageName = "tinyfin-transcoding"
+	nativePerformancePageName = "tinyfin-performance"
 )
 
 // Stable opaque ids the client keys drawer items on (docs/14 measured that
@@ -23,6 +24,7 @@ const (
 	nativePluginsPluginID     = "b3e7c1a92f4d4e6b8a0c2d4e6f8a1b3c"
 	nativeAnalyticsPluginID   = "e5c8a1f37b2d4c9e8a6f0b1d3c5e7f9a"
 	nativeTranscodingPluginID = "f2a9d4c68e1b4f7a9c3d5e7f1b2a4c6d"
+	nativePerformancePluginID = "c4d8e2f6a1b3c5d7e9f0a2b4c6d8e1f3"
 )
 
 type configurationPageInfo struct {
@@ -64,6 +66,12 @@ func (s *Server) ConfigurationPagesJSON(enableInMainMenu bool) []byte {
 			EnableInMainMenu: enable,
 			PluginId:         nativeTranscodingPluginID,
 		},
+		{
+			Name:             nativePerformancePageName,
+			DisplayName:      "Tinyfin performance",
+			EnableInMainMenu: enable,
+			PluginId:         nativePerformancePluginID,
+		},
 	}
 	pages := []configurationPageInfo{}
 	for _, entry := range all {
@@ -100,6 +108,10 @@ func (s *Server) ConfigurationPage(name string) ([]byte, string, bool) {
 		return []byte(ui.TranscodingFragment), "text/html; charset=utf-8", true
 	case nativeTranscodingPageName + ".js":
 		return ui.TranscodingModule, "text/javascript; charset=utf-8", true
+	case nativePerformancePageName:
+		return []byte(ui.PerformanceFragment), "text/html; charset=utf-8", true
+	case nativePerformancePageName + ".js":
+		return ui.PerformanceModule, "text/javascript; charset=utf-8", true
 	default:
 		return nil, "", false
 	}
