@@ -204,7 +204,7 @@ function ensureStyle() {
 .tft-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--tft-primary); cursor: pointer; }
 .tft-check input:focus-visible { outline: 2px solid var(--tft-primary); outline-offset: 2px; }
 .tft-select {
-  min-height: 38px; padding: 6px 28px 6px 10px;
+  min-width: 0; max-width: 100%; min-height: 38px; padding: 6px 28px 6px 10px;
   border: 1px solid var(--tft-divider); border-radius: 8px;
   background-color: rgba(128,128,128,.08); color: var(--tft-fg);
   font: inherit; font-size: .88rem;
@@ -274,7 +274,7 @@ function ensureStyle() {
 .tft-subhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 18px 0 10px; }
 .tft-subhead h3 { margin: 0; }
 .tft-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.tft-filter label { color: var(--tft-muted); font-size: .8rem; font-weight: 600; }
+.tft-filter label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--tft-muted); font-size: .8rem; font-weight: 600; }
 .tft-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin: 0 0 16px; padding: 0; }
 .tft-metric-card { min-width: 0; padding: 11px 13px; border: 1px solid var(--tft-divider); border-radius: 8px; background: rgba(128,128,128,.06); }
 .tft-metric-card dt { margin: 0; color: var(--tft-muted); font-size: .69rem; font-weight: 700; letter-spacing: .06em; line-height: 1.3; text-transform: uppercase; }

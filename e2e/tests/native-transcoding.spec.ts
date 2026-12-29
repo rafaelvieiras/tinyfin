@@ -70,7 +70,9 @@ test('native transcoding page: drawer navigation, real server empty state and mo
 	await expect(page.locator('[data-tft-worker="local"]')).toBeVisible({ timeout: 15_000 });
 	await expect(page.locator('[data-tft-section="jobs"]')).toContainText('No transcode jobs');
 	await expect(page.locator('[data-tft-section="jobs"]')).toContainText('No owner quotas');
-	await expect(page.locator('[data-tft-events-body]')).toContainText('No events recorded yet');
+	// Phase 1 records the startup library snapshot, so the event ring is not empty.
+	await expect(page.locator('[data-tft-events-body]')).toContainText('Analytics snapshot recorded');
+	await expect(page.locator('[data-tft-events-body]')).toContainText('analytics.snapshot.recorded');
 	await expect(page.locator('[data-tft-histogram]')).toContainText('No wait-time samples recorded yet');
 	await expect(page.locator('[data-tft-run-histogram]')).toContainText('No run-time samples recorded yet');
 	await expect(page.locator('[data-tft-histogram-count]')).toHaveText('0');

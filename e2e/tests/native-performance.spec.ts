@@ -259,7 +259,11 @@ test('native performance page: empty mocked state, 403 and sign-in states', asyn
 	await expect(page.locator('[data-tfp-error="bandwidth"]')).toBeVisible();
 	await expect(page.locator('[data-tfp-retry="bandwidth"]')).toBeVisible();
 
-	// Sign-in state: no stored session token shows the sign-in card instead of the page content.
+});
+
+test('native performance page: sign-in state without stored session token', async ({ page, request }) => {
+	await login(page);
+	await injectShell(page, request);
 	await page.goto('/#/dashboard');
 	await expect(page.locator('[data-tinyfin-drawer]')).toBeVisible({ timeout: 15_000 });
 	await page.evaluate(() => {
