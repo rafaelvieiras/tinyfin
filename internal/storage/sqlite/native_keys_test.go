@@ -248,6 +248,9 @@ func TestNativeKeysMigrationFreshAndUpgrade(t *testing.T) {
 	}
 	// Roll the schema back to the state just before 0073, then reopen.
 	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS library_snapshot_daily`,
+		`DROP TABLE IF EXISTS transcode_history`,
+		`DROP TABLE IF EXISTS playback_history`,
 		`DROP TABLE IF EXISTS media_segments`,
 		`DROP TABLE installed_plugins`,
 		`DROP TABLE native_key_usage`,
