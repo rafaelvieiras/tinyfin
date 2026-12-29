@@ -199,11 +199,14 @@ func parseAnalyticsRange(key string, now time.Time) (analyticsRangeWindow, *Fiel
 			periods = append(periods, hour.Add(time.Duration(i-23)*time.Hour).Format("2006-01-02T15:00Z"))
 		}
 		return analyticsRangeWindow{analyticsRangeDTO{Key: key, From: from, To: now}, "hour", periods}, nil
-	case "7d", "30d":
+	case "7d", "30d", "90d":
 		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 		days := 7
-		if key == "30d" {
+		switch key {
+		case "30d":
 			days = 30
+		case "90d":
+			days = 90
 		}
 		from := day.AddDate(0, 0, -(days - 1))
 		periods := make([]string, 0, days)
@@ -212,7 +215,7 @@ func parseAnalyticsRange(key string, now time.Time) (analyticsRangeWindow, *Fiel
 		}
 		return analyticsRangeWindow{analyticsRangeDTO{Key: key, From: from, To: now}, "day", periods}, nil
 	default:
-		return analyticsRangeWindow{}, &FieldError{Field: "range", Message: "must be 24h, 7d or 30d"}
+		return analyticsRangeWindow{}, &FieldError{Field: "range", Message: "must be 24h, 7d, 30d or 90d"}
 	}
 }
 

@@ -262,6 +262,11 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			return s.routeAnalyticsStale(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/activity":
+		if method == http.MethodGet {
+			return s.routeAnalyticsActivity(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
 	case "/v1/analytics/events", "/v1/analytics/history":
 		// /history is the browser UI path: generic EasyPrivacy rule
 		// /analytics/event blocks /events in ad-blocked browsers.
@@ -277,6 +282,16 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 	case "/v1/transcode/jobs":
 		if method == http.MethodGet {
 			return s.routeTranscodeJobs(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/transcode/history":
+		if method == http.MethodGet {
+			return s.routeTranscodeHistory(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/transcode/stats":
+		if method == http.MethodGet {
+			return s.routeTranscodeStats(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET"
 	}

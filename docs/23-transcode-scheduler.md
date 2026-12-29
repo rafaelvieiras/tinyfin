@@ -144,6 +144,20 @@ directory and shutdown stops all leased jobs.
 | `-transcode-worker-addr` | `TINYFIN_TRANSCODE_WORKER_ADDR` | `127.0.0.1:8097` | Worker listener address. |
 | `-transcode-worker-id` | `TINYFIN_TRANSCODE_WORKER_ID` | `worker` | Reported worker identifier. |
 
+## History seam
+
+The scheduler keeps no database dependency. It exposes a narrow lifecycle callback
+(`SchedulerConfig.OnHistory` and `AddOnHistory(func(HistoryEvent))`) that receives a
+`HistoryEvent` for each state transition — queued, started, finished, failed, stopped or
+rejected — with the job key, owner/device/item/worker ids, CPU/GPU cost, target codecs,
+transcode reasons, wait/run milliseconds and enqueued/started/finished timestamps. Callbacks
+run outside the scheduler locks with a copied reason slice so a slow or failing consumer never
+blocks admission or violates lock ordering; nil is a no-op. The API layer wires the callback to
+`storage.AnalyticsHistoryStore.UpsertTranscodeHistory` (one row per job key, latest state),
+logs storage errors without failing the job, and records cleanup stops of already-finished jobs
+without overwriting their terminal state. Details and retention are in
+[`24-telemetry-analytics.md`](24-telemetry-analytics.md) (Phase 1, **D28**, **DIV-66**).
+
 ## Known gaps in this slice
 
 - Progressive direct stream/audio requests (`StreamAudio`/`StreamVideo`) and

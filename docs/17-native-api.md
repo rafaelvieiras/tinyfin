@@ -89,7 +89,7 @@ Twelve scopes, `resource:action`. `internal/scopes` is the single list both pack
 | `sessions:control` | session commands, remote control, device options, device deletion | only with `EnableRemoteControlOfOtherUsers` |
 | `users:read` | user listing and detail | administrators only |
 | `users:write` | create/modify/delete users, policy, password, user images | administrators only |
-| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics overview/content/storage/stale/summary/events/histograms, transcode workers/jobs | administrators only |
+| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics overview/content/storage/stale/activity/summary/events/histograms, transcode workers/jobs/history/stats | administrators only |
 | `system:write` | server configuration, task control, backup operations | administrators only |
 | `keys:read` | list and inspect native keys, usage trail | yes |
 | `keys:write` | create, rename, narrow, rotate, revoke native keys | yes |
@@ -174,11 +174,14 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `GET` | `/v1/analytics/content` | `system:read` | content summary, extremes, monthly additions and top distributions per dimension |
 | `GET` | `/v1/analytics/storage` | `system:read` | storage totals, per-library summaries and largest/smallest items |
 | `GET` | `/v1/analytics/stale` | `system:read` | paged stale media (never played or last played before `days`) |
+| `GET` | `/v1/analytics/activity` | `system:read` | playback-activity buckets and paged persisted playback history (`range`, `library`, `limit`, `offset`) |
 | `GET` | `/v1/analytics/summary` | `system:read` | recorder snapshot: counters, gauges, histograms, event counts, ring window and bounded recent events |
 | `GET` | `/v1/analytics/events` (alias `/v1/analytics/history`) | `system:read` | bounded, filterable, cursor-paginated recent events |
 | `GET` | `/v1/analytics/histograms/{metric}` | `system:read` | one registered histogram metric |
 | `GET` | `/v1/transcode/workers` | `system:read` | worker capacities, current usage and job counts |
 | `GET` | `/v1/transcode/jobs` | `system:read` | queued/starting/running/finished-held jobs and per-owner quota summary |
+| `GET` | `/v1/transcode/history` | `system:read` | paged persisted transcode lifecycle history (`state`, `owner`, `limit`, `offset`) |
+| `GET` | `/v1/transcode/stats` | `system:read` | persisted transcode totals by state, wait/run percentiles, workers and top owners/items (`range`) |
 
 Create body:
 `{"name":"...","scopes":["catalog:read"],"expires_at":"2027-02-01T00:00:00Z"}` (`expires_at`
@@ -225,11 +228,12 @@ name for the same owner is `409 conflict`. The `201` body is the key object belo
 
 ## Analytics and transcode read API
 
-Five read-only admin routes expose the in-process telemetry recorder and the
-transcode scheduler snapshot ([`24`](24-telemetry-analytics.md), **D26**,
-**DIV-65**). They require `system:read`, so an administrator session and a
+The read-only admin routes expose the in-process telemetry recorder, the
+transcode scheduler snapshot and the bounded SQLite analytics history
+([`24`](24-telemetry-analytics.md), **D26**, **D27**, **D28**, **DIV-65**,
+**DIV-66**). They require `system:read`, so an administrator session and a
 native key holding `system:read` are allowed and a non-administrator session
-gets `403 scope_not_grantable`. All five are `GET` only (any other method is
+gets `403 scope_not_grantable`. All are `GET` only (any other method is
 `405 method_not_allowed` with `Allow: GET`) and, like every `/v1` path, exact
 and case-sensitive. Every authenticated request that reaches a handler
 increments the registered `analytics.api.requests` counter.
@@ -412,7 +416,7 @@ media/playlist paths or request bodies are exposed.
 
 ### `GET /v1/analytics/overview`
 
-Query parameters: `range` (`24h` default, `7d`, `30d`), optional
+Query parameters: `range` (`24h` default, `7d`, `30d`, `90d`), optional
 `library` (GUID) and optional `stale_days` (default 30, 1..3650). Invalid
 values are `400 validation`; a well-formed library that does not exist is
 `404 not_found`.
@@ -463,7 +467,8 @@ Optional `library` (GUID) filter. Answers `generated_at`, `total_bytes`,
 episodes, audio, total_bytes, watched_items}`) and the largest/smallest media
 items in scope (`{id, name, type, library_id, library_name, size_bytes,
 runtime_seconds, production_year?, date_created?}`). Growth trends are not
-shown because Phase 0 stores no historical snapshots.
+shown on this route because no snapshot read route is exposed yet; Phase 1
+records `library_snapshot_daily` rows for future growth views ([`24`](24-telemetry-analytics.md)).
 
 ### `GET /v1/analytics/stale`
 
@@ -474,6 +479,135 @@ when no user has marked it played or its latest played date is before
 `{id, name, type, library_id, library_name, size_bytes, last_played_at,
 never_played}` (never-played first, then oldest played, then largest); an
 empty page has `items: []`.
+
+### `GET /v1/analytics/activity`
+
+Persisted playback history from the bounded `playback_history` table
+([`24`](24-telemetry-analytics.md), **D28**, **DIV-66**): one row per play
+session reported through `/Sessions/Playing` and `/Sessions/Playing/Stopped`
+(progress updates the same row). Query parameters: `range` (`24h` default,
+`7d`, `30d`, `90d`), optional `library` (GUID), `limit` (default 50, 1..200)
+and `offset` (0..1000000). Malformed values are `400 validation` with the
+offending field; a well-formed unknown library is `404 not_found`.
+
+```json
+{
+  "generated_at": "2026-12-28T12:00:00Z",
+  "range": {"key": "24h", "from": "2026-12-27T12:00:00Z", "to": "2026-12-28T12:00:00Z"},
+  "library": "lib-guid",
+  "limit": 25, "offset": 0, "total": 2, "has_more": false,
+  "buckets": [
+    {"period": "2026-12-28T11:00Z", "plays": 2, "active_users": 1, "completed": 1}
+  ],
+  "history": [
+    {
+      "play_session_id": "play-session-id",
+      "owner": "user-id", "owner_name": "admin",
+      "device_id": "device-id", "device_name": "Living Room TV",
+      "item_id": "item-id", "item_name": "Heavy Gear S01E02 · Episódio 2",
+      "play_method": "DirectPlay",
+      "position_ticks": 300000000, "position_seconds": 30,
+      "runtime_ticks": 7200000000, "runtime_seconds": 720,
+      "duration_seconds": 600,
+      "started_at": "2026-12-28T11:45:00Z",
+      "last_activity_at": "2026-12-28T11:55:00Z",
+      "ended_at": null, "completed": true
+    }
+  ]
+}
+```
+
+`buckets` always has the 24 UTC hourly buckets for `24h` and the 7, 30 or 90
+UTC daily buckets for `7d`/`30d`/`90d`, including zero buckets; `plays` counts
+play sessions started in the bucket, `active_users` distinct non-empty owner
+ids, and `completed` sessions whose stop report was not failed and reached the
+end threshold. `history` is newest first (`started_at`, then
+`play_session_id`) and carries identifiers only — owner, device and item
+display names are resolved from the current rows at request time; a deleted
+ID omits its optional name. `ended_at` is `null` while a session has not
+reported stop. `duration_seconds` is the elapsed session time (`ended_at`, or
+`last_activity_at` while unfinished, minus `started_at`). `library` is omitted
+when unfiltered. No media paths, URLs, tokens, request bodies or remote IPs
+are stored or returned; `play_method` is the reported canonical value
+(`DirectPlay`, `DirectStream` or `Transcode`, defaulting to `DirectPlay` on a
+start report that omits it).
+
+### `GET /v1/transcode/history`
+
+Paged persisted transcode lifecycle history from `transcode_history`
+([`24`](24-telemetry-analytics.md), **D28**, **DIV-66**): one row per job key
+(queued, started, finished, failed, stopped or rejected), updated in place by
+the scheduler's `HistoryEvent` seam. Query parameters: `limit` (default 50,
+1..200), `offset` (0..1000000), optional `state` (`queued`, `started`,
+`finished`, `failed`, `stopped` or `rejected`) and optional `owner` (exact
+owner id, 1..200 characters of letters, digits or `-_.:@|+`). Invalid values
+are `400 validation` naming the field.
+
+```json
+{
+  "generated_at": "2026-12-28T12:00:00Z",
+  "total": 1, "limit": 50, "offset": 0, "has_more": false,
+  "items": [
+    {
+      "job_key": "job-key",
+      "owner": "user-id", "owner_name": "admin",
+      "device_id": "device-id", "device_name": "Living Room TV",
+      "item_id": "item-id", "item_name": "Heavy Gear S01E02 · Episódio 2",
+      "worker_id": "local", "state": "finished",
+      "cost": {"cpu": 1, "gpu": 1},
+      "video_codec": "h264", "audio_codec": "aac",
+      "transcode_reasons": ["AudioCodecNotSupported"],
+      "reason": "",
+      "wait_ms": 120, "run_ms": 4000,
+      "enqueued_at": "2026-12-28T11:59:50Z",
+      "started_at": "2026-12-28T11:59:50Z",
+      "finished_at": "2026-12-28T11:59:54Z"
+    }
+  ]
+}
+```
+
+`items` is newest first (`enqueued_at`, then `job_key`). `started_at` and
+`finished_at` are `null` when the job never reached that lifecycle point;
+`worker_id` is an empty string for jobs rejected before admission. `cost`
+reports the scheduler charge (`cpu`, `gpu`). Names are resolved on read;
+unresolvable IDs omit the optional labels. No secrets, credentials, media
+paths, playlist contents, request bodies, encoder arguments or remote worker
+URLs are stored or returned.
+
+### `GET /v1/transcode/stats`
+
+Aggregates persisted transcode history for jobs enqueued in the selected
+range (**D28**, **DIV-66**). Query parameter: `range` (`24h` default, `7d`,
+`30d`, `90d`); any other value is `400 validation`.
+
+```json
+{
+  "generated_at": "2026-12-28T12:00:00Z",
+  "range": {"key": "24h", "from": "2026-12-27T12:00:00Z", "to": "2026-12-28T12:00:00Z"},
+  "total": 4,
+  "states": {"queued": 0, "started": 0, "finished": 1, "failed": 1, "stopped": 1, "rejected": 1},
+  "finished": 1, "failed": 1, "stopped": 1, "rejected": 1,
+  "workers": 2,
+  "wait_ms": {"samples": 4, "p50_ms": 200, "p95_ms": 400},
+  "run_ms": {"samples": 3, "p50_ms": 400, "p95_ms": 600},
+  "top_owners": [{"owner": "user-id", "owner_name": "admin", "jobs": 2}],
+  "top_items": [{"item_id": "item-id", "item_name": "Heavy Gear S01E02 · Episódio 2", "jobs": 3}]
+}
+```
+
+`total` and `states` count every persisted job whose `enqueued_at` falls in
+`[from, to)`, and the four convenience counters repeat the finished, failed,
+stopped and rejected states. `workers` counts distinct non-empty worker ids
+among those jobs. `wait_ms` samples jobs admitted or rejected after queuing
+(`started`, `finished`, `failed`, `stopped`, `rejected`); `run_ms` samples
+terminal jobs that had started (`finished`, `failed`, `stopped` with a start
+time). Percentiles use the nearest-rank method and both `p50_ms`/`p95_ms` are
+`null` when `samples` is zero (finite-sample guard); the sample counts are
+always returned so a client can show why a percentile is absent. `top_owners`
+and `top_items` are capped at 5 rows, ordered by job count then id, with
+display names resolved on read. With no rows the response is all zeros, null
+percentiles and empty arrays (`[]`, never `null`).
 
 ## Native keys on the Jellyfin-compatible routes
 
@@ -593,17 +727,18 @@ feedback, a revoke confirmation, and a usage summary plus recent-activity table 
 
 Read-only **Overview** panel in the same dashboard chrome, reached from **Tinyfin → Analytics →
 Overview**. It reads the stored session token from `localStorage.jellyfin_credentials` and
-queries `/v1/analytics/overview`, `/v1/analytics/content`, `/v1/analytics/storage` and
-`/v1/analytics/stale` with the MediaBrowser Authorization header; there is no second login,
-no credential in a query string and no mutation. Every value is written with `textContent`;
-the page never displays tokens, secrets or media paths.
+queries `/v1/analytics/overview`, `/v1/analytics/content`, `/v1/analytics/storage`,
+`/v1/analytics/stale` and `/v1/analytics/activity` with the MediaBrowser Authorization header;
+there is no second login, no credential in a query string and no mutation. Every value is
+written with `textContent`; the page never displays tokens, secrets or media paths.
 
-- Header: title, range select (`24h`, `7d`, `30d`), library filter, Refresh, an auto-refresh
+- Header: title, range select (`24h`, `7d`, `30d`, `90d`), library filter, Refresh, an auto-refresh
   toggle with interval selection (default off, paused while hidden and stopped when the page is
-  unmounted), a last-updated timestamp and a note that in-memory telemetry resets on restart.
+  unmounted), a last-updated timestamp and a note that live telemetry resets on restart while
+  persisted history comes from the local database.
 - Overview: KPI cards (active streams, sessions, plays, active users, items, storage, watched
   items, stale items, transcode running/queued), deterministic warnings callout and an
-  accessible SVG activity chart for playback starts in the selected range (24 hourly or 7/30
+  accessible SVG activity chart for playback starts in the selected range (24 hourly or 7/30/90
   daily buckets).
 - Content: media-type filter (`all`, movie, episode, audio, video, musicvideo), summary cards
   with watched percentage, extremes cards (largest/smallest file, longest/shortest runtime,
@@ -614,6 +749,10 @@ the page never displays tokens, secrets or media paths.
   audio, watched, bytes) and largest/smallest item, with client-side CSV export.
 - Stale media: period select (30/90/180/365 days), paginated table backed by
   `/v1/analytics/stale` with Load more, and client-side CSV export of loaded rows.
+- Playback history: persisted play sessions from `/v1/analytics/activity` for the shared
+  range/library filters, showing started time, resolved owner/device/item names, play method,
+  position, duration and completed flag, with Load more and client-side CSV export of loaded
+  rows.
 - States: initial loading, empty, per-section error with Retry, missing-session sign-in and
   explicit 403 permission states; a failing endpoint only shows its own section error.
   Responsive tables collapse into labelled cards below 1100px, no horizontal overflow at
@@ -625,13 +764,16 @@ the page never displays tokens, secrets or media paths.
 Dedicated read-only scheduler/telemetry panel reached from **Tinyfin → Analytics →
 Transcoding**. It uses the same header/controls/state conventions and reads
 `/v1/analytics/summary`, `/v1/transcode/workers`, `/v1/transcode/jobs`,
-`/v1/analytics/history` and both histogram routes (`transcode.job.wait_ms` and
-`transcode.job.run_ms`). It shows KPI cards (running/queued jobs, owners, workers, telemetry
-invalid, failed/rejected job event counts, ring capacity/retained/freshness), a workers table
-(local/remote/unknown, CPU/GPU capacity/used/reserved, running/finished), jobs summary and
-rows (owner/item names and IDs, mode/codecs/reasons, worker, state, wait/run), owner quotas,
-a filterable paged events list and wait/run distribution bar charts, with explicit loading,
-empty, error-with-Retry, sign-in and 403 states and mobile layout.
+`/v1/transcode/history`, `/v1/transcode/stats`, `/v1/analytics/history` and both histogram
+routes (`transcode.job.wait_ms` and `transcode.job.run_ms`). It shows KPI cards
+(running/queued jobs, owners, workers, telemetry invalid, failed/rejected job event counts,
+ring capacity/retained/freshness), a workers table (local/remote/unknown, CPU/GPU
+capacity/used/reserved, running/finished), jobs summary and rows (owner/item names and IDs,
+mode/codecs/reasons, worker, state, wait/run), owner quotas, a range-filtered persisted
+transcode stats block (totals by state, wait/run p50/p95 with sample counts, top owners and
+items), a filterable paged persisted transcode history table (state/owner filters, Load
+more), a filterable paged events list and wait/run distribution bar charts, with explicit
+loading, empty, error-with-Retry, sign-in and 403 states and mobile layout.
 
 ## Test map
 
@@ -656,15 +798,23 @@ empty, error-with-Retry, sign-in and 403 states and mobile layout.
   search/filter, detail/settings/restart, upload/enable/disable/uninstall, repositories/catalog
   install/revisions, failed/disabled/empty/error states and mobile layout.
 - `internal/native` — new Phase 0 analytics aggregates and validation: overview range/stale/library
-  errors, content/storage/stale filters and pagination, no media paths.
+  errors, content/storage/stale filters and pagination, no media paths; Phase 1 activity,
+  transcode history and transcode stats routes (auth/scope, validation, unsafe input, empty and
+  populated shapes, paging, naming, no secrets/media paths).
+- `internal/storage/sqlite` — analytics history schema upgrade (migration 0076), playback and
+  transcode upsert/query/statistics, daily library snapshots with read-time names and retention
+  pruning.
+- `internal/api` — playback report history hook and `playback.session.*` emission, scheduler
+  history seam persistence, startup snapshot and retention pruning, clean background shutdown.
 - `e2e/tests/native-analytics.spec.ts` — Playwright for the three-level drawer
   (Tinyfin → Analytics → Overview/Transcoding and Tinyfin → Advanced → API keys/Plugins), the
-  Overview page against the real server, mocked overview/content/storage/stale rendering, filters,
-  CSV exports, error with Retry, partial failure isolation, 403 forbidden state, sign-in state
-  and mobile layout.
+  Overview page against the real server, mocked overview/content/storage/stale/activity
+  rendering, filters, playback-history paging/CSV export, error with Retry, partial failure
+  isolation, 403 forbidden state, sign-in state and mobile layout.
 - `e2e/tests/native-transcoding.spec.ts` — Playwright for the dedicated Transcoding page:
-  drawer navigation, empty state, mocked workers/jobs/owners/events/wait+run histograms,
-  failed/rejected cards, Wait/Run histogram rendering and mobile layout.
+  drawer navigation, empty state, mocked workers/jobs/owners/events/wait+run histograms plus
+  persisted transcode stats and history sections (filters, paging), failed/rejected cards,
+  Wait/Run histogram rendering and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 

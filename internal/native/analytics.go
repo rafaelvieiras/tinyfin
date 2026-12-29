@@ -64,14 +64,15 @@ func analyticsEventFrom(ev telemetry.Event, names *analyticsNames) analyticsEven
 // telemetry ring stays compact and does not duplicate mutable names, while
 // the admin read API answers the current account and item titles.
 type analyticsNames struct {
-	server *Server
-	ctx    context.Context
-	owners map[string]string
-	items  map[string]string
+	server  *Server
+	ctx     context.Context
+	owners  map[string]string
+	items   map[string]string
+	devices map[string]string
 }
 
 func (s *Server) newAnalyticsNames(ctx context.Context) *analyticsNames {
-	return &analyticsNames{server: s, ctx: ctx, owners: map[string]string{}, items: map[string]string{}}
+	return &analyticsNames{server: s, ctx: ctx, owners: map[string]string{}, items: map[string]string{}, devices: map[string]string{}}
 }
 
 func (n *analyticsNames) owner(id string) string {
@@ -112,6 +113,26 @@ func (n *analyticsNames) item(id string) string {
 		}
 	}
 	n.items[id] = name
+	return name
+}
+
+func (n *analyticsNames) device(id string) string {
+	if id == "" {
+		return ""
+	}
+	if name, ok := n.devices[id]; ok {
+		return name
+	}
+	name := ""
+	if n.server != nil && n.server.store != nil {
+		if dev, err := n.server.store.GetDevice(n.ctx, storage.DeviceID(id)); err == nil {
+			name = strings.TrimSpace(dev.Name)
+			if dev.CustomName != nil && strings.TrimSpace(*dev.CustomName) != "" {
+				name = strings.TrimSpace(*dev.CustomName)
+			}
+		}
+	}
+	n.devices[id] = name
 	return name
 }
 
