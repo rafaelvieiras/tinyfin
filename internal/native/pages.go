@@ -13,6 +13,9 @@ const (
 	nativeKeysPageName        = "tinyfin-keys"
 	nativePluginsPageName     = "tinyfin-plugins"
 	nativeAnalyticsPageName   = "tinyfin-analytics"
+	nativePlaybackPageName    = "tinyfin-playback"
+	nativeContentPageName     = "tinyfin-content"
+	nativeStoragePageName     = "tinyfin-storage"
 	nativeTranscodingPageName = "tinyfin-transcoding"
 	nativePerformancePageName = "tinyfin-performance"
 )
@@ -23,6 +26,9 @@ const (
 	nativeKeysPluginID        = "7f6d2c9a4b8e4f1a9c3d5e7f9a1b2c3d"
 	nativePluginsPluginID     = "b3e7c1a92f4d4e6b8a0c2d4e6f8a1b3c"
 	nativeAnalyticsPluginID   = "e5c8a1f37b2d4c9e8a6f0b1d3c5e7f9a"
+	nativePlaybackPluginID    = "a7c4e1f29b6d4f3a8c5e7b1d9f2a6c4e"
+	nativeContentPluginID     = "b8d5f2a3c7e94b1f9d6a4c8e2f7b3d5a"
+	nativeStoragePluginID     = "c9e6a3b4d8f14c2e8a7b5d9f3e6c4a2b"
 	nativeTranscodingPluginID = "f2a9d4c68e1b4f7a9c3d5e7f1b2a4c6d"
 	nativePerformancePluginID = "c4d8e2f6a1b3c5d7e9f0a2b4c6d8e1f3"
 )
@@ -59,6 +65,24 @@ func (s *Server) ConfigurationPagesJSON(enableInMainMenu bool) []byte {
 			DisplayName:      "Tinyfin analytics",
 			EnableInMainMenu: enable,
 			PluginId:         nativeAnalyticsPluginID,
+		},
+		{
+			Name:             nativePlaybackPageName,
+			DisplayName:      "Tinyfin playback",
+			EnableInMainMenu: enable,
+			PluginId:         nativePlaybackPluginID,
+		},
+		{
+			Name:             nativeContentPageName,
+			DisplayName:      "Tinyfin content",
+			EnableInMainMenu: enable,
+			PluginId:         nativeContentPluginID,
+		},
+		{
+			Name:             nativeStoragePageName,
+			DisplayName:      "Tinyfin storage",
+			EnableInMainMenu: enable,
+			PluginId:         nativeStoragePluginID,
 		},
 		{
 			Name:             nativeTranscodingPageName,
@@ -104,6 +128,18 @@ func (s *Server) ConfigurationPage(name string) ([]byte, string, bool) {
 		return []byte(ui.AnalyticsFragment), "text/html; charset=utf-8", true
 	case nativeAnalyticsPageName + ".js":
 		return ui.AnalyticsModule, "text/javascript; charset=utf-8", true
+	case nativePlaybackPageName:
+		return []byte(ui.PlaybackFragment), "text/html; charset=utf-8", true
+	case nativePlaybackPageName + ".js":
+		return ui.PlaybackModule, "text/javascript; charset=utf-8", true
+	case nativeContentPageName:
+		return []byte(ui.ContentFragment), "text/html; charset=utf-8", true
+	case nativeContentPageName + ".js":
+		return ui.ContentModule, "text/javascript; charset=utf-8", true
+	case nativeStoragePageName:
+		return []byte(ui.StorageFragment), "text/html; charset=utf-8", true
+	case nativeStoragePageName + ".js":
+		return ui.StorageModule, "text/javascript; charset=utf-8", true
 	case nativeTranscodingPageName:
 		return []byte(ui.TranscodingFragment), "text/html; charset=utf-8", true
 	case nativeTranscodingPageName + ".js":

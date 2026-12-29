@@ -48,6 +48,39 @@ func scanPlaybackHistory(rs rowScanner) (storage.PlaybackHistoryRecord, error) {
 	return row, nil
 }
 
+// scanPlaybackHistoryArtwork scans a playback history page row: the base
+// playback_history columns plus the resolved Primary image tag and inherited
+// owner columns selected by PlaybackHistoryPage.
+func scanPlaybackHistoryArtwork(rs rowScanner) (storage.PlaybackHistoryRecord, error) {
+	var (
+		row                            storage.PlaybackHistoryRecord
+		id, device, user, item, method string
+		ended                          sql.NullTime
+		completed                      int
+		imageTag, imageOwner           string
+	)
+	if err := rs.Scan(&id, &device, &user, &item, &method, &row.PositionTicks,
+		&row.RuntimeTicks, &row.StartedAt, &row.LastActivityAt, &ended, &completed,
+		&imageTag, &imageOwner); err != nil {
+		return storage.PlaybackHistoryRecord{}, err
+	}
+	row.PlaySessionID = id
+	row.DeviceID = storage.DeviceID(device)
+	row.UserID = storage.UserID(user)
+	row.ItemID = storage.ItemID(item)
+	row.PlayMethod = method
+	if ended.Valid {
+		t := ended.Time
+		row.EndedAt = &t
+	}
+	row.Completed = completed != 0
+	row.PrimaryImageTag = imageTag
+	if imageOwner != "" {
+		row.ImageItemID = storage.ItemID(imageOwner)
+	}
+	return row, nil
+}
+
 // UpsertPlaybackHistory stores one play session row. Repeated reports for the
 // same play session update the row in place: the earliest start wins and a
 // completed flag is sticky.
@@ -117,7 +150,10 @@ func (s *Store) PlaybackHistoryPage(ctx context.Context, filter storage.Playback
 	if err := s.ex.QueryRowContext(ctx, `SELECT COUNT(*) FROM playback_history p `+where, args...).Scan(&out.Total); err != nil {
 		return out, fmt.Errorf("sqlite: counting playback history: %w", err)
 	}
-	query := `SELECT ` + playbackHistoryColumns + ` FROM playback_history p ` + where +
+	query := `SELECT p.play_session_id, p.device_id, p.user_id, p.item_id, p.play_method,
+		p.position_ticks, p.runtime_ticks, p.started_at, p.last_activity_at, p.ended_at, p.completed,
+		` + analyticsPrimaryImageTagSQL("i") + `, ` + analyticsPrimaryImageOwnerSQL("i") + `
+		FROM playback_history p LEFT JOIN items i ON i.id = p.item_id ` + where +
 		` ORDER BY p.started_at DESC, p.play_session_id DESC LIMIT ? OFFSET ?`
 	rows, err := s.ex.QueryContext(ctx, query, append(args, filter.Limit, filter.Offset)...)
 	if err != nil {
@@ -125,7 +161,7 @@ func (s *Store) PlaybackHistoryPage(ctx context.Context, filter storage.Playback
 	}
 	defer rows.Close()
 	for rows.Next() {
-		rec, err := scanPlaybackHistory(rows)
+		rec, err := scanPlaybackHistoryArtwork(rows)
 		if err != nil {
 			return out, fmt.Errorf("sqlite: scanning playback history: %w", err)
 		}

@@ -59,6 +59,11 @@ type AnalyticsStore interface {
 	// Items and counted in Unrated; Total counts rated movies.
 	AnalyticsRatingScatter(ctx context.Context, libraryID *LibraryID, limit int) (AnalyticsRatingScatter, error)
 
+	// AnalyticsAudioItems returns the largest Audio items in scope ordered by
+	// size descending, bounded by limit. Each row carries its own Primary
+	// image tag or the inherited MusicAlbum parent's tag when it has none.
+	AnalyticsAudioItems(ctx context.Context, libraryID *LibraryID, limit int) ([]AnalyticsAudioItem, error)
+
 	// AnalyticsLibraryProfiles returns bounded per-library resolution and
 	// video_codec item counts for the daily library snapshot writer. Audio-
 	// only libraries carry no entry; the writer records an explicit empty
@@ -111,6 +116,12 @@ type AnalyticsExtremeItem struct {
 	RuntimeTicks   int64
 	ProductionYear *int
 	DateCreated    time.Time
+	// PrimaryImageTag is the Primary image cache-busting tag when the item or
+	// its inherited owner (Episode/Season -> Series, Audio -> MusicAlbum
+	// parent) has one; empty means no artwork. ImageItemID names the owner
+	// item when the image is inherited and is empty for the item's own image.
+	PrimaryImageTag string
+	ImageItemID     ItemID
 }
 
 // AnalyticsExtremes is the set of catalog extremes used by the content and
@@ -149,14 +160,16 @@ type AnalyticsStaleFilter struct {
 // AnalyticsStaleItem is one stale media item. LastPlayed is nil when never
 // played by any user.
 type AnalyticsStaleItem struct {
-	ID          ItemID
-	Name        string
-	Type        ItemType
-	LibraryID   LibraryID
-	LibraryName string
-	Size        int64
-	LastPlayed  *time.Time
-	NeverPlayed bool
+	ID              ItemID
+	Name            string
+	Type            ItemType
+	LibraryID       LibraryID
+	LibraryName     string
+	Size            int64
+	LastPlayed      *time.Time
+	NeverPlayed     bool
+	PrimaryImageTag string
+	ImageItemID     ItemID
 }
 
 // AnalyticsStalePage is a bounded stale-media page.
@@ -182,14 +195,16 @@ type AnalyticsActivity struct {
 // AnalyticsMovieBlock is one movie block of the content insights treemap.
 // It never carries a media path.
 type AnalyticsMovieBlock struct {
-	ID          ItemID
-	Name        string
-	LibraryID   LibraryID
-	LibraryName string
-	SizeBytes   int64
-	Resolution  string
-	VideoCodec  string
-	Watched     bool
+	ID              ItemID
+	Name            string
+	LibraryID       LibraryID
+	LibraryName     string
+	SizeBytes       int64
+	Resolution      string
+	VideoCodec      string
+	Watched         bool
+	PrimaryImageTag string
+	ImageItemID     ItemID
 }
 
 // AnalyticsMovieBlocks is the bounded movie treemap with scope totals.
@@ -211,6 +226,8 @@ type AnalyticsSeriesBlock struct {
 	SeasonCount     int
 	CommunityRating *float64
 	Watched         bool
+	PrimaryImageTag string
+	ImageItemID     ItemID
 }
 
 // AnalyticsSeriesBlocks is the bounded series treemap with scope totals.
@@ -228,6 +245,8 @@ type AnalyticsRatingPoint struct {
 	ProductionYear  *int
 	RuntimeTicks    int64
 	SizeBytes       int64
+	PrimaryImageTag string
+	ImageItemID     ItemID
 }
 
 // AnalyticsRatingScatter is the bounded movie rating scatter with scope
@@ -236,6 +255,20 @@ type AnalyticsRatingScatter struct {
 	Total   int
 	Unrated int
 	Items   []AnalyticsRatingPoint
+}
+
+// AnalyticsAudioItem is one bounded top Audio row for the audio coverage
+// block. It never carries a media path.
+type AnalyticsAudioItem struct {
+	ID              ItemID
+	Name            string
+	Album           string
+	AlbumArtist     string
+	SizeBytes       int64
+	RuntimeTicks    int64
+	Watched         bool
+	PrimaryImageTag string
+	ImageItemID     ItemID
 }
 
 // AnalyticsLibraryProfile is the bounded resolution and video_codec item

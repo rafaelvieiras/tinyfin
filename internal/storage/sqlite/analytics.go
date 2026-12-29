@@ -49,6 +49,59 @@ func analyticsWhere(conds []string) string {
 	return "WHERE " + strings.Join(conds, " AND ")
 }
 
+// analyticsOwnPrimaryImageTagSQL selects the catalog item's own Primary image
+// tag, normalizing an empty stored tag to "1" the same way the compatibility
+// image DTO does. The subquery is a single indexed (item_id, kind) lookup and
+// returns NULL when the item has no Primary ref, so COALESCE leaves it empty.
+func analyticsOwnPrimaryImageTagSQL(alias string) string {
+	return `COALESCE((SELECT CASE WHEN ir.tag = '' THEN '1' ELSE ir.tag END
+		FROM image_refs ir WHERE ir.item_id = ` + alias + `.id AND ir.kind = 'Primary'
+		ORDER BY ir.idx ASC LIMIT 1), '')`
+}
+
+// analyticsPrimaryImageTagSQL resolves the Primary image tag for a media item
+// using the same inheritance rules as the compatibility DTO: own Primary image
+// first, then Episode/Season -> Series and Audio -> MusicAlbum parent. It
+// never reads image paths.
+func analyticsPrimaryImageTagSQL(alias string) string {
+	return `COALESCE(
+		(SELECT CASE WHEN ir.tag = '' THEN '1' ELSE ir.tag END
+			FROM image_refs ir WHERE ir.item_id = ` + alias + `.id AND ir.kind = 'Primary'
+			ORDER BY ir.idx ASC LIMIT 1),
+		(SELECT CASE WHEN ir.tag = '' THEN '1' ELSE ir.tag END
+			FROM image_refs ir
+			WHERE ` + alias + `.type IN ('Episode','Season')
+			  AND ` + alias + `.series_id IS NOT NULL AND ` + alias + `.series_id <> ''
+			  AND ir.item_id = ` + alias + `.series_id AND ir.kind = 'Primary'
+			ORDER BY ir.idx ASC LIMIT 1),
+		(SELECT CASE WHEN ir.tag = '' THEN '1' ELSE ir.tag END
+			FROM image_refs ir
+			WHERE ` + alias + `.type = 'Audio'
+			  AND ` + alias + `.parent_id IS NOT NULL AND ` + alias + `.parent_id <> ''
+			  AND ir.item_id = ` + alias + `.parent_id AND ir.kind = 'Primary'
+			  AND EXISTS (SELECT 1 FROM items p WHERE p.id = ` + alias + `.parent_id AND p.type = 'MusicAlbum')
+			ORDER BY ir.idx ASC LIMIT 1),
+		'')`
+}
+
+// analyticsPrimaryImageOwnerSQL names the inherited image owner for
+// analyticsPrimaryImageTagSQL: empty when the item's own Primary ref was used
+// (or no image exists), otherwise the Series or MusicAlbum parent id.
+func analyticsPrimaryImageOwnerSQL(alias string) string {
+	return `CASE
+		WHEN EXISTS (SELECT 1 FROM image_refs ir WHERE ir.item_id = ` + alias + `.id AND ir.kind = 'Primary') THEN ''
+		WHEN ` + alias + `.type IN ('Episode','Season')
+		  AND ` + alias + `.series_id IS NOT NULL AND ` + alias + `.series_id <> ''
+		  AND EXISTS (SELECT 1 FROM image_refs ir WHERE ir.item_id = ` + alias + `.series_id AND ir.kind = 'Primary')
+		  THEN ` + alias + `.series_id
+		WHEN ` + alias + `.type = 'Audio'
+		  AND ` + alias + `.parent_id IS NOT NULL AND ` + alias + `.parent_id <> ''
+		  AND EXISTS (SELECT 1 FROM items p WHERE p.id = ` + alias + `.parent_id AND p.type = 'MusicAlbum')
+		  AND EXISTS (SELECT 1 FROM image_refs ir WHERE ir.item_id = ` + alias + `.parent_id AND ir.kind = 'Primary')
+		  THEN ` + alias + `.parent_id
+		ELSE '' END`
+}
+
 // AnalyticsLibraries summarizes every library from the catalog without
 // loading any rows into Go.
 func (s *Store) AnalyticsLibraries(ctx context.Context) ([]storage.AnalyticsLibrarySummary, error) {
@@ -127,19 +180,22 @@ func (s *Store) analyticsExtreme(ctx context.Context, filter storage.AnalyticsIt
 		conds = append(conds, condition)
 	}
 	query := `SELECT i.id, i.name, i.type, i.library_id, COALESCE(l.name, ''),
-		i.size, COALESCE(i.run_time_ticks, 0), i.production_year, i.date_created
+		i.size, COALESCE(i.run_time_ticks, 0), i.production_year, i.date_created,
+		` + analyticsPrimaryImageTagSQL("i") + `, ` + analyticsPrimaryImageOwnerSQL("i") + `
 		FROM items i LEFT JOIN libraries l ON l.id = i.library_id
 		` + analyticsWhere(conds) + ` ORDER BY ` + order + ` LIMIT 1`
 	var (
-		item    storage.AnalyticsExtremeItem
-		id      string
-		typ     string
-		libID   string
-		year    sql.NullInt64
-		created time.Time
+		item       storage.AnalyticsExtremeItem
+		id         string
+		typ        string
+		libID      string
+		year       sql.NullInt64
+		created    time.Time
+		imageTag   string
+		imageOwner string
 	)
 	err := s.ex.QueryRowContext(ctx, query, args...).Scan(&id, &item.Name, &typ, &libID, &item.LibraryName,
-		&item.Size, &item.RuntimeTicks, &year, &created)
+		&item.Size, &item.RuntimeTicks, &year, &created, &imageTag, &imageOwner)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -150,6 +206,10 @@ func (s *Store) analyticsExtreme(ctx context.Context, filter storage.AnalyticsIt
 	item.Type = storage.ItemType(typ)
 	item.LibraryID = storage.LibraryID(libID)
 	item.DateCreated = created
+	item.PrimaryImageTag = imageTag
+	if imageOwner != "" {
+		item.ImageItemID = storage.ItemID(imageOwner)
+	}
 	if year.Valid {
 		v := int(year.Int64)
 		item.ProductionYear = &v
@@ -327,7 +387,8 @@ func (s *Store) AnalyticsStale(ctx context.Context, filter storage.AnalyticsStal
 		return storage.AnalyticsStalePage{}, fmt.Errorf("sqlite: counting analytics stale: %w", err)
 	}
 	query := `SELECT i.id, i.name, i.type, i.library_id, COALESCE(l.name, ''), i.size,
-		(SELECT MAX(ps.last_played_date) FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1)
+		(SELECT MAX(ps.last_played_date) FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1),
+		` + analyticsPrimaryImageTagSQL("i") + `, ` + analyticsPrimaryImageOwnerSQL("i") + `
 		FROM items i LEFT JOIN libraries l ON l.id = i.library_id ` + where + `
 		ORDER BY CASE WHEN (SELECT MAX(ps.last_played_date) FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1) IS NULL THEN 0 ELSE 1 END ASC,
 			(SELECT MAX(ps.last_played_date) FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1) ASC,
@@ -345,13 +406,20 @@ func (s *Store) AnalyticsStale(ctx context.Context, filter storage.AnalyticsStal
 			id, typ       string
 			libID         string
 			lastPlayedRaw sql.NullString
+			imageTag      string
+			imageOwner    string
 		)
-		if err := rows.Scan(&id, &item.Name, &typ, &libID, &item.LibraryName, &item.Size, &lastPlayedRaw); err != nil {
+		if err := rows.Scan(&id, &item.Name, &typ, &libID, &item.LibraryName, &item.Size, &lastPlayedRaw,
+			&imageTag, &imageOwner); err != nil {
 			return storage.AnalyticsStalePage{}, fmt.Errorf("sqlite: scanning analytics stale: %w", err)
 		}
 		item.ID = storage.ItemID(id)
 		item.Type = storage.ItemType(typ)
 		item.LibraryID = storage.LibraryID(libID)
+		item.PrimaryImageTag = imageTag
+		if imageOwner != "" {
+			item.ImageItemID = storage.ItemID(imageOwner)
+		}
 		if lastPlayedRaw.Valid && lastPlayedRaw.String != "" {
 			t, err := parseAggregateTime(lastPlayedRaw.String)
 			if err != nil {
@@ -447,7 +515,8 @@ func (s *Store) AnalyticsMovieBlocks(ctx context.Context, libraryID *storage.Lib
 			FROM json_each(i.media_streams) v
 			WHERE json_extract(v.value, '$.Type') = 'Video'
 			  AND TRIM(COALESCE(json_extract(v.value, '$.Codec'), '')) <> '' LIMIT 1), 'unknown'),
-		CASE WHEN EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1) THEN 1 ELSE 0 END
+		CASE WHEN EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1) THEN 1 ELSE 0 END,
+		` + analyticsOwnPrimaryImageTagSQL("i") + `
 		FROM items i LEFT JOIN libraries l ON l.id = i.library_id
 		` + where + ` AND i.size > 0
 		ORDER BY i.size DESC, i.id ASC LIMIT ?`
@@ -463,7 +532,7 @@ func (s *Store) AnalyticsMovieBlocks(ctx context.Context, libraryID *storage.Lib
 			watched   int
 		)
 		if err := rows.Scan(&id, &block.Name, &libID, &block.LibraryName, &block.SizeBytes,
-			&block.Resolution, &block.VideoCodec, &watched); err != nil {
+			&block.Resolution, &block.VideoCodec, &watched, &block.PrimaryImageTag); err != nil {
 			return storage.AnalyticsMovieBlocks{}, fmt.Errorf("sqlite: scanning analytics movie block: %w", err)
 		}
 		block.ID = storage.ItemID(id)
@@ -504,7 +573,8 @@ func (s *Store) AnalyticsSeriesBlocks(ctx context.Context, libraryID *storage.Li
 	}
 	query := `SELECT s.id, s.name, s.library_id, COALESCE(l.name, ''), s.community_rating,
 		COALESCE(e.bytes, 0), COALESCE(e.episodes, 0), COALESCE(e.seasons, 0),
-		CASE WHEN COALESCE(e.watched, 0) = 1 OR EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = s.id AND ps.played = 1) THEN 1 ELSE 0 END
+		CASE WHEN COALESCE(e.watched, 0) = 1 OR EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = s.id AND ps.played = 1) THEN 1 ELSE 0 END,
+		` + analyticsOwnPrimaryImageTagSQL("s") + `
 		FROM items s
 		LEFT JOIN libraries l ON l.id = s.library_id
 		LEFT JOIN (
@@ -533,7 +603,7 @@ func (s *Store) AnalyticsSeriesBlocks(ctx context.Context, libraryID *storage.Li
 			watched   int
 		)
 		if err := rows.Scan(&id, &block.Name, &libID, &block.LibraryName, &rating,
-			&block.SizeBytes, &block.EpisodeCount, &block.SeasonCount, &watched); err != nil {
+			&block.SizeBytes, &block.EpisodeCount, &block.SeasonCount, &watched, &block.PrimaryImageTag); err != nil {
 			return storage.AnalyticsSeriesBlocks{}, fmt.Errorf("sqlite: scanning analytics series block: %w", err)
 		}
 		block.ID = storage.ItemID(id)
@@ -571,7 +641,8 @@ func (s *Store) AnalyticsRatingScatter(ctx context.Context, libraryID *storage.L
 		FROM items i `+where, args...).Scan(&out.Total, &out.Unrated); err != nil {
 		return storage.AnalyticsRatingScatter{}, fmt.Errorf("sqlite: analytics rating totals: %w", err)
 	}
-	query := `SELECT i.id, i.name, i.community_rating, i.production_year, COALESCE(i.run_time_ticks, 0), i.size
+	query := `SELECT i.id, i.name, i.community_rating, i.production_year, COALESCE(i.run_time_ticks, 0), i.size,
+		` + analyticsOwnPrimaryImageTagSQL("i") + `
 		FROM items i ` + where + ` AND i.community_rating IS NOT NULL AND i.community_rating > 0
 		ORDER BY i.community_rating DESC, i.size DESC, i.id ASC LIMIT ?`
 	rows, err := s.ex.QueryContext(ctx, query, append(args, limit)...)
@@ -585,7 +656,8 @@ func (s *Store) AnalyticsRatingScatter(ctx context.Context, libraryID *storage.L
 			id    string
 			year  sql.NullInt64
 		)
-		if err := rows.Scan(&id, &point.Name, &point.CommunityRating, &year, &point.RuntimeTicks, &point.SizeBytes); err != nil {
+		if err := rows.Scan(&id, &point.Name, &point.CommunityRating, &year, &point.RuntimeTicks, &point.SizeBytes,
+			&point.PrimaryImageTag); err != nil {
 			return storage.AnalyticsRatingScatter{}, fmt.Errorf("sqlite: scanning analytics rating point: %w", err)
 		}
 		point.ID = storage.ItemID(id)
@@ -637,6 +709,56 @@ func (s *Store) analyticsProfileCounts(ctx context.Context, expr string, limit i
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("sqlite: iterating analytics library profile: %w", err)
+	}
+	return out, nil
+}
+
+// AnalyticsAudioItems returns the largest Audio items in scope ordered by
+// size descending, then name and id. A song without its own Primary image
+// inherits its MusicAlbum parent's tag; non-album parents are ignored.
+func (s *Store) AnalyticsAudioItems(ctx context.Context, libraryID *storage.LibraryID, limit int) ([]storage.AnalyticsAudioItem, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("sqlite: AnalyticsAudioItems: limit must be > 0, got %d", limit)
+	}
+	conds := []string{"i.type = 'Audio'", "i.extra_type = ''"}
+	args := []any{}
+	if libraryID != nil {
+		conds = append(conds, "i.library_id = ?")
+		args = append(args, string(*libraryID))
+	}
+	query := `SELECT i.id, i.name, i.album, i.album_artist, i.size, COALESCE(i.run_time_ticks, 0),
+		CASE WHEN EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1) THEN 1 ELSE 0 END,
+		` + analyticsPrimaryImageTagSQL("i") + `, ` + analyticsPrimaryImageOwnerSQL("i") + `
+		FROM items i ` + analyticsWhere(conds) + `
+		ORDER BY i.size DESC, i.name COLLATE NOCASE ASC, i.id ASC LIMIT ?`
+	rows, err := s.ex.QueryContext(ctx, query, append(args, limit)...)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: analytics audio items: %w", err)
+	}
+	defer rows.Close()
+	out := []storage.AnalyticsAudioItem{}
+	for rows.Next() {
+		var (
+			item       storage.AnalyticsAudioItem
+			id         string
+			watched    int
+			imageTag   string
+			imageOwner string
+		)
+		if err := rows.Scan(&id, &item.Name, &item.Album, &item.AlbumArtist, &item.SizeBytes, &item.RuntimeTicks,
+			&watched, &imageTag, &imageOwner); err != nil {
+			return nil, fmt.Errorf("sqlite: scanning analytics audio item: %w", err)
+		}
+		item.ID = storage.ItemID(id)
+		item.Watched = watched != 0
+		item.PrimaryImageTag = imageTag
+		if imageOwner != "" {
+			item.ImageItemID = storage.ItemID(imageOwner)
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: iterating analytics audio items: %w", err)
 	}
 	return out, nil
 }

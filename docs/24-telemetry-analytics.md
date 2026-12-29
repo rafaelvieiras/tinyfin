@@ -2,9 +2,10 @@
 
 Tinyfin exposes an admin analytics surface: an administrator can read server
 activity, transcode queue/workload and worker health through the admin-only
-`/v1` read API below, and a read-only dashboard panel injected into the web
-administration UI (`tinyfin-analytics` and `tinyfin-transcoding`, see [`17-native-api.md`](17-native-api.md))
-renders it. This document fixes the data contract, bounded-memory recorder, read
+`/v1` read API below, and read-only dashboard pages injected into the web
+administration UI (`tinyfin-analytics`, `tinyfin-playback`, `tinyfin-content`,
+`tinyfin-storage`, `tinyfin-transcoding` and `tinyfin-performance`, see
+[`17-native-api.md`](17-native-api.md) and **D31**/**DIV-69**) render it. This document fixes the data contract, bounded-memory recorder, read
 routes, dashboard panel and validation gate so every new implementation is born
 with the data the panel needs.
 
@@ -110,7 +111,7 @@ credential is `401`), is `GET`-only and exact/case-sensitive, and increments
 |---|---|
 | `GET /v1/analytics/overview` | Admin overview: range (`24h` default, `7d`, `30d`, `90d`), activity-log plays/active users and UTF-8 UTC buckets, sessions/active streams from the in-process registry, catalog/storage/stale totals from SQLite (`stale_days` default 30), scheduler/transcode summary (failed/rejected are process-lifetime event counts), and deterministic read-only `warnings`. Optional `library` GUID and `stale_days`. |
 | `GET /v1/analytics/content` | Catalog content analytics from SQLite: summary (items, movies, series, episodes, audio, bytes, runtime, watched count/percent), extremes (largest/smallest file, longest/shortest runtime, newest/oldest addition), 12 monthly additions and top-N distributions (`limit` default 10, max 50) for resolution, video/audio codec, container, genre, decade, rating, studio, actor, director and writer. Optional `library` and `media_type`. |
-| `GET /v1/analytics/content-insights` | Deeper content analytics (`limit` default 20 max 100, snapshot `days` default 90 max 365, optional `library`): bounded movie and series treemap blocks with totals/omitted counts (series aggregated from episodes), movie rating scatter omitting unrated titles, growth trend from `library_snapshot_daily` (`empty`/`insufficient`/`ok` status, per-day totals, first/last delta, `estimated_daily_bytes` only with at least two distinct snapshot days), per-day resolution/video_codec quality evolution with profile-missing days marked, and a bounded audio coverage block (Audio totals plus top audio codec/container/genre/decade). No media paths or secrets. |
+| `GET /v1/analytics/content-insights` | Deeper content analytics (`limit` default 20 max 100, snapshot `days` default 90 max 365, optional `library`): bounded movie and series treemap blocks with totals/omitted counts (series aggregated from episodes), movie rating scatter omitting unrated titles, growth trend from `library_snapshot_daily` (`empty`/`insufficient`/`ok` status, per-day totals, first/last delta, `estimated_daily_bytes` only with at least two distinct snapshot days), per-day resolution/video_codec quality evolution with profile-missing days marked, and a bounded audio coverage block (Audio totals, top audio codec/container/genre/decade and `top_items` bounded by `limit`). Additive `primary_image_tag`/`primary_image_item_id` fields appear on movie/series/rating blocks and audio top items. No media paths or secrets. |
 | `GET /v1/analytics/storage` | Storage totals and per-library summaries (`items`, movies/series/episodes/audio, bytes, watched) plus largest and smallest media items. Optional `library`. |
 | `GET /v1/analytics/stale` | Paged stale media (never played by any user or last played before `now - days`): `days` default 30 (1..3650), `limit` default 50 (1..200), `offset` (0..1e6), optional `library`; returns `{generated_at, days, total, items}` ordered never-played first, then oldest played, then size. |
 | `GET /v1/analytics/bandwidth` | Live in-memory per-session bytes/bitrate, combined current and since-start peak bitrate, five bitrate-band counts, active session count and `sampled_at`; `limit` default 100 (1..500) bounds `sessions`. Sessions reset on restart; no paths/IPs. |
@@ -203,34 +204,66 @@ from the current account/device/item/library rows when a read route answers.
   input with `400 validation`; all increment `analytics.api.requests` and require
   `system:read`. Exact shapes are in [`17-native-api.md`](17-native-api.md#analytics-and-transcode-read-api).
 
-The dashboard pages (`tinyfin-analytics`, `tinyfin-transcoding` and
+The dashboard pages (`tinyfin-analytics`, `tinyfin-playback`,
+`tinyfin-content`, `tinyfin-storage`, `tinyfin-transcoding` and
 `tinyfin-performance`, injected through the same native ConfigurationPage/shell
 mechanism as the keys and plugins pages) are the UI half of this surface. The
-shell now renders three menu levels: **Tinyfin → Analytics → Overview /
-Transcoding / Performance** and **Tinyfin → Advanced → API keys / Plugins**.
-The pages read with the stored web session token and the MediaBrowser
-Authorization header (no second login, no token in a query string), use the
+shell renders three menu levels: **Tinyfin → Analytics → Overview / Playback /
+Content / Storage & quality / Transcoding / Performance** and **Tinyfin →
+Advanced → API keys / Plugins**. The pages read with the stored web session
+token and the MediaBrowser Authorization header (no second login, no token in a
+query string), share helpers/styles from `tinyfin-analytics-common.js`, use the
 Jellyfin theme variables, write all dynamic values with `textContent`, and
-never display secrets, media paths or tokens.
+never display secrets, media paths or tokens. Cached page views refresh again
+when re-shown.
 
-**Overview (`tinyfin-analytics`)** reads `/v1/analytics/overview`, `/content`,
-`/content-insights`, `/storage`, `/stale` and `/activity`: KPI cards (active
+**Overview (`tinyfin-analytics`)** is the condensed quick-read dashboard: shared
+range/library/auto-refresh controls, `/v1/analytics/overview` plus
+`/v1/analytics/storage` (library selector options only), KPI cards (active
 streams, sessions, plays, active users, items, storage, watched/stale items,
 transcode running/queued), warnings, an SVG playback-activity chart (24 hourly
-or 7/30/90 daily buckets), catalog summary/extremes/additions, a selectable
-top-N distribution chart, a **Content insights** section (SVG movie/series
-treemaps with labels/tooltips and accessible table fallbacks, SVG movie rating
-scatter with axes/tooltips and table fallback, snapshot growth chart with
-explicit coverage and "Need at least two daily snapshots" for insufficient
-history, stacked resolution/video-codec quality charts marking profile-missing
-days, an audio coverage panel labeled as limited, and per-block client-side
-CSV exports), per-library storage table, paged stale-media table, a persisted
-playback-history table (resolved owner/device/item names, play method,
-position, duration, completed flag, Load more and CSV export), client-side CSV
-exports and the shared range/library/auto-refresh controls and
-loading/empty/error/403/sign-in states. The daily-rate estimate wording is used
-only for `estimated_daily_bytes`; the Content insights section uses the shared
-library filter and reloads with refresh/auto-refresh.
+or 7/30/90 daily buckets), and an **At a glance** link grid to Playback,
+Content, Storage & quality, Transcoding and Performance using summary values
+from the overview payload. It renders no tables, treemaps, history, stale lists
+or snapshot charts.
+
+**Playback (`tinyfin-playback`)** reads `/v1/analytics/activity`,
+`/v1/analytics/stale` and `/v1/analytics/storage` (options only): activity KPI
+cards (sessions, completed sessions, completion %, range), persisted-session
+chart, paged playback-history table (resolved names, method, position,
+duration, completed, item thumbnail, Load more, CSV) and paged stale-media
+section (30/90/180/365-day select, thumbnails, Load more, CSV).
+
+**Content (`tinyfin-content`)** reads `/v1/analytics/content`,
+`/v1/analytics/content-insights?limit=20&days=1` and `/v1/analytics/storage`
+(options only): catalog summary/extremes/additions, media-type and selectable
+top-N distribution chart, movie/series treemaps with accessible table
+fallbacks, movie rating scatter with table fallback, audio coverage with a
+top-items list (album-art covers) and per-block CSV exports (`content`,
+`insights-movies`, `insights-series`, `insights-ratings`, `insights-audio`).
+
+**Storage & quality (`tinyfin-storage`)** reads `/v1/analytics/storage` (initial
+unfiltered call supplies library options; a selected library refetches storage
+with `library=`) and `/v1/analytics/content-insights?limit=1&days=90`: storage
+cards/extremes/per-library table with CSV, snapshot growth chart with explicit
+coverage and "Need at least two daily snapshots" for insufficient history plus
+a daily-rate estimate label and table/CSV, and quality evolution stacked
+charts marking profile-missing days plus table/CSV.
+
+**Artwork across the focused pages** uses additive `primary_image_tag` and
+`primary_image_item_id` payload fields on content/storage extremes, movie/
+series/rating blocks, stale items, playback history and audio `top_items`
+(own Primary image or Episode/Season → Series / Audio → MusicAlbum inheritance;
+empty stored tag exposed as `"1"`; absent image omits both fields; no paths).
+The UI loads the existing unauthenticated
+`GET /Items/{id}/Images/Primary?tag=…&fillWidth=…&fillHeight=…&quality=85`
+route in fixed 96×144 poster or 96×96 audio boxes with `loading="lazy"`,
+`decoding="async"`, decorative `alt=""`, a neutral placeholder for missing
+artwork and an `onerror` fallback; no token or Authorization header is added to
+image URLs. Artwork support adds no `/v1` route, migration, background job,
+default or telemetry catalog name; `analytics.api.requests` continues to count
+only existing `/v1` reads, and image requests hit the existing compatibility
+route.
 
 **Transcoding (`tinyfin-transcoding`)** is the dedicated transcode area: it
 reads `/v1/analytics/summary`, `/v1/transcode/workers`, `/v1/transcode/jobs`,
@@ -299,7 +332,7 @@ items in scope and is not a whole-catalog count; rating scatter omits unrated
 movies and reports their count. Device activity-log counts are user-scoped
 because activity-log rows carry no device id; codec matrix and transcode
 hotspots describe only currently live streams and scheduler jobs, not history.
-All three pages are read-only and require `system:read` (administrator access).
+All six pages are read-only and require `system:read` (administrator access).
 
 ## Reference standards and optional external gates
 

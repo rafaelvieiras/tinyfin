@@ -1,7 +1,8 @@
 // Tinyfin dashboard shell (docs/17-native-api.md). Our own MIT script injected
 // into the served index.html; it never edits jellyfin-web's files. It adds the
-// Tinyfin drawer group (Tinyfin → Analytics → Overview/Transcoding/Performance
-// and Tinyfin → Advanced → API keys/Plugins) and the warning on the stock API
+// Tinyfin drawer group (Tinyfin → Analytics → Overview/Playback/Content/
+// Storage & quality/Transcoding/Performance and Tinyfin → Advanced → API
+// keys/Plugins) and the warning on the stock API
 // keys page, re-applying after client-side navigation because React replaces
 // routed content.
 
@@ -12,6 +13,9 @@ const SECTIONS = [
         icon: 'analytics',
         pages: [
             { name: 'tinyfin-analytics', label: 'Overview' },
+            { name: 'tinyfin-playback', label: 'Playback' },
+            { name: 'tinyfin-content', label: 'Content' },
+            { name: 'tinyfin-storage', label: 'Storage & quality' },
             { name: 'tinyfin-transcoding', label: 'Transcoding' },
             { name: 'tinyfin-performance', label: 'Performance' },
         ],

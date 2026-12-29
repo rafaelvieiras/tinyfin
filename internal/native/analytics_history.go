@@ -25,23 +25,25 @@ type analyticsHistoryActivityBucketDTO struct {
 }
 
 type analyticsPlaybackHistoryItemDTO struct {
-	PlaySessionID   string     `json:"play_session_id"`
-	Owner           string     `json:"owner"`
-	OwnerName       string     `json:"owner_name,omitempty"`
-	DeviceID        string     `json:"device_id"`
-	DeviceName      string     `json:"device_name,omitempty"`
-	ItemID          string     `json:"item_id"`
-	ItemName        string     `json:"item_name,omitempty"`
-	PlayMethod      string     `json:"play_method"`
-	PositionTicks   int64      `json:"position_ticks"`
-	PositionSeconds float64    `json:"position_seconds"`
-	RuntimeTicks    int64      `json:"runtime_ticks"`
-	RuntimeSeconds  float64    `json:"runtime_seconds"`
-	DurationSeconds float64    `json:"duration_seconds"`
-	StartedAt       time.Time  `json:"started_at"`
-	LastActivityAt  time.Time  `json:"last_activity_at"`
-	EndedAt         *time.Time `json:"ended_at"`
-	Completed       bool       `json:"completed"`
+	PlaySessionID      string     `json:"play_session_id"`
+	Owner              string     `json:"owner"`
+	OwnerName          string     `json:"owner_name,omitempty"`
+	DeviceID           string     `json:"device_id"`
+	DeviceName         string     `json:"device_name,omitempty"`
+	ItemID             string     `json:"item_id"`
+	ItemName           string     `json:"item_name,omitempty"`
+	PlayMethod         string     `json:"play_method"`
+	PositionTicks      int64      `json:"position_ticks"`
+	PositionSeconds    float64    `json:"position_seconds"`
+	RuntimeTicks       int64      `json:"runtime_ticks"`
+	RuntimeSeconds     float64    `json:"runtime_seconds"`
+	DurationSeconds    float64    `json:"duration_seconds"`
+	StartedAt          time.Time  `json:"started_at"`
+	LastActivityAt     time.Time  `json:"last_activity_at"`
+	EndedAt            *time.Time `json:"ended_at"`
+	Completed          bool       `json:"completed"`
+	PrimaryImageTag    string     `json:"primary_image_tag,omitempty"`
+	PrimaryImageItemID string     `json:"primary_image_item_id,omitempty"`
 }
 
 type analyticsActivityHistoryDTO struct {
@@ -255,7 +257,8 @@ func (s *Server) routeAnalyticsActivity() *route {
 				RuntimeTicks: row.RuntimeTicks, RuntimeSeconds: secondsFromTicks(row.RuntimeTicks),
 				DurationSeconds: secondsBetween(row.StartedAt, end),
 				StartedAt:       row.StartedAt.UTC(), LastActivityAt: row.LastActivityAt.UTC(), EndedAt: endedAt,
-				Completed: row.Completed,
+				Completed:       row.Completed,
+				PrimaryImageTag: row.PrimaryImageTag, PrimaryImageItemID: string(row.ImageItemID),
 			})
 		}
 		writeJSON(w, http.StatusOK, dto)

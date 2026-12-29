@@ -172,7 +172,7 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `POST` | `/v1/plugins/upload` | `system:write` | upload an executable plugin |
 | `GET` | `/v1/analytics/overview` | `system:read` | sessions/streams, plays and active users, catalog/storage/stale totals, transcode summary, activity series and warnings |
 | `GET` | `/v1/analytics/content` | `system:read` | content summary, extremes, monthly additions and top distributions per dimension |
-| `GET` | `/v1/analytics/content-insights` | `system:read` | bounded movie/series treemaps, rating scatter, snapshot growth/quality trends and audio coverage |
+| `GET` | `/v1/analytics/content-insights` | `system:read` | bounded movie/series treemaps, rating scatter, snapshot growth/quality trends, audio coverage/top items and additive artwork fields |
 | `GET` | `/v1/analytics/storage` | `system:read` | storage totals, per-library summaries and largest/smallest items |
 | `GET` | `/v1/analytics/stale` | `system:read` | paged stale media (never played or last played before `days`) |
 | `GET` | `/v1/analytics/bandwidth` | `system:read` | live per-session bandwidth, combined current/peak bitrate and bitrate-band counts (in memory) |
@@ -458,7 +458,10 @@ Query parameters: `library` (GUID), `media_type` (`all` default, `movie`,
 the per-dimension top-N cap). Responses carry `generated_at`, the filter
 `media_type`/`library`, `summary` (`items`, `movies`, `series`, `episodes`,
 `audio`, `total_bytes`, `runtime_seconds`, `watched_items`, `watched_percent`),
-`extremes` (`largest`, `smallest`, `longest`, `shortest`, `newest`, `oldest`),
+`extremes` (`largest`, `smallest`, `longest`, `shortest`, `newest`, `oldest`;
+each optional item reference is `{id, name, type, library_id, library_name,
+size_bytes, runtime_seconds, production_year?, date_created?,
+primary_image_tag?, primary_image_item_id?}`),
 `distributions` keyed by `resolution`, `video_codec`, `audio_codec`,
 `container`, `genre`, `decade`, `rating`, `studio`, `actor`, `director` and
 `writer` (each an array of `{value, items, bytes}`, never `null`), and
@@ -468,8 +471,8 @@ dimensions count an item once per value; single-valued dimensions expose an
 
 ### `GET /v1/analytics/content-insights`
 
-Bounded "deeper content" analytics for the Overview page's Content insights
-section (**D30**, **DIV-68**). Query parameters: optional `library` (GUID),
+Bounded "deeper content" analytics for the Content and Storage & quality pages
+(**D30**, **DIV-68**, **D31**, **DIV-69**). Query parameters: optional `library` (GUID),
 `limit` (default 20, 1..100 — bounds each treemap, the rating scatter and the
 audio top lists) and `days` (default 90, 1..365 — the inclusive UTC daily
 snapshot window ending today). Malformed values are `400 validation` naming the
@@ -483,7 +486,8 @@ field; a well-formed unknown library is `404 not_found`. The response is:
   "snapshot_window": {"from": "2026-09-24", "to": "2026-12-22", "days": 90},
   "movies": {"total": 1438, "total_bytes": 123456, "returned": 20, "omitted": 1418, "truncated": true,
     "items": [{"id": "item-id", "name": "Big Movie", "library_id": "lib-guid", "library_name": "Movies",
-      "size_bytes": 3145728, "resolution": "1920x1080", "video_codec": "h264", "watched": true}]},
+      "size_bytes": 3145728, "resolution": "1920x1080", "video_codec": "h264", "watched": true,
+      "primary_image_tag": "image-tag"}]},
   "series": {"total": 267, "total_bytes": 234567, "returned": 20, "omitted": 247, "truncated": true,
     "items": [{"id": "series-id", "name": "Long Show", "library_id": "lib-guid", "library_name": "TV",
       "size_bytes": 2097152, "episode_count": 12, "season_count": 2, "community_rating": 8.2, "watched": true}]},
@@ -501,7 +505,10 @@ field; a well-formed unknown library is `404 not_found`. The response is:
     {"date": "2026-12-22", "resolutions": [], "video_codecs": [], "profile_missing": true,
      "libraries_with_profile": 0, "libraries_without_profile": 1}]},
   "audio": {"items": 3701, "total_bytes": 12345, "runtime_seconds": 67890, "watched_items": 400, "watched_percent": 10.81,
-    "distributions": {"audio_codec": [{"value": "flac", "items": 1, "bytes": 50}], "container": [], "genre": [], "decade": []}}
+    "distributions": {"audio_codec": [{"value": "flac", "items": 1, "bytes": 50}], "container": [], "genre": [], "decade": []},
+    "top_items": [{"id": "song-id", "name": "Song", "album": "Album", "album_artist": "Artist",
+      "size_bytes": 50, "runtime_seconds": 180, "watched": true,
+      "primary_image_tag": "album-tag", "primary_image_item_id": "album-id"}]}
 }
 ```
 
@@ -547,8 +554,21 @@ field; a well-formed unknown library is `404 not_found`. The response is:
   `runtime_seconds`, `watched_items` and `watched_percent` over Audio items in
   the selected library scope, plus top-N distributions (same `{value, items,
   bytes}` shape and `limit` cap) for `audio_codec`, `container`, `genre` and
-  `decade`. With no Audio items the counts are zero and every distribution is
-  `[]`, never fabricated data.
+  `decade`, and `top_items` (bounded by `limit`, largest Audio items by size with
+  `id`, `name`, `album`, `album_artist`, `size_bytes`, `runtime_seconds`,
+  `watched` and optional artwork fields). With no Audio items the counts are
+  zero, `top_items` is `[]` and every distribution is `[]`, never fabricated data.
+- **Additive artwork fields.** Movie/series/rating blocks, content/storage
+  extremes, stale items and playback-history rows may carry
+  `primary_image_tag` (`string`, omitted when no Primary image exists) and
+  `primary_image_item_id` (`string`, omitted when the image belongs to the item
+  itself; present for inherited Episode/Season → Series and Audio → MusicAlbum
+  artwork). A stored empty tag is exposed as `"1"` like the compatibility DTO;
+  an item with no Primary ref omits both fields. These are non-secret item
+  identifiers/tags only — never image paths, file names, URLs or tokens — and
+  the UI uses them with the existing unauthenticated item-image route
+  (`/Items/{id}/Images/Primary`). No new route, migration, job, default or
+  telemetry name is added by these fields.
 
 All arrays are `[]` when empty, never `null`. Responses carry IDs, names,
 counters, byte sizes, durations and catalog labels only — no media paths,
@@ -560,7 +580,8 @@ Optional `library` (GUID) filter. Answers `generated_at`, `total_bytes`,
 `items`, `libraries` (each `{id, name, collection_type, items, movies, series,
 episodes, audio, total_bytes, watched_items}`) and the largest/smallest media
 items in scope (`{id, name, type, library_id, library_name, size_bytes,
-runtime_seconds, production_year?, date_created?}`). Growth trends and
+runtime_seconds, production_year?, date_created?, primary_image_tag?,
+primary_image_item_id?}`). Growth trends and
 snapshot quality profiles are exposed by
 [`GET /v1/analytics/content-insights`](#get-v1analyticscontent-insights) from
 the `library_snapshot_daily` rows ([`24`](24-telemetry-analytics.md)).
@@ -572,8 +593,9 @@ Query parameters: `days` (default 30, 1..3650), `limit` (default 50, 1..200),
 when no user has marked it played or its latest played date is before
 `now - days`. Answers `{generated_at, days, total, items}` where each item is
 `{id, name, type, library_id, library_name, size_bytes, last_played_at,
-never_played}` (never-played first, then oldest played, then largest); an
-empty page has `items: []`.
+never_played, primary_image_tag?, primary_image_item_id?}` (never-played
+first, then oldest played, then largest; artwork fields follow the additive
+rules above); an empty page has `items: []`.
 
 ### `GET /v1/analytics/activity`
 
@@ -606,7 +628,8 @@ offending field; a well-formed unknown library is `404 not_found`.
       "duration_seconds": 600,
       "started_at": "2026-12-28T11:45:00Z",
       "last_activity_at": "2026-12-28T11:55:00Z",
-      "ended_at": null, "completed": true
+      "ended_at": null, "completed": true,
+      "primary_image_tag": "series-tag", "primary_image_item_id": "series-id"
     }
   ]
 }
@@ -619,7 +642,9 @@ ids, and `completed` sessions whose stop report was not failed and reached the
 end threshold. `history` is newest first (`started_at`, then
 `play_session_id`) and carries identifiers only — owner, device and item
 display names are resolved from the current rows at request time; a deleted
-ID omits its optional name. `ended_at` is `null` while a session has not
+ID omits its optional name; episode and audio rows resolve inherited
+artwork fields (`primary_image_tag`, `primary_image_item_id`, omitted when
+absent) from the current Series/MusicAlbum rows. `ended_at` is `null` while a session has not
 reported stop. `duration_seconds` is the elapsed session time (`ended_at`, or
 `last_activity_at` while unfinished, minus `started_at`). `library` is omitted
 when unfiltered. No media paths, URLs, tokens, request bodies or remote IPs
@@ -927,11 +952,11 @@ These two reference routes move from catalog-only to served. `internal/api` answ
 delegates the page content to the `NativeBridge`; no compatibility client sees anything else
 change.
 
-- `GET /web/ConfigurationPages` answers the reference's array shape with five entries:
-  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-transcoding","DisplayName":"Tinyfin transcoding","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-performance","DisplayName":"Tinyfin performance","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
+- `GET /web/ConfigurationPages` answers the reference's array shape with eight entries:
+  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-playback","DisplayName":"Tinyfin playback","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-content","DisplayName":"Tinyfin content","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-storage","DisplayName":"Tinyfin storage","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-transcoding","DisplayName":"Tinyfin transcoding","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-performance","DisplayName":"Tinyfin performance","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
   With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on all
-  five entries so the stock "Plugins" drawer section does not gain duplicates; with
-  `-native-ui=false` all five are `true`, making the pages reachable under "Plugins" with no
+  eight entries so the stock "Plugins" drawer section does not gain duplicates; with
+  `-native-ui=false` all eight are `true`, making the pages reachable under "Plugins" with no
   injection. A request with `enableInMainMenu=true` filters to entries with that flag set.
 - `GET /web/ConfigurationPage?name=tinyfin-keys` is anonymous (the client imports the
   controller module as a plain browser module fetch, which carries no Authorization header)
@@ -940,10 +965,18 @@ change.
   `?name=tinyfin-keys.js` answers the ES module. `name=tinyfin-plugins` and
   `name=tinyfin-plugins.js` do the same for the plugins page
   (`id="tinyfinPluginsPage"`, [`19`](19-plugins-registry.md)). `name=tinyfin-analytics` and
-  `name=tinyfin-analytics.js` do the same for the overview analytics page
-  (`id="tinyfinAnalyticsPage"`, [`24`](24-telemetry-analytics.md)); `name=tinyfin-transcoding`
-  and `name=tinyfin-transcoding.js` serve the dedicated transcode page
+  `name=tinyfin-analytics.js` do the same for the condensed overview analytics page
+  (`id="tinyfinAnalyticsPage"`, [`24`](24-telemetry-analytics.md)); `name=tinyfin-playback`,
+  `name=tinyfin-content` and `name=tinyfin-storage` (and their `.js` controllers) serve the
+  focused analytics pages (`id="tinyfinPlaybackPage"`, `id="tinyfinContentPage"`,
+  `id="tinyfinStoragePage"`, **D31**, **DIV-69**); `name=tinyfin-transcoding` and
+  `name=tinyfin-transcoding.js` serve the dedicated transcode page
   (`id="tinyfinTranscodingPage"`). An unknown `name` is `404`. `name` missing is `400`.
+- The shared analytics helper module `tinyfin-analytics-common.js` is served by the native UI
+  asset handler under `/web/tinyfin/` and `/tinyfin/` alongside `shell.js` and the page
+  modules, with the same Origin-reflecting CORS header as the compatibility API so a web
+  client hosted on another origin can import it. The native UI asset handler answers `OPTIONS`
+  with `204` for module preflight.
 
 ### Shell (`/web/tinyfin/shell.js`)
 
@@ -958,11 +991,11 @@ never editing jellyfin-web's files. It is route-aware and re-applies on `hashcha
 
 1. inserts a **Tinyfin** group in the drawer below the server branding and before the
    stock navigation groups (`ul.MuiList-root` with its own heading, accent colour and
-   inline icon) with three menu levels: **Tinyfin → Analytics → Overview / Transcoding /
-   Performance** (`#/configurationpage?name=tinyfin-analytics`,
-   `#/configurationpage?name=tinyfin-transcoding` and
-   `#/configurationpage?name=tinyfin-performance`) and **Tinyfin → Advanced → API keys /
-   Plugins** (`#/configurationpage?name=tinyfin-keys` and
+   inline icon) with three menu levels: **Tinyfin → Analytics → Overview / Playback /
+   Content / Storage & quality / Transcoding / Performance**
+   (`#/configurationpage?name=tinyfin-analytics`, `tinyfin-playback`, `tinyfin-content`,
+   `tinyfin-storage`, `tinyfin-transcoding` and `tinyfin-performance`) and **Tinyfin →
+   Advanced → API keys / Plugins** (`#/configurationpage?name=tinyfin-keys` and
    `#/configurationpage?name=tinyfin-plugins`). Both groups are expanded toggleable buttons
    with `aria-expanded`/`aria-controls`; the active link carries `aria-current="page"` and
    its group opens when the page is opened directly;
@@ -986,54 +1019,69 @@ handling, labelled fields, scope checkboxes with descriptions, a show-once secre
 feedback, a revoke confirmation, and a usage summary plus recent-activity table backed by
 `/v1/keys/{id}/usage`. All user-supplied values are written with `textContent`.
 
-### Analytics page (`tinyfin-analytics.js`)
+### Analytics pages (`tinyfin-analytics.js`, `tinyfin-playback.js`, `tinyfin-content.js`, `tinyfin-storage.js`)
 
-Read-only **Overview** panel in the same dashboard chrome, reached from **Tinyfin → Analytics →
-Overview**. It reads the stored session token from `localStorage.jellyfin_credentials` and
-queries `/v1/analytics/overview`, `/v1/analytics/content`,
-`/v1/analytics/content-insights`, `/v1/analytics/storage`,
-`/v1/analytics/stale` and `/v1/analytics/activity` with the MediaBrowser Authorization header;
-there is no second login, no credential in a query string and no mutation. Every value is
-written with `textContent`; the page never displays tokens, secrets or media paths.
+Four read-only pages in the same dashboard chrome, reached from **Tinyfin → Analytics** under
+the existing three-level menu (**D31**, **DIV-69**). `tinyfin-analytics` keeps its existing
+page name/URL and is the condensed **Overview**; the other three are the focused Playback,
+Content and Storage & quality pages. They share tokens, DOM helpers, format/CSV helpers,
+chart renderers, base CSS and page chrome from `tinyfin-analytics-common.js`, which the page
+controllers import dynamically from the same API origin as the controller module. Each page
+reads the session token from `localStorage.jellyfin_credentials` and queries `/v1/...` with
+the MediaBrowser Authorization header; there is no second login, no credential in a query
+string and no mutation. Every value is written with `textContent`; pages never display tokens,
+secrets or media paths.
 
-- Header: title, range select (`24h`, `7d`, `30d`, `90d`), library filter, Refresh, an auto-refresh
-  toggle with interval selection (default off, paused while hidden and stopped when the page is
-  unmounted), a last-updated timestamp and a note that live telemetry resets on restart while
-  persisted history comes from the local database.
-- Overview: KPI cards (active streams, sessions, plays, active users, items, storage, watched
-  items, stale items, transcode running/queued), deterministic warnings callout and an
-  accessible SVG activity chart for playback starts in the selected range (24 hourly or 7/30/90
-  daily buckets).
-- Content: media-type filter (`all`, movie, episode, audio, video, musicvideo), summary cards
-  with watched percentage, extremes cards (largest/smallest file, longest/shortest runtime,
-  newest/oldest addition), monthly additions chart and a selectable top-N distribution chart
-  (resolution, video/audio codec, container, genre, decade, rating, studio, actor, director,
-  writer). A client-side CSV export downloads all loaded distributions.
-- Content insights: the Overview page gained a **Content insights** section (no new
-  ConfigurationPage or drawer entry) with plain SVG treemaps for the top movies and series
-  (readable labels, tooltips and accessible table fallbacks, empty states), an SVG movie rating
-  scatter with labeled axes/tooltips and a table fallback, a snapshot growth chart showing
-  snapshot date coverage with "Need at least two daily snapshots to show a trend" and an
-  explicit "estimate" label only on the daily-rate estimate, stacked snapshot quality charts
-  for resolution/video codec with profile-missing days marked "Profile not recorded", and an
-  audio coverage panel (summary cards plus codec/container/genre/decade top lists labeled as
-  limited coverage). It uses the shared library filter and callbacks, loading/error-with-Retry/
-  403/sign-in states and auto-refresh, adds stable `data-tfa-insights-*`/`data-tfa-growth-*`/
-  `data-tfa-quality-*`/`data-tfa-audio-*` hooks, and offers per-block client-side CSV exports
-  using the same RFC 4180 + formula-neutralization helper (no paths, secrets or tokens).
-- Storage: total/library storage cards, per-library table (items, movies, series, episodes,
-  audio, watched, bytes) and largest/smallest item, with client-side CSV export.
-- Stale media: period select (30/90/180/365 days), paginated table backed by
-  `/v1/analytics/stale` with Load more, and client-side CSV export of loaded rows.
-- Playback history: persisted play sessions from `/v1/analytics/activity` for the shared
-  range/library filters, showing started time, resolved owner/device/item names, play method,
-  position, duration and completed flag, with Load more and client-side CSV export of loaded
-  rows.
-- States: initial loading, empty, per-section error with Retry, missing-session sign-in and
-  explicit 403 permission states; a failing endpoint only shows its own section error.
-  Responsive tables collapse into labelled cards below 1100px, no horizontal overflow at
-  desktop or ~390px mobile, semantic headings/tables/labels, visible focus and
-  prefers-reduced-motion-safe CSS. No chart library and no `<dialog>`.
+- Shared chrome on every analytics page: title/subtitle/in-memory note, Refresh, an
+  auto-refresh toggle with interval selection (default off, paused while hidden and stopped
+  when the page is hidden or unmounted; re-shown cached pages refresh again), a last-updated
+  timestamp, a 403 banner, per-section errors with Retry, missing-session sign-in state,
+  loading/empty states, responsive tables collapsing to labelled cards below 1100px, no
+  horizontal overflow at desktop or ~390 px mobile, semantic headings/tables/labels, visible
+  focus, `prefers-reduced-motion-safe` CSS, no chart library and no `<dialog>`.
+- **Overview (`tinyfin-analytics.js`, existing name/URL preserved)**: range (`24h`/`7d`/`30d`/
+  `90d`) and library controls; reads `/v1/analytics/overview` plus `/v1/analytics/storage` for
+  library selector options only. Shows the ten KPI cards (active streams, sessions, plays,
+  active users, media items, total storage, watched items, stale items, transcode
+  running/queued), deterministic warnings, the accessible SVG playback-activity chart and an
+  **At a glance** grid of link cards to Playback, Content, Storage & quality, Transcoding and
+  Performance with summary values from the overview payload. It no longer renders tables,
+  treemaps, history lists, stale lists or snapshot charts.
+- **Playback (`tinyfin-playback.js`)**: reads `/v1/analytics/activity`, `/v1/analytics/stale`
+  and `/v1/analytics/storage` (options only). Range and library controls; KPI cards for
+  sessions, completed sessions, completion percentage and range; persisted-session SVG chart;
+  the paged playback-history table (started, owner/device/item names, method, position,
+  duration, completed, 48×72 item thumb, Load more, CSV `tinyfin-playback-history.csv`); the
+  paged stale-media section (30/90/180/365-day select, Type/Library/Size/Last played,
+  thumbnails, Load more, CSV `tinyfin-stale.csv`).
+- **Content (`tinyfin-content.js`)**: reads `/v1/analytics/content`,
+  `/v1/analytics/content-insights?limit=20&days=1` and `/v1/analytics/storage` (options only).
+  Library control; the content summary cards, extremes cards with 48×72 poster/48×48 audio
+  artwork, monthly additions chart, media-type and eleven-dimension distribution selectors
+  with CSV `tinyfin-content.csv`; the Content insights section with movie/series treemaps
+  (labels, tooltips, accessible table fallbacks, row thumbnails), movie rating scatter
+  (axes/tooltips/table fallback with thumbnails), audio coverage summary/distributions and a
+  **top audio items** list with 48×48 album-art cover or placeholder, plus per-block CSV
+  exports (`insights-movies`, `insights-series`, `insights-ratings`, `insights-audio`).
+  Storage growth/quality live on Storage & quality.
+- **Storage & quality (`tinyfin-storage.js`)**: reads `/v1/analytics/storage` (the initial
+  unfiltered call supplies library options; a selected library refetches storage with
+  `library=`) and `/v1/analytics/content-insights?limit=1&days=90` (only growth and quality
+  are rendered). Library control; storage cards, largest/smallest item cards with artwork,
+  per-library table and CSV `tinyfin-storage.csv`; storage growth trend chart with snapshot
+  date coverage, "Need at least two daily snapshots to show a trend" for insufficient history,
+  an explicit daily-rate estimate label and growth table with CSV `insights-growth`; quality
+  evolution stacked resolution/video-codec charts, profile-missing days marked "Profile not
+  recorded" and quality table with CSV `insights-quality`.
+- **Artwork**: item rows/cards render `primary_image_tag`/`primary_image_item_id` when the
+  payload carries them, requesting the existing unauthenticated
+  `GET /Items/{id}/Images/Primary?tag=…&fillWidth=…&fillHeight=…&quality=85` route (two fixed
+  sizes: 96×144 posters, 96×96 audio covers; `primary_image_item_id` selects an inherited
+  Series/MusicAlbum owner). Images are `loading="lazy"`, `decoding="async"`,
+  `alt=""`/decorative inside a fixed-size CSS box; an absent tag renders a neutral placeholder
+  tile without any image request and an image error event swaps the image for that placeholder.
+  No Authorization header or token query is added to image URLs, and payloads still carry no
+  paths or secrets.
 
 ### Transcoding page (`tinyfin-transcoding.js`)
 
@@ -1082,7 +1130,7 @@ attributes, with no external dependency.
 - `internal/pluginregistry` — list/get/restart, ordering, live status, missing/non-restartable
   errors (`docs/19`).
 - `cmd/tinyfin` — end-to-end integration test over the real wired handler: web index injection,
-  configuration pages (keys, plugins and analytics), key creation through the session
+  configuration pages (keys, plugins and all six analytics pages), key creation through the session
   credential, key on compatibility routes (allow/deny), rotation/revocation, usage trail, the
   plugin registry and restart, the wired analytics/transcode read routes, and
   `-native-ui=false` byte-for-byte client output.
@@ -1096,22 +1144,40 @@ attributes, with no external dependency.
   transcode history and transcode stats routes (auth/scope, validation, unsafe input, empty and
   populated shapes, paging, naming, no secrets/media paths); Phase 3 `content-insights` route
   (auth/scope/method/404, bounds, library filter, treemap/scatter shapes, growth statuses and
-  estimate, quality profile-missing days, audio coverage, empty states, no secrets/media paths,
-  `analytics.api.requests` increment).
+  estimate, quality profile-missing days, audio coverage plus bounded `top_items`, empty
+  states, no secrets/media paths, `analytics.api.requests` increment); additive artwork fields
+  on content/storage extremes, stale items, playback history, movie/series/rating blocks and
+  audio top items (own, normalized-empty `"1"`, Episode → Series and Audio → MusicAlbum
+  inheritance, omitted when absent, empty JSON field omission, no path leaks); ConfigurationPages
+  now 8 entries with the new fragments/controllers, shared asset served under both prefixes
+  with CORS, and shell links for all six analytics pages.
 - `internal/storage/sqlite` — analytics history schema upgrade (migration 0076 and 0077 profile
   columns), playback and transcode upsert/query/statistics, daily library snapshots with
   read-time names, bounded resolution/video_codec profiles and retention pruning; content
-  insights movie/series/rating queries and bounded per-library profiles.
+  insights movie/series/rating queries and bounded per-library profiles; artwork SQL resolution
+  for movie/series/rating blocks, extremes, stale media, playback history and
+  `AnalyticsAudioItems` (ordering, limit, library filter, MusicAlbum-only parent inheritance);
+  no schema migration added by artwork.
 - `internal/api` — playback report history hook and `playback.session.*` emission, scheduler
   history seam persistence, startup snapshot with bounded profiles and retention pruning, clean
   background shutdown.
 - `e2e/tests/native-analytics.spec.ts` — Playwright for the three-level drawer
-  (Tinyfin → Analytics → Overview/Transcoding/Performance and Tinyfin → Advanced → API keys/Plugins), the
-  Overview page against the real server, mocked overview/content/storage/stale/activity
-  rendering, filters, playback-history paging/CSV export, error with Retry, partial failure
-  isolation, 403 forbidden state, sign-in state, content-insights treemaps/scatter/snapshot
-  charts/audio coverage/CSV exports, empty and insufficient-history/profile-missing states and
-  mobile layout.
+  (Tinyfin → Analytics → Overview/Playback/Content/Storage & quality/Transcoding/Performance and
+  Tinyfin → Advanced → API keys/Plugins), the condensed Overview page against the real server,
+  its KPI/warnings/activity/glance links, mocked overview metrics and filters, overview error
+  with Retry, 403 forbidden, sign-in, empty state and mobile layout.
+- `e2e/tests/native-playback.spec.ts` — Playwright for the Playback page: real-server empty
+  states, mocked activity/stale rendering, filters and paging, artwork loaded/missing/error
+  fallbacks (own poster and inherited album cover), CSV exports, partial error with Retry,
+  403/sign-in states and mobile layout.
+- `e2e/tests/native-content.spec.ts` — Playwright for the Content page: real-server seeded
+  artwork and catalog data, mocked content/treemaps/scatter/audio top items with loaded,
+  missing and broken artwork, filters, CSV exports, empty/partial-error/403 states and mobile
+  layout.
+- `e2e/tests/native-storage.spec.ts` — Playwright for the Storage & quality page: real-server
+  storage row, insufficient snapshot note and quality day, mocked storage/growth/quality charts
+  and tables, artwork loaded/missing, library refetch, CSV exports, empty/insufficient/profile-
+  missing states, partial Retry, 403 and mobile layout.
 - `e2e/tests/native-transcoding.spec.ts` — Playwright for the dedicated Transcoding page:
   drawer navigation, empty state, mocked workers/jobs/owners/events/wait+run histograms plus
   persisted transcode stats and history sections (filters, paging), failed/rejected cards,

@@ -175,9 +175,12 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(string(raw), `"Name":"tinyfin-keys"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-playback"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-content"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-storage"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-transcoding"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-performance"`) ||
-		strings.Count(string(raw), `"EnableInMainMenu":false`) != 5 {
+		strings.Count(string(raw), `"EnableInMainMenu":false`) != 8 {
 		t.Fatalf("GET /web/ConfigurationPages = %d %s", status, raw)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-keys", adminAuth, nil)
@@ -193,6 +196,21 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-analytics.js"`) ||
 		!strings.Contains(string(raw), `class="page"`) {
 		t.Fatalf("GET /web/ConfigurationPage analytics fragment = %d %s", status, raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-playback", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-playback.js"`) ||
+		!strings.Contains(string(raw), `class="page"`) {
+		t.Fatalf("GET /web/ConfigurationPage playback fragment = %d %s", status, raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-content", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-content.js"`) ||
+		!strings.Contains(string(raw), `class="page"`) {
+		t.Fatalf("GET /web/ConfigurationPage content fragment = %d %s", status, raw)
+	}
+	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-storage", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-storage.js"`) ||
+		!strings.Contains(string(raw), `class="page"`) {
+		t.Fatalf("GET /web/ConfigurationPage storage fragment = %d %s", status, raw)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-transcoding", adminAuth, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-transcoding.js"`) ||
@@ -210,6 +228,9 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 		{"tinyfin-keys.js", "export default function TinyfinKeysPage"},
 		{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
 		{"tinyfin-analytics.js", "export default function TinyfinAnalyticsPage"},
+		{"tinyfin-playback.js", "export default function TinyfinPlaybackPage"},
+		{"tinyfin-content.js", "export default function TinyfinContentPage"},
+		{"tinyfin-storage.js", "export default function TinyfinStoragePage"},
 		{"tinyfin-transcoding.js", "export default function TinyfinTranscodingPage"},
 		{"tinyfin-performance.js", "export default function TinyfinPerformancePage"},
 	} {
@@ -462,14 +483,17 @@ func TestNativeSurfaceDisabledLeavesWebClientUnchanged(t *testing.T) {
 		t.Fatalf("shell route with -native-ui=false = %d, want 404", status)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPages?enableInMainMenu=true", adminAuth, nil)
-	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 5 ||
+	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 8 ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-playback"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-content"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-storage"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-transcoding"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-performance"`) {
 		t.Fatalf("fallback ConfigurationPages = %d %s", status, raw)
 	}
-	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js", "tinyfin-analytics.js", "tinyfin-transcoding.js", "tinyfin-performance.js"} {
+	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js", "tinyfin-analytics.js", "tinyfin-playback.js", "tinyfin-content.js", "tinyfin-storage.js", "tinyfin-transcoding.js", "tinyfin-performance.js"} {
 		status, _, _ = e.request(http.MethodGet, "/web/ConfigurationPage?name="+name, adminAuth, nil)
 		if status != http.StatusOK {
 			t.Fatalf("%s should stay reachable with -native-ui=false: %d", name, status)

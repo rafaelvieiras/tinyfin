@@ -98,15 +98,17 @@ type analyticsItemSummaryDTO struct {
 }
 
 type analyticsItemRefDTO struct {
-	ID             string     `json:"id"`
-	Name           string     `json:"name"`
-	Type           string     `json:"type"`
-	LibraryID      string     `json:"library_id"`
-	LibraryName    string     `json:"library_name"`
-	SizeBytes      int64      `json:"size_bytes"`
-	RuntimeSeconds float64    `json:"runtime_seconds"`
-	ProductionYear *int       `json:"production_year,omitempty"`
-	DateCreated    *time.Time `json:"date_created,omitempty"`
+	ID                 string     `json:"id"`
+	Name               string     `json:"name"`
+	Type               string     `json:"type"`
+	LibraryID          string     `json:"library_id"`
+	LibraryName        string     `json:"library_name"`
+	SizeBytes          int64      `json:"size_bytes"`
+	RuntimeSeconds     float64    `json:"runtime_seconds"`
+	ProductionYear     *int       `json:"production_year,omitempty"`
+	DateCreated        *time.Time `json:"date_created,omitempty"`
+	PrimaryImageTag    string     `json:"primary_image_tag,omitempty"`
+	PrimaryImageItemID string     `json:"primary_image_item_id,omitempty"`
 }
 
 type analyticsExtremesDTO struct {
@@ -162,14 +164,16 @@ type analyticsStorageDTO struct {
 }
 
 type analyticsStaleItemDTO struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Type        string     `json:"type"`
-	LibraryID   string     `json:"library_id"`
-	LibraryName string     `json:"library_name"`
-	SizeBytes   int64      `json:"size_bytes"`
-	LastPlayed  *time.Time `json:"last_played_at"`
-	NeverPlayed bool       `json:"never_played"`
+	ID                 string     `json:"id"`
+	Name               string     `json:"name"`
+	Type               string     `json:"type"`
+	LibraryID          string     `json:"library_id"`
+	LibraryName        string     `json:"library_name"`
+	SizeBytes          int64      `json:"size_bytes"`
+	LastPlayed         *time.Time `json:"last_played_at"`
+	NeverPlayed        bool       `json:"never_played"`
+	PrimaryImageTag    string     `json:"primary_image_tag,omitempty"`
+	PrimaryImageItemID string     `json:"primary_image_item_id,omitempty"`
 }
 
 type analyticsStaleDTO struct {
@@ -292,7 +296,8 @@ func analyticsItemRef(b *storage.AnalyticsExtremeItem) *analyticsItemRefDTO {
 		ID: string(b.ID), Name: b.Name, Type: string(b.Type),
 		LibraryID: string(b.LibraryID), LibraryName: b.LibraryName,
 		SizeBytes: b.Size, RuntimeSeconds: float64(b.RuntimeTicks) / 1e7,
-		ProductionYear: b.ProductionYear,
+		ProductionYear:  b.ProductionYear,
+		PrimaryImageTag: b.PrimaryImageTag, PrimaryImageItemID: string(b.ImageItemID),
 	}
 	if !b.DateCreated.IsZero() {
 		t := b.DateCreated.UTC()
@@ -574,6 +579,7 @@ func (s *Server) routeAnalyticsStale() *route {
 				ID: string(item.ID), Name: item.Name, Type: string(item.Type),
 				LibraryID: string(item.LibraryID), LibraryName: item.LibraryName,
 				SizeBytes: item.Size, LastPlayed: item.LastPlayed, NeverPlayed: item.NeverPlayed,
+				PrimaryImageTag: item.PrimaryImageTag, PrimaryImageItemID: string(item.ImageItemID),
 			})
 		}
 		writeJSON(w, http.StatusOK, dto)

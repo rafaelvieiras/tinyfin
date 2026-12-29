@@ -26,14 +26,16 @@ type analyticsSnapshotWindowDTO struct {
 }
 
 type analyticsMovieBlockDTO struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	LibraryID   string `json:"library_id"`
-	LibraryName string `json:"library_name"`
-	SizeBytes   int64  `json:"size_bytes"`
-	Resolution  string `json:"resolution"`
-	VideoCodec  string `json:"video_codec"`
-	Watched     bool   `json:"watched"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	LibraryID          string `json:"library_id"`
+	LibraryName        string `json:"library_name"`
+	SizeBytes          int64  `json:"size_bytes"`
+	Resolution         string `json:"resolution"`
+	VideoCodec         string `json:"video_codec"`
+	Watched            bool   `json:"watched"`
+	PrimaryImageTag    string `json:"primary_image_tag,omitempty"`
+	PrimaryImageItemID string `json:"primary_image_item_id,omitempty"`
 }
 
 type analyticsMovieTreemapDTO struct {
@@ -46,15 +48,17 @@ type analyticsMovieTreemapDTO struct {
 }
 
 type analyticsSeriesBlockDTO struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	LibraryID       string   `json:"library_id"`
-	LibraryName     string   `json:"library_name"`
-	SizeBytes       int64    `json:"size_bytes"`
-	EpisodeCount    int      `json:"episode_count"`
-	SeasonCount     int      `json:"season_count"`
-	CommunityRating *float64 `json:"community_rating"`
-	Watched         bool     `json:"watched"`
+	ID                 string   `json:"id"`
+	Name               string   `json:"name"`
+	LibraryID          string   `json:"library_id"`
+	LibraryName        string   `json:"library_name"`
+	SizeBytes          int64    `json:"size_bytes"`
+	EpisodeCount       int      `json:"episode_count"`
+	SeasonCount        int      `json:"season_count"`
+	CommunityRating    *float64 `json:"community_rating"`
+	Watched            bool     `json:"watched"`
+	PrimaryImageTag    string   `json:"primary_image_tag,omitempty"`
+	PrimaryImageItemID string   `json:"primary_image_item_id,omitempty"`
 }
 
 type analyticsSeriesTreemapDTO struct {
@@ -67,12 +71,14 @@ type analyticsSeriesTreemapDTO struct {
 }
 
 type analyticsRatingPointDTO struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	CommunityRating float64 `json:"community_rating"`
-	ProductionYear  *int    `json:"production_year"`
-	RuntimeSeconds  float64 `json:"runtime_seconds"`
-	SizeBytes       int64   `json:"size_bytes"`
+	ID                 string  `json:"id"`
+	Name               string  `json:"name"`
+	CommunityRating    float64 `json:"community_rating"`
+	ProductionYear     *int    `json:"production_year"`
+	RuntimeSeconds     float64 `json:"runtime_seconds"`
+	SizeBytes          int64   `json:"size_bytes"`
+	PrimaryImageTag    string  `json:"primary_image_tag,omitempty"`
+	PrimaryImageItemID string  `json:"primary_image_item_id,omitempty"`
 }
 
 type analyticsRatingScatterDTO struct {
@@ -124,6 +130,18 @@ type analyticsQualityDTO struct {
 	Days         []analyticsQualityDayDTO `json:"days"`
 }
 
+type analyticsAudioItemDTO struct {
+	ID                 string  `json:"id"`
+	Name               string  `json:"name"`
+	Album              string  `json:"album"`
+	AlbumArtist        string  `json:"album_artist"`
+	SizeBytes          int64   `json:"size_bytes"`
+	RuntimeSeconds     float64 `json:"runtime_seconds"`
+	Watched            bool    `json:"watched"`
+	PrimaryImageTag    string  `json:"primary_image_tag,omitempty"`
+	PrimaryImageItemID string  `json:"primary_image_item_id,omitempty"`
+}
+
 type analyticsAudioCoverageDTO struct {
 	Items          int                                   `json:"items"`
 	TotalBytes     int64                                 `json:"total_bytes"`
@@ -131,6 +149,7 @@ type analyticsAudioCoverageDTO struct {
 	WatchedItems   int                                   `json:"watched_items"`
 	WatchedPercent float64                               `json:"watched_percent"`
 	Distributions  map[string][]analyticsDistributionDTO `json:"distributions"`
+	TopItems       []analyticsAudioItemDTO               `json:"top_items"`
 }
 
 type analyticsContentInsightsDTO struct {
@@ -214,6 +233,7 @@ func (s *Server) routeAnalyticsContentInsights() *route {
 				Distributions: map[string][]analyticsDistributionDTO{
 					"audio_codec": {}, "container": {}, "genre": {}, "decade": {},
 				},
+				TopItems: []analyticsAudioItemDTO{},
 			},
 		}
 		if libID != nil {
@@ -233,6 +253,7 @@ func (s *Server) routeAnalyticsContentInsights() *route {
 				ID: string(block.ID), Name: block.Name, LibraryID: string(block.LibraryID),
 				LibraryName: block.LibraryName, SizeBytes: block.SizeBytes,
 				Resolution: block.Resolution, VideoCodec: block.VideoCodec, Watched: block.Watched,
+				PrimaryImageTag: block.PrimaryImageTag, PrimaryImageItemID: string(block.ImageItemID),
 			})
 		}
 		dto.Movies.Returned = len(dto.Movies.Items)
@@ -251,6 +272,7 @@ func (s *Server) routeAnalyticsContentInsights() *route {
 				LibraryName: block.LibraryName, SizeBytes: block.SizeBytes,
 				EpisodeCount: block.EpisodeCount, SeasonCount: block.SeasonCount,
 				CommunityRating: block.CommunityRating, Watched: block.Watched,
+				PrimaryImageTag: block.PrimaryImageTag, PrimaryImageItemID: string(block.ImageItemID),
 			})
 		}
 		dto.Series.Returned = len(dto.Series.Items)
@@ -268,6 +290,7 @@ func (s *Server) routeAnalyticsContentInsights() *route {
 				ID: string(point.ID), Name: point.Name, CommunityRating: point.CommunityRating,
 				ProductionYear: point.ProductionYear,
 				RuntimeSeconds: float64(point.RuntimeTicks) / 1e7, SizeBytes: point.SizeBytes,
+				PrimaryImageTag: point.PrimaryImageTag, PrimaryImageItemID: string(point.ImageItemID),
 			})
 		}
 		dto.Ratings.Returned = len(dto.Ratings.Items)
@@ -388,6 +411,19 @@ func (s *Server) routeAnalyticsContentInsights() *route {
 				out = append(out, analyticsDistributionDTO{Value: row.Value, Items: row.Items, Bytes: row.Bytes})
 			}
 			dto.Audio.Distributions[dim] = out
+		}
+		audioItems, err := s.store.AnalyticsAudioItems(ctx, libID, limit)
+		if err != nil {
+			writeInternal(w, err)
+			return
+		}
+		for _, item := range audioItems {
+			dto.Audio.TopItems = append(dto.Audio.TopItems, analyticsAudioItemDTO{
+				ID: string(item.ID), Name: item.Name, Album: item.Album, AlbumArtist: item.AlbumArtist,
+				SizeBytes: item.SizeBytes, RuntimeSeconds: float64(item.RuntimeTicks) / 1e7,
+				Watched:         item.Watched,
+				PrimaryImageTag: item.PrimaryImageTag, PrimaryImageItemID: string(item.ImageItemID),
+			})
 		}
 		writeJSON(w, http.StatusOK, dto)
 	}}

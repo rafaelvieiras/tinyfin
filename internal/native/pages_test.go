@@ -24,7 +24,7 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		wantDrawerCount int
 	}{
 		{true, false, 0},
-		{false, true, 5},
+		{false, true, 8},
 	} {
 		s := New(Config{UIEnabled: tc.uiEnabled})
 		all := string(s.ConfigurationPagesJSON(false))
@@ -32,6 +32,9 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 			`"Name":"tinyfin-keys"`, `"DisplayName":"Tinyfin"`,
 			`"Name":"tinyfin-plugins"`, `"DisplayName":"Tinyfin plugins"`,
 			`"Name":"tinyfin-analytics"`, `"DisplayName":"Tinyfin analytics"`,
+			`"Name":"tinyfin-playback"`, `"DisplayName":"Tinyfin playback"`,
+			`"Name":"tinyfin-content"`, `"DisplayName":"Tinyfin content"`,
+			`"Name":"tinyfin-storage"`, `"DisplayName":"Tinyfin storage"`,
 			`"Name":"tinyfin-transcoding"`, `"DisplayName":"Tinyfin transcoding"`,
 			`"Name":"tinyfin-performance"`, `"DisplayName":"Tinyfin performance"`,
 		} {
@@ -43,11 +46,11 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		if tc.wantEnable {
 			wantFlag = `"EnableInMainMenu":true`
 		}
-		if strings.Count(all, wantFlag) != 5 {
-			t.Errorf("ui=%v pages missing five %s flags: %s", tc.uiEnabled, wantFlag, all)
+		if strings.Count(all, wantFlag) != 8 {
+			t.Errorf("ui=%v pages missing eight %s flags: %s", tc.uiEnabled, wantFlag, all)
 		}
-		if pages := decodePages(t, all); len(pages) != 5 {
-			t.Errorf("ui=%v unfiltered page count = %d, want 5: %s", tc.uiEnabled, len(pages), all)
+		if pages := decodePages(t, all); len(pages) != 8 {
+			t.Errorf("ui=%v unfiltered page count = %d, want 8: %s", tc.uiEnabled, len(pages), all)
 		}
 		filtered := string(s.ConfigurationPagesJSON(true))
 		pages := decodePages(t, filtered)
@@ -63,6 +66,9 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		{"tinyfin-keys", `data-controller="__plugin/tinyfin-keys.js"`, "export default function TinyfinKeysPage"},
 		{"tinyfin-plugins", `data-controller="__plugin/tinyfin-plugins.js"`, "export default function TinyfinPluginsPage"},
 		{"tinyfin-analytics", `data-controller="__plugin/tinyfin-analytics.js"`, "export default function TinyfinAnalyticsPage"},
+		{"tinyfin-playback", `data-controller="__plugin/tinyfin-playback.js"`, "export default function TinyfinPlaybackPage"},
+		{"tinyfin-content", `data-controller="__plugin/tinyfin-content.js"`, "export default function TinyfinContentPage"},
+		{"tinyfin-storage", `data-controller="__plugin/tinyfin-storage.js"`, "export default function TinyfinStoragePage"},
 		{"tinyfin-transcoding", `data-controller="__plugin/tinyfin-transcoding.js"`, "export default function TinyfinTranscodingPage"},
 		{"tinyfin-performance", `data-controller="__plugin/tinyfin-performance.js"`, "export default function TinyfinPerformancePage"},
 	} {
@@ -86,6 +92,10 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 			{"tinyfin-keys.js", "export default function TinyfinKeysPage"},
 			{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
 			{"tinyfin-analytics.js", "export default function TinyfinAnalyticsPage"},
+			{"tinyfin-playback.js", "export default function TinyfinPlaybackPage"},
+			{"tinyfin-content.js", "export default function TinyfinContentPage"},
+			{"tinyfin-storage.js", "export default function TinyfinStoragePage"},
+			{"tinyfin-analytics-common.js", "function createAnalyticsPage"},
 			{"tinyfin-transcoding.js", "export default function TinyfinTranscodingPage"},
 			{"tinyfin-performance.js", "export default function TinyfinPerformancePage"},
 		} {
@@ -102,10 +112,34 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Tinyfin") ||
 			!strings.Contains(rec.Body.String(), "tinyfin-plugins") || !strings.Contains(rec.Body.String(), "Plugins") ||
 			!strings.Contains(rec.Body.String(), "tinyfin-analytics") || !strings.Contains(rec.Body.String(), "Analytics") ||
+			!strings.Contains(rec.Body.String(), "tinyfin-playback") || !strings.Contains(rec.Body.String(), "Playback") ||
+			!strings.Contains(rec.Body.String(), "tinyfin-content") || !strings.Contains(rec.Body.String(), "Content") ||
+			!strings.Contains(rec.Body.String(), "tinyfin-storage") || !strings.Contains(rec.Body.String(), "Storage & quality") ||
 			!strings.Contains(rec.Body.String(), "tinyfin-transcoding") || !strings.Contains(rec.Body.String(), "Transcoding") || !strings.Contains(rec.Body.String(), "Overview") ||
 			!strings.Contains(rec.Body.String(), "tinyfin-performance") || !strings.Contains(rec.Body.String(), "Performance") {
 			t.Errorf("%s shell.js = %d", prefix, rec.Code)
 		}
+	}
+	// The shared analytics asset is served under both prefixes with the same
+	// origin-reflecting CORS header as the API so a separate-origin dev client
+	// can import it; OPTIONS preflight stays empty.
+	for _, prefix := range []string{"/tinyfin/", "/web/tinyfin/"} {
+		req := httptest.NewRequest(http.MethodGet, prefix+"tinyfin-analytics-common.js", nil)
+		req.Header.Set("Origin", "http://example.test")
+		rec := httptest.NewRecorder()
+		s.UIHandler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "function artworkNode") {
+			t.Errorf("%stinyfin-analytics-common.js = %d", prefix, rec.Code)
+		}
+		if rec.Header().Get("Access-Control-Allow-Origin") != "http://example.test" {
+			t.Errorf("%stinyfin-analytics-common.js CORS header = %q", prefix, rec.Header().Get("Access-Control-Allow-Origin"))
+		}
+	}
+	optReq := httptest.NewRequest(http.MethodOptions, "/web/tinyfin/tinyfin-analytics-common.js", nil)
+	optRec := httptest.NewRecorder()
+	s.UIHandler().ServeHTTP(optRec, optReq)
+	if optRec.Code != http.StatusNoContent {
+		t.Errorf("OPTIONS common asset = %d, want 204", optRec.Code)
 	}
 	disabled := New(Config{UIEnabled: false})
 	req := httptest.NewRequest(http.MethodGet, "/web/tinyfin/shell.js", nil)

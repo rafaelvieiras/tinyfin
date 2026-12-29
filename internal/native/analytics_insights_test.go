@@ -80,7 +80,9 @@ func seedContentInsights(t *testing.T, e *nativeTestEnv) (movies, tv, music stor
 			MediaStreams: []storage.MediaStreamRef{
 				{Type: storage.StreamTypeVideo, Codec: "h264", Width: &hd, Height: &hdH},
 			}},
+		{ID: "insight-album-1", Type: storage.ItemTypeMusicAlbum, LibraryID: music, Name: "Insight Album"},
 		{ID: "insight-song-1", Type: storage.ItemTypeAudio, LibraryID: music, Name: "Insight Song One",
+			ParentID: id("insight-album-1"), Album: "Insight Album", AlbumArtist: "Insight Artist",
 			Size: 50, Container: "FLAC", ProductionYear: year(2010), Genres: []string{"Rock"},
 			RunTimeTicks: ticks(180), Path: "/media/secret/music/one.flac",
 			MediaStreams: []storage.MediaStreamRef{{Type: storage.StreamTypeAudio, Codec: "flac"}}},
@@ -92,6 +94,15 @@ func seedContentInsights(t *testing.T, e *nativeTestEnv) (movies, tv, music stor
 	for i := range items {
 		if err := e.st.UpsertItem(ctx, items[i]); err != nil {
 			t.Fatalf("UpsertItem %s: %v", items[i].ID, err)
+		}
+	}
+	for _, ref := range []storage.ImageRef{
+		{ItemID: "insight-movie-big", Kind: storage.ImageKind("Primary"), Path: "/media/secret/movie-big.jpg", Tag: "img-movie-big"},
+		{ItemID: "insight-series-b", Kind: storage.ImageKind("Primary"), Path: "/media/secret/series-b.jpg", Tag: ""},
+		{ItemID: "insight-album-1", Kind: storage.ImageKind("Primary"), Path: "/media/secret/album.jpg", Tag: "img-album-1"},
+	} {
+		if err := e.st.UpsertImageRef(ctx, ref); err != nil {
+			t.Fatalf("UpsertImageRef %s: %v", ref.ItemID, err)
 		}
 	}
 	for _, itemID := range []storage.ItemID{"insight-movie-big", "insight-ep-a1", "insight-song-1"} {
@@ -228,6 +239,10 @@ func TestAnalyticsContentInsightsPopulatedShapes(t *testing.T) {
 		dto.Movies.Items[1].ID != "insight-movie-small" {
 		t.Fatalf("movie blocks = %+v", dto.Movies.Items)
 	}
+	if dto.Movies.Items[0].PrimaryImageTag != "img-movie-big" || dto.Movies.Items[0].PrimaryImageItemID != "" ||
+		dto.Movies.Items[1].PrimaryImageTag != "" || dto.Movies.Items[1].PrimaryImageItemID != "" {
+		t.Fatalf("movie artwork = %+v", dto.Movies.Items)
+	}
 	if dto.Series.Total != 2 || dto.Series.TotalBytes != 3700 || dto.Series.Returned != 2 || dto.Series.Omitted != 0 || dto.Series.Truncated {
 		t.Fatalf("series treemap = %+v", dto.Series)
 	}
@@ -235,6 +250,10 @@ func TestAnalyticsContentInsightsPopulatedShapes(t *testing.T) {
 		dto.Series.Items[0].EpisodeCount != 1 || dto.Series.Items[0].SeasonCount != 1 || dto.Series.Items[0].Watched ||
 		dto.Series.Items[0].CommunityRating == nil || *dto.Series.Items[0].CommunityRating != 7.0 {
 		t.Fatalf("series blocks = %+v", dto.Series.Items)
+	}
+	if dto.Series.Items[0].PrimaryImageTag != "1" || dto.Series.Items[0].PrimaryImageItemID != "" ||
+		dto.Series.Items[1].PrimaryImageTag != "" {
+		t.Fatalf("series artwork = %+v", dto.Series.Items)
 	}
 	showA := dto.Series.Items[1]
 	if showA.ID != "insight-series-a" || showA.SizeBytes != 1700 || showA.EpisodeCount != 3 || showA.SeasonCount != 2 || !showA.Watched {
@@ -248,6 +267,10 @@ func TestAnalyticsContentInsightsPopulatedShapes(t *testing.T) {
 		dto.Ratings.Items[0].RuntimeSeconds != 7200 || dto.Ratings.Items[0].SizeBytes != 3000 ||
 		dto.Ratings.Items[1].ID != "insight-movie-small" {
 		t.Fatalf("rating points = %+v", dto.Ratings.Items)
+	}
+	if dto.Ratings.Items[0].PrimaryImageTag != "img-movie-big" || dto.Ratings.Items[0].PrimaryImageItemID != "" ||
+		dto.Ratings.Items[1].PrimaryImageTag != "" {
+		t.Fatalf("rating artwork = %+v", dto.Ratings.Items)
 	}
 
 	if dto.Growth.Status != "ok" || dto.Growth.SnapshotDays != 3 || dto.Growth.From == nil || *dto.Growth.From != "2026-12-20" ||
@@ -299,6 +322,42 @@ func TestAnalyticsContentInsightsPopulatedShapes(t *testing.T) {
 			t.Errorf("audio %s = %+v", dim, audio.Distributions[dim])
 		}
 	}
+	if len(audio.TopItems) != 2 || audio.TopItems[0].ID != "insight-song-1" ||
+		audio.TopItems[0].Name != "Insight Song One" || audio.TopItems[0].Album != "Insight Album" ||
+		audio.TopItems[0].AlbumArtist != "Insight Artist" || audio.TopItems[0].SizeBytes != 50 ||
+		audio.TopItems[0].RuntimeSeconds != 180 || !audio.TopItems[0].Watched ||
+		audio.TopItems[0].PrimaryImageTag != "img-album-1" || audio.TopItems[0].PrimaryImageItemID != "insight-album-1" {
+		t.Fatalf("audio top items = %+v", audio.TopItems)
+	}
+	if audio.TopItems[1].ID != "insight-song-2" || audio.TopItems[1].Watched ||
+		audio.TopItems[1].PrimaryImageTag != "" || audio.TopItems[1].PrimaryImageItemID != "" {
+		t.Fatalf("second audio top item = %+v", audio.TopItems[1])
+	}
+	for _, want := range []string{
+		`"primary_image_tag":"img-movie-big"`, `"primary_image_tag":"img-album-1"`,
+		`"primary_image_item_id":"insight-album-1"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("content-insights artwork raw missing %s: %s", want, raw)
+		}
+	}
+	for _, forbidden := range []string{`"primary_image_tag":""`, `"primary_image_item_id":""`} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Errorf("content-insights artwork raw contains empty field %s: %s", forbidden, raw)
+		}
+	}
+
+	// limit bounds the audio top items and every other block equally.
+	status, _, raw = e.do(http.MethodGet, "/v1/analytics/content-insights?limit=1", adminSess, nil)
+	if status != http.StatusOK {
+		t.Fatalf("limit=1 content-insights = %d %s", status, raw)
+	}
+	var one analyticsContentInsightsDTO
+	_ = json.Unmarshal(raw, &one)
+	if len(one.Audio.TopItems) != 1 || one.Audio.TopItems[0].ID != "insight-song-1" ||
+		len(one.Movies.Items) != 1 || len(one.Series.Items) != 1 || len(one.Ratings.Items) != 1 {
+		t.Fatalf("limit=1 blocks = movies %d series %d ratings %d audio %+v", len(one.Movies.Items), len(one.Series.Items), len(one.Ratings.Items), one.Audio.TopItems)
+	}
 
 	// Library filter scopes every block consistently, and a one-snapshot
 	// library reports insufficient history instead of a daily estimate.
@@ -344,7 +403,8 @@ func TestAnalyticsContentInsightsPopulatedShapes(t *testing.T) {
 	if len(musicFiltered.Quality.Days) != 1 || !musicFiltered.Quality.Days[0].ProfileMissing || musicFiltered.Quality.Days[0].LibrariesWithoutProfile != 1 {
 		t.Fatalf("music-filtered quality = %+v", musicFiltered.Quality.Days)
 	}
-	if musicFiltered.Audio.Items != 2 || musicFiltered.Audio.TotalBytes != 80 {
+	if musicFiltered.Audio.Items != 2 || musicFiltered.Audio.TotalBytes != 80 ||
+		len(musicFiltered.Audio.TopItems) != 2 || musicFiltered.Audio.TopItems[0].PrimaryImageTag != "img-album-1" {
 		t.Fatalf("music-filtered audio = %+v", musicFiltered.Audio)
 	}
 }
@@ -361,7 +421,8 @@ func TestAnalyticsContentInsightsEmptyState(t *testing.T) {
 		t.Fatalf("decode empty content-insights: %v %s", err, raw)
 	}
 	if dto.Movies.Total != 0 || len(dto.Movies.Items) != 0 || dto.Series.Total != 0 || len(dto.Series.Items) != 0 ||
-		dto.Ratings.Total != 0 || len(dto.Ratings.Items) != 0 || dto.Audio.Items != 0 {
+		dto.Ratings.Total != 0 || len(dto.Ratings.Items) != 0 || dto.Audio.Items != 0 ||
+		dto.Audio.TopItems == nil || len(dto.Audio.TopItems) != 0 {
 		t.Fatalf("empty blocks = %+v", dto)
 	}
 	if dto.Growth.Status != "empty" || dto.Growth.SnapshotDays != 0 || dto.Growth.From != nil || dto.Growth.To != nil ||
@@ -375,7 +436,7 @@ func TestAnalyticsContentInsightsEmptyState(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		`"items":[]`, `"days":[]`, `"from":null`, `"to":null`, `"estimated_daily_bytes":null`,
+		`"items":[]`, `"days":[]`, `"from":null`, `"to":null`, `"estimated_daily_bytes":null`, `"top_items":[]`,
 	} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("empty content-insights missing %s: %s", want, raw)

@@ -102,16 +102,31 @@ upload/toggle/uninstall, repositories and catalog install/revisions with a
 local manifest server, and mocked failed/disabled/empty/error states with
 desktop and mobile overflow checks.
 
-## Analytics pages (`native-analytics.spec.ts`, `native-transcoding.spec.ts`, `native-performance.spec.ts`)
+## Analytics pages (`native-analytics.spec.ts`, `native-playback.spec.ts`, `native-content.spec.ts`, `native-storage.spec.ts`, `native-transcoding.spec.ts`, `native-performance.spec.ts`)
 
-`tests/native-analytics.spec.ts` drives the read-only Overview page
+`tests/native-analytics.spec.ts` drives the condensed read-only Overview page
 (`docs/24-telemetry-analytics.md`, `docs/17-native-api.md`) against the same
-jellyfin-web build: the three-level Tinyfin → Analytics → Overview/Transcoding/
-Performance and Tinyfin → Advanced → API keys/Plugins drawer, Overview data against the real
-server, mocked overview/content/storage/stale responses, range/library/media
-type/dimension/stale filters, stale Load more pagination, client-side CSV
-downloads, partial failure with Retry, 403 forbidden, sign-in state and mobile
-overflow check.
+jellyfin-web build: the three-level Tinyfin → Analytics →
+Overview/Playback/Content/Storage & quality/Transcoding/Performance and
+Tinyfin → Advanced → API keys/Plugins drawer, Overview data and At-a-glance
+links against the real server, mocked overview metrics/filters, overview error
+with Retry, 403 forbidden, sign-in state, empty state and mobile overflow.
+
+`tests/native-playback.spec.ts` drives the Playback page: real-server empty
+states, mocked activity/stale rows with filters and Load more pagination,
+loaded/missing/broken artwork (own poster and inherited album cover), CSV
+exports, partial failure with Retry, 403, sign-in and mobile layout.
+
+`tests/native-content.spec.ts` drives the Content page: real-server catalog
+data and seeded poster artwork, mocked content/treemaps/rating scatter/audio
+top items with loaded, missing and error-fallback artwork, filters, CSV
+exports, empty/partial-error/403 states and mobile layout.
+
+`tests/native-storage.spec.ts` drives the Storage & quality page: real-server
+storage rows, insufficient-snapshot note and quality day, mocked
+storage/growth/quality charts and tables, artwork loaded/missing, library
+refetch, CSV exports, empty/insufficient/profile-missing states, partial Retry,
+403 and mobile layout.
 
 `tests/native-transcoding.spec.ts` drives the dedicated Transcoding page:
 drawer navigation and `aria-current="page"`, the real-server empty scheduler

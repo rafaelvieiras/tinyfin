@@ -20,6 +20,11 @@ type PlaybackHistoryRecord struct {
 	LastActivityAt time.Time
 	EndedAt        *time.Time
 	Completed      bool
+	// PrimaryImageTag is the resolved Primary image tag for the item (own or
+	// inherited Episode -> Series / Audio -> MusicAlbum); ImageItemID names
+	// the inherited owner when the tag does not belong to the item itself.
+	PrimaryImageTag string
+	ImageItemID     ItemID
 }
 
 // PlaybackHistoryFilter selects a bounded page or activity buckets.
