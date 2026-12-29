@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -487,16 +488,91 @@ func (s *Store) PruneTranscodeHistory(ctx context.Context, before time.Time) (in
 	return n, nil
 }
 
-// UpsertLibrarySnapshot writes one UTC day snapshot for one library.
+// maxSnapshotProfileKeys bounds the profile maps accepted by storage even if
+// a caller hands in a larger distribution (docs/24, D30).
+const maxSnapshotProfileKeys = 16
+
+// snapshotProfileValue stores an explicit profile map as a compact bounded
+// JSON object, including an empty map as "{}". A nil map is stored as NULL
+// so it is distinguishable from a recorded empty profile. Keys are trimmed
+// and overlong keys are dropped; a bounded top-N keeps the stored JSON compact.
+func snapshotProfileValue(profile map[string]int) any {
+	if profile == nil {
+		return nil
+	}
+	if len(profile) == 0 {
+		return "{}"
+	}
+	type entry struct {
+		key   string
+		count int
+	}
+	entries := make([]entry, 0, len(profile))
+	for key, count := range profile {
+		key = strings.TrimSpace(key)
+		if key == "" || len(key) > 64 || count <= 0 {
+			continue
+		}
+		entries = append(entries, entry{key: key, count: count})
+	}
+	if len(entries) == 0 {
+		return "{}"
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].count != entries[j].count {
+			return entries[i].count > entries[j].count
+		}
+		return entries[i].key < entries[j].key
+	})
+	if len(entries) > maxSnapshotProfileKeys {
+		entries = entries[:maxSnapshotProfileKeys]
+	}
+	bounded := make(map[string]int, len(entries))
+	for _, e := range entries {
+		bounded[e.key] = e.count
+	}
+	data, err := json.Marshal(bounded)
+	if err != nil {
+		return "{}"
+	}
+	return string(data)
+}
+
+// decodeSnapshotProfile reads a stored profile object. NULL stays nil (the
+// row predates profile capture); "{}" becomes a non-nil empty map.
+func decodeSnapshotProfile(raw sql.NullString) (map[string]int, error) {
+	if !raw.Valid {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(raw.String)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var profile map[string]int
+	if err := json.Unmarshal([]byte(trimmed), &profile); err != nil {
+		return nil, fmt.Errorf("decoding snapshot profile: %w", err)
+	}
+	if profile == nil {
+		profile = map[string]int{}
+	}
+	return profile, nil
+}
+
+// UpsertLibrarySnapshot writes one UTC day snapshot for one library. An
+// explicit profile map (even empty) is stored as a JSON object, while a nil
+// map stays NULL like an upgraded 0076 row with no recorded profile.
 func (s *Store) UpsertLibrarySnapshot(ctx context.Context, snapshot storage.LibrarySnapshotDaily) error {
 	if strings.TrimSpace(snapshot.SnapshotDate) == "" || strings.TrimSpace(string(snapshot.LibraryID)) == "" {
 		return fmt.Errorf("sqlite: library snapshot requires a date and library id")
 	}
-	_, err := s.exec(ctx, `INSERT INTO library_snapshot_daily (snapshot_date, library_id, items, total_bytes, watched_items)
-		VALUES (?, ?, ?, ?, ?)
+	_, err := s.exec(ctx, `INSERT INTO library_snapshot_daily
+		(snapshot_date, library_id, items, total_bytes, watched_items, resolution_profile, video_codec_profile)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(snapshot_date, library_id) DO UPDATE SET
-			items = excluded.items, total_bytes = excluded.total_bytes, watched_items = excluded.watched_items`,
-		snapshot.SnapshotDate, string(snapshot.LibraryID), snapshot.Items, snapshot.TotalBytes, snapshot.WatchedItems)
+			items = excluded.items, total_bytes = excluded.total_bytes, watched_items = excluded.watched_items,
+			resolution_profile = excluded.resolution_profile, video_codec_profile = excluded.video_codec_profile`,
+		snapshot.SnapshotDate, string(snapshot.LibraryID), snapshot.Items, snapshot.TotalBytes, snapshot.WatchedItems,
+		snapshotProfileValue(snapshot.ResolutionProfile), snapshotProfileValue(snapshot.VideoCodecProfile))
 	if err != nil {
 		return fmt.Errorf("sqlite: upserting library snapshot %s/%s: %w", snapshot.SnapshotDate, snapshot.LibraryID, err)
 	}
@@ -507,7 +583,7 @@ func (s *Store) UpsertLibrarySnapshot(ctx context.Context, snapshot storage.Libr
 // the library's current name resolved on read.
 func (s *Store) AnalyticsLibrarySnapshots(ctx context.Context, fromDate, toDate string) ([]storage.LibrarySnapshotDaily, error) {
 	rows, err := s.ex.QueryContext(ctx, `SELECT s.snapshot_date, s.library_id, COALESCE(l.name, ''),
-		s.items, s.total_bytes, s.watched_items
+		s.items, s.total_bytes, s.watched_items, s.resolution_profile, s.video_codec_profile
 		FROM library_snapshot_daily s LEFT JOIN libraries l ON l.id = s.library_id
 		WHERE s.snapshot_date >= ? AND s.snapshot_date <= ?
 		ORDER BY s.snapshot_date ASC, l.name COLLATE NOCASE ASC, s.library_id ASC`, fromDate, toDate)
@@ -518,13 +594,24 @@ func (s *Store) AnalyticsLibrarySnapshots(ctx context.Context, fromDate, toDate 
 	out := []storage.LibrarySnapshotDaily{}
 	for rows.Next() {
 		var (
-			row    storage.LibrarySnapshotDaily
-			itemID string
+			row           storage.LibrarySnapshotDaily
+			itemID        string
+			resolutionRaw sql.NullString
+			videoCodecRaw sql.NullString
 		)
-		if err := rows.Scan(&row.SnapshotDate, &itemID, &row.Name, &row.Items, &row.TotalBytes, &row.WatchedItems); err != nil {
+		if err := rows.Scan(&row.SnapshotDate, &itemID, &row.Name, &row.Items, &row.TotalBytes, &row.WatchedItems,
+			&resolutionRaw, &videoCodecRaw); err != nil {
 			return nil, fmt.Errorf("sqlite: scanning library snapshot: %w", err)
 		}
 		row.LibraryID = storage.LibraryID(itemID)
+		row.ResolutionProfile, err = decodeSnapshotProfile(resolutionRaw)
+		if err != nil {
+			return nil, fmt.Errorf("sqlite: snapshot %s/%s resolution profile: %w", row.SnapshotDate, row.LibraryID, err)
+		}
+		row.VideoCodecProfile, err = decodeSnapshotProfile(videoCodecRaw)
+		if err != nil {
+			return nil, fmt.Errorf("sqlite: snapshot %s/%s video codec profile: %w", row.SnapshotDate, row.LibraryID, err)
+		}
 		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {

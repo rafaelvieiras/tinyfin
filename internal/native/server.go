@@ -259,6 +259,11 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 			return s.routeAnalyticsContent(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/content-insights":
+		if method == http.MethodGet {
+			return s.routeAnalyticsContentInsights(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
 	case "/v1/analytics/storage":
 		if method == http.MethodGet {
 			return s.routeAnalyticsStorage(), 0, ""

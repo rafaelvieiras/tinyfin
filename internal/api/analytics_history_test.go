@@ -224,3 +224,60 @@ func TestAnalyticsHistoryStartupSnapshotTranscodeHookAndPrune(t *testing.T) {
 		t.Fatalf("analytics background event counts = %+v", snapEvents)
 	}
 }
+
+func TestAnalyticsSnapshotProfilesWrittenFromCatalog(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.New(filepath.Join(t.TempDir(), "profiles.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	movies := storage.Library{ID: "lib-profile-movies", Name: "Profile Movies", CollectionType: storage.CollectionTypeMovies}
+	music := storage.Library{ID: "lib-profile-music", Name: "Profile Music", CollectionType: storage.CollectionTypeMusic}
+	for _, lib := range []storage.Library{movies, music} {
+		if err := st.UpsertLibrary(ctx, lib); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fullHD, fullHDH := 1920, 1080
+	hd, hdH := 1280, 720
+	for _, item := range []storage.Item{
+		{ID: "profile-movie-1", Type: storage.ItemTypeMovie, LibraryID: movies.ID, Name: "Profile Movie One", Size: 2000,
+			MediaStreams: []storage.MediaStreamRef{{Type: storage.StreamTypeVideo, Codec: "h264", Width: &fullHD, Height: &fullHDH}}},
+		{ID: "profile-movie-2", Type: storage.ItemTypeMovie, LibraryID: movies.ID, Name: "Profile Movie Two", Size: 1000,
+			MediaStreams: []storage.MediaStreamRef{{Type: storage.StreamTypeVideo, Codec: "hevc", Width: &hd, Height: &hdH}}},
+		{ID: "profile-song", Type: storage.ItemTypeAudio, LibraryID: music.ID, Name: "Profile Song", Size: 100,
+			MediaStreams: []storage.MediaStreamRef{{Type: storage.StreamTypeAudio, Codec: "flac"}}},
+	} {
+		if err := st.UpsertItem(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = startTestServer(t, st, Config{ServerName: "SnapshotProfilesTest"})
+	date := time.Now().UTC().Format(analyticsHistoryDateLayout)
+	rows, err := st.AnalyticsLibrarySnapshots(ctx, date, date)
+	if err != nil {
+		t.Fatalf("AnalyticsLibrarySnapshots: %v", err)
+	}
+	byLibrary := map[storage.LibraryID]storage.LibrarySnapshotDaily{}
+	for _, row := range rows {
+		byLibrary[row.LibraryID] = row
+	}
+	movieRow, ok := byLibrary[movies.ID]
+	if !ok {
+		t.Fatalf("movie snapshot row missing: %+v", rows)
+	}
+	if movieRow.Items != 2 || movieRow.TotalBytes != 3000 ||
+		movieRow.ResolutionProfile["1920x1080"] != 1 || movieRow.ResolutionProfile["1280x720"] != 1 ||
+		movieRow.VideoCodecProfile["h264"] != 1 || movieRow.VideoCodecProfile["hevc"] != 1 {
+		t.Fatalf("movie snapshot profile = %+v", movieRow)
+	}
+	musicRow, ok := byLibrary[music.ID]
+	if !ok {
+		t.Fatalf("music snapshot row missing: %+v", rows)
+	}
+	if musicRow.ResolutionProfile == nil || len(musicRow.ResolutionProfile) != 0 ||
+		musicRow.VideoCodecProfile == nil || len(musicRow.VideoCodecProfile) != 0 {
+		t.Fatalf("audio-only library should record an explicit empty profile: %+v", musicRow)
+	}
+}

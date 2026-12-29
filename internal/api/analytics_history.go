@@ -22,6 +22,9 @@ const (
 	librarySnapshotRetention   = 365 * 24 * time.Hour
 	analyticsHistoryInterval   = 24 * time.Hour
 	analyticsHistoryDateLayout = "2006-01-02"
+	// snapshotProfileBucketLimit bounds the stored resolution/video_codec
+	// buckets per library in a daily snapshot row (docs/24, D30).
+	snapshotProfileBucketLimit = 8
 )
 
 const maxStoredHistoryID = 191
@@ -172,8 +175,9 @@ func recordTranscodeHistory(ctx context.Context, store storage.AnalyticsHistoryS
 }
 
 // recordDailyLibrarySnapshots writes one row per library for now's UTC day.
-// It reuses AnalyticsLibraries so the scan stays a bounded aggregate query,
-// not a full-catalog walk in Go.
+// It reuses AnalyticsLibraries and AnalyticsLibraryProfiles so both the
+// library totals and the bounded resolution/video_codec profiles come from
+// aggregate SQL queries, never a full-catalog walk in Go (docs/24, D30).
 func (s *Server) recordDailyLibrarySnapshots(ctx context.Context, now time.Time) (int, error) {
 	if s == nil || s.store == nil {
 		return 0, nil
@@ -182,14 +186,29 @@ func (s *Server) recordDailyLibrarySnapshots(ctx context.Context, now time.Time)
 	if err != nil {
 		return 0, err
 	}
+	profiles, err := s.store.AnalyticsLibraryProfiles(ctx, snapshotProfileBucketLimit)
+	if err != nil {
+		return 0, err
+	}
 	date := now.UTC().Format(analyticsHistoryDateLayout)
 	for _, lib := range libs {
+		profile := profiles[lib.LibraryID]
+		resolution := profile.Resolution
+		if resolution == nil {
+			resolution = map[string]int{}
+		}
+		videoCodec := profile.VideoCodec
+		if videoCodec == nil {
+			videoCodec = map[string]int{}
+		}
 		if err := s.store.UpsertLibrarySnapshot(ctx, storage.LibrarySnapshotDaily{
-			SnapshotDate: date,
-			LibraryID:    lib.LibraryID,
-			Items:        lib.Items,
-			TotalBytes:   lib.TotalBytes,
-			WatchedItems: lib.WatchedItems,
+			SnapshotDate:      date,
+			LibraryID:         lib.LibraryID,
+			Items:             lib.Items,
+			TotalBytes:        lib.TotalBytes,
+			WatchedItems:      lib.WatchedItems,
+			ResolutionProfile: resolution,
+			VideoCodecProfile: videoCodec,
 		}); err != nil {
 			return 0, err
 		}

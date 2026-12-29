@@ -404,6 +404,39 @@ function ensureExtraStyle() {
   .tfa-extremes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .tfa-chart { padding: 10px 8px 8px; }
 }
+.tfa-insights-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 900px) {
+  .tfa-insights-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+.tfa-treemap { display: block; width: 100%; height: auto; }
+.tfa-treemap-block { fill: var(--tfa-primary); stroke: var(--tfa-bg); stroke-width: 1; }
+.tfa-treemap-block:hover { filter: brightness(1.15); }
+.tfa-treemap-label { fill: var(--tfa-fg); font-size: 10px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: rgba(0,0,0,.55); stroke-width: 2px; stroke-linejoin: round; }
+.tfa-treemap-size { fill: var(--tfa-fg); font-size: 9px; pointer-events: none; paint-order: stroke; stroke: rgba(0,0,0,.55); stroke-width: 2px; stroke-linejoin: round; }
+.tfa-scatter { display: block; width: 100%; height: auto; }
+.tfa-scatter-grid { stroke: var(--tfa-divider); stroke-width: 1; stroke-dasharray: 3 3; }
+.tfa-scatter-point { fill: var(--tfa-primary); fill-opacity: .78; stroke: var(--tfa-bg); stroke-width: 1; }
+.tfa-scatter-point:hover { fill-opacity: 1; }
+.tfa-growth-chart, .tfa-quality-chart { display: block; width: 100%; height: auto; }
+.tfa-insights-chart { min-width: 0; }
+.tfa-insights-chart h4 { margin: 0 0 6px; color: var(--tfa-fg); font-size: .86rem; font-weight: 600; }
+.tfa-chart + .tfa-insights-grid, .tfa-chart + .tfa-card, .tfa-insights-grid + .tfa-card { margin-top: 12px; }
+.tfa-audio-card { min-width: 0; padding: 12px 14px; border: 1px solid var(--tfa-divider); border-radius: 10px; background: rgba(128,128,128,.04); }
+.tfa-audio-card h4 { margin: 0 0 8px; color: var(--tfa-fg); font-size: .86rem; font-weight: 600; }
+.tfa-insight-note { margin: 6px 0 0; color: var(--tfa-muted); font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.tfa-quality-missing-bar { fill: rgba(128,128,128,.22); stroke: var(--tfa-muted); stroke-width: 1; stroke-dasharray: 4 3; }
+.tfa-quality-seg { stroke: var(--tfa-bg); stroke-width: 1; }
+.tfa-q-tone-0 { fill: #00a4dc; } .tfa-swatch-0 { background: #00a4dc; }
+.tfa-q-tone-1 { fill: #ffa726; } .tfa-swatch-1 { background: #ffa726; }
+.tfa-q-tone-2 { fill: #66bb6a; } .tfa-swatch-2 { background: #66bb6a; }
+.tfa-q-tone-3 { fill: #ab47bc; } .tfa-swatch-3 { background: #ab47bc; }
+.tfa-q-tone-4 { fill: #ef5350; } .tfa-swatch-4 { background: #ef5350; }
+.tfa-q-tone-5 { fill: #26a69a; } .tfa-swatch-5 { background: #26a69a; }
+.tfa-q-tone-6 { fill: #d4e157; } .tfa-swatch-6 { background: #d4e157; }
+.tfa-q-tone-7 { fill: #8d6e63; } .tfa-swatch-7 { background: #8d6e63; }
+.tfa-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0 0; padding: 0; color: var(--tfa-muted); font-size: .76rem; }
+.tfa-legend li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.tfa-legend-swatch { display: inline-block; width: 10px; height: 10px; flex: 0 0 auto; border-radius: 2px; }
 `;
     (document.head || document.documentElement).appendChild(style);
 }
@@ -456,6 +489,426 @@ function downloadCsv(filename, rows) {
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function truncateInsightLabel(value, maxChars) {
+    const text = String(value === undefined || value === null ? '' : value);
+    const limit = Math.max(1, Math.floor(maxChars));
+    if (text.length <= limit) return text;
+    if (limit <= 1) return '…';
+    return text.slice(0, limit - 1) + '…';
+}
+
+function formatSignedBytes(value) {
+    const n = Number(value);
+    if (!isFinite(n)) return '—';
+    const sign = n > 0 ? '+' : (n < 0 ? '-' : '');
+    return sign + formatBytes(Math.abs(n));
+}
+
+function formatInsightBuckets(list) {
+    if (!Array.isArray(list) || list.length === 0) return '—';
+    return list.map((bucket) => textOrDash(bucket.value) + ' (' + formatNumber(bucket.items) + ')').join(', ');
+}
+
+function layoutTreemap(items, x, y, w, h, out) {
+    if (!items.length) return;
+    if (items.length === 1) {
+        out.push({ item: items[0], x, y, w, h });
+        return;
+    }
+    const weightOf = (item) => Math.max(1, Number(item.size_bytes || 0));
+    const total = items.reduce((sum, item) => sum + weightOf(item), 0);
+    let split = 1;
+    let acc = 0;
+    for (let i = 0; i < items.length - 1; i += 1) {
+        acc += weightOf(items[i]);
+        split = i + 1;
+        if (acc >= total / 2) break;
+    }
+    const first = items.slice(0, split);
+    const rest = items.slice(split);
+    const firstTotal = first.reduce((sum, item) => sum + weightOf(item), 0);
+    const frac = total > 0 ? firstTotal / total : split / items.length;
+    if (w >= h) {
+        const w1 = Math.max(1, w * frac);
+        layoutTreemap(first, x, y, w1, h, out);
+        layoutTreemap(rest, x + w1, y, Math.max(1, w - w1), h, out);
+    } else {
+        const h1 = Math.max(1, h * frac);
+        layoutTreemap(first, x, y, w, h1, out);
+        layoutTreemap(rest, x, y + h1, w, Math.max(1, h - h1), out);
+    }
+}
+
+function renderTreemapSvg(host, items, kind) {
+    host.textContent = '';
+    if (!Array.isArray(items) || items.length === 0) {
+        const empty = el('p', 'tfa-chart-empty', kind === 'movies' ? 'No movies in scope for this library.' : 'No series with episodes in scope for this library.');
+        empty.setAttribute('data-tfa-insights-empty', kind);
+        host.appendChild(empty);
+        return;
+    }
+    const NS = SVG_NS;
+    const W = 720, H = 240;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', kind === 'movies' ? 'Movie storage treemap' : 'Series storage treemap');
+    svg.setAttribute('class', 'tfa-treemap');
+    svg.setAttribute('data-tfa-treemap', kind);
+    const title = document.createElementNS(NS, 'title');
+    title.textContent = svg.getAttribute('aria-label');
+    svg.appendChild(title);
+    const rects = [];
+    layoutTreemap(items.slice(), 0, 0, W, H, rects);
+    rects.forEach((entry, index) => {
+        const item = entry.item;
+        const r = document.createElementNS(NS, 'rect');
+        r.setAttribute('x', entry.x.toFixed(2));
+        r.setAttribute('y', entry.y.toFixed(2));
+        r.setAttribute('width', Math.max(0.5, entry.w - 1).toFixed(2));
+        r.setAttribute('height', Math.max(0.5, entry.h - 1).toFixed(2));
+        r.setAttribute('rx', '2');
+        r.setAttribute('class', 'tfa-treemap-block');
+        r.setAttribute('fill-opacity', String(Math.max(0.38, 0.95 - (index % 10) * 0.055)));
+        if (kind === 'movies') r.setAttribute('data-tfa-movie-block', item.id || '');
+        else r.setAttribute('data-tfa-series-block', item.id || '');
+        const tip = document.createElementNS(NS, 'title');
+        let tipText = textOrDash(item.name) + ' · ' + formatBytes(item.size_bytes);
+        if (kind === 'movies') {
+            tipText += ' · ' + textOrDash(item.resolution) + ' · ' + textOrDash(item.video_codec);
+            if (item.library_name) tipText += ' · ' + item.library_name;
+            if (item.watched) tipText += ' · Watched';
+        } else {
+            tipText += ' · ' + formatNumber(item.episode_count) + ' episode(s) · ' + formatNumber(item.season_count) + ' season(s)';
+            if (item.community_rating !== null && item.community_rating !== undefined) tipText += ' · rating ' + formatNumber(item.community_rating);
+            if (item.watched) tipText += ' · Watched';
+        }
+        tip.textContent = tipText;
+        r.appendChild(tip);
+        svg.appendChild(r);
+        if (entry.w >= 40 && entry.h >= 16) {
+            const label = document.createElementNS(NS, 'text');
+            label.setAttribute('x', (entry.x + 4).toFixed(2));
+            label.setAttribute('y', (entry.y + 12).toFixed(2));
+            label.setAttribute('class', 'tfa-treemap-label');
+            label.textContent = truncateInsightLabel(textOrDash(item.name), entry.w / 6.5);
+            svg.appendChild(label);
+            if (entry.h >= 30 && entry.w >= 54) {
+                const size = document.createElementNS(NS, 'text');
+                size.setAttribute('x', (entry.x + 4).toFixed(2));
+                size.setAttribute('y', (entry.y + 24).toFixed(2));
+                size.setAttribute('class', 'tfa-treemap-size');
+                size.textContent = truncateInsightLabel(formatBytes(item.size_bytes), entry.w / 6);
+                svg.appendChild(size);
+            }
+        }
+    });
+    host.appendChild(svg);
+}
+
+function renderRatingScatterSvg(host, result) {
+    host.textContent = '';
+    const points = Array.isArray(result && result.items) ? result.items : [];
+    if (points.length === 0) {
+        const empty = el('p', 'tfa-chart-empty', 'No rated movies in scope for this library.');
+        empty.setAttribute('data-tfa-insights-empty', 'ratings');
+        host.appendChild(empty);
+        return;
+    }
+    const NS = SVG_NS;
+    const W = 720, H = 300, padL = 46, padR = 14, padT = 14, padB = 42;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const ratings = points.map((p) => Number(p.community_rating || 0)).filter((v) => isFinite(v));
+    const maxRating = Math.max(10, Math.ceil(Math.max(1, ...ratings)));
+    const years = points.map((p) => Number(p.production_year)).filter((v) => isFinite(v) && v > 0);
+    const currentYear = new Date().getFullYear();
+    let minYear = years.length ? Math.min(...years) : currentYear - 10;
+    let maxYear = years.length ? Math.max(...years) : currentYear;
+    if (minYear === maxYear) { minYear -= 1; maxYear += 1; }
+    const maxSize = Math.max(1, ...points.map((p) => Math.max(0, Number(p.size_bytes || 0))));
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Movie rating scatter plot by production year');
+    svg.setAttribute('class', 'tfa-scatter');
+    svg.setAttribute('data-tfa-scatter', 'ratings');
+    const svgTitle = document.createElementNS(NS, 'title');
+    svgTitle.textContent = svg.getAttribute('aria-label');
+    svg.appendChild(svgTitle);
+    for (let i = 0; i <= 4; i += 1) {
+        const val = (maxRating * i) / 4;
+        const y = padT + plotH - (val / maxRating) * plotH;
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(padL));
+        line.setAttribute('x2', String(W - padR));
+        line.setAttribute('y1', String(y));
+        line.setAttribute('y2', String(y));
+        line.setAttribute('class', 'tfa-scatter-grid');
+        svg.appendChild(line);
+        const label = document.createElementNS(NS, 'text');
+        label.setAttribute('x', String(padL - 6));
+        label.setAttribute('y', String(y + 3));
+        label.setAttribute('text-anchor', 'end');
+        label.setAttribute('class', 'tfa-chart-axis-text');
+        label.textContent = formatNumber(Math.round(val * 10) / 10);
+        svg.appendChild(label);
+    }
+    for (let i = 0; i <= 4; i += 1) {
+        const year = Math.round(minYear + ((maxYear - minYear) * i) / 4);
+        const x = padL + (plotW * i) / 4;
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(x));
+        line.setAttribute('x2', String(x));
+        line.setAttribute('y1', String(padT));
+        line.setAttribute('y2', String(padT + plotH));
+        line.setAttribute('class', 'tfa-scatter-grid');
+        svg.appendChild(line);
+        const label = document.createElementNS(NS, 'text');
+        label.setAttribute('x', String(x));
+        label.setAttribute('y', String(H - 14));
+        label.setAttribute('text-anchor', 'middle');
+        label.setAttribute('class', 'tfa-chart-axis-text');
+        label.textContent = String(year);
+        svg.appendChild(label);
+    }
+    const yTitle = document.createElementNS(NS, 'text');
+    yTitle.setAttribute('x', '10');
+    yTitle.setAttribute('y', String(padT + 10));
+    yTitle.setAttribute('class', 'tfa-chart-axis-text');
+    yTitle.textContent = 'Rating';
+    svg.appendChild(yTitle);
+    const xTitle = document.createElementNS(NS, 'text');
+    xTitle.setAttribute('x', String(W - padR));
+    xTitle.setAttribute('y', String(H - 2));
+    xTitle.setAttribute('text-anchor', 'end');
+    xTitle.setAttribute('class', 'tfa-chart-axis-text');
+    xTitle.textContent = 'Year';
+    svg.appendChild(xTitle);
+    points.forEach((point) => {
+        const rating = Number(point.community_rating || 0);
+        const year = Number(point.production_year);
+        const hasYear = isFinite(year) && year > 0;
+        const plotYear = hasYear ? year : minYear;
+        const cx = padL + ((plotYear - minYear) / (maxYear - minYear)) * plotW;
+        const cy = padT + plotH - (Math.max(0, Math.min(rating, maxRating)) / maxRating) * plotH;
+        const r = 3 + 5 * Math.sqrt(Math.max(0, Number(point.size_bytes || 0)) / maxSize);
+        const circle = document.createElementNS(NS, 'circle');
+        circle.setAttribute('cx', cx.toFixed(2));
+        circle.setAttribute('cy', cy.toFixed(2));
+        circle.setAttribute('r', r.toFixed(2));
+        circle.setAttribute('class', 'tfa-scatter-point');
+        circle.setAttribute('data-tfa-rating-point', point.id || '');
+        const tip = document.createElementNS(NS, 'title');
+        tip.textContent = textOrDash(point.name) + ' · rating ' + formatNumber(rating) +
+            ' · year ' + (hasYear ? String(year) : 'unknown') +
+            ' · runtime ' + formatDuration(point.runtime_seconds) +
+            ' · ' + formatBytes(point.size_bytes);
+        circle.appendChild(tip);
+        svg.appendChild(circle);
+    });
+    host.appendChild(svg);
+}
+
+function renderGrowthChartSvg(host, days) {
+    host.textContent = '';
+    if (!Array.isArray(days) || days.length === 0) {
+        host.appendChild(el('p', 'tfa-chart-empty', 'No daily snapshots recorded in this window.'));
+        return;
+    }
+    const NS = SVG_NS;
+    const W = 720, H = 210, padL = 64, padR = 14, padT = 16, padB = 34;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const maxVal = Math.max(1, ...days.map((d) => Number(d.total_bytes || 0)));
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Total storage bytes per snapshot day');
+    svg.setAttribute('class', 'tfa-growth-chart');
+    svg.setAttribute('data-tfa-growth-chart', '1');
+    const svgTitle = document.createElementNS(NS, 'title');
+    svgTitle.textContent = svg.getAttribute('aria-label');
+    svg.appendChild(svgTitle);
+    for (let i = 0; i <= 2; i += 1) {
+        const val = maxVal * (1 - i / 2);
+        const y = padT + (plotH * i) / 2;
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(padL));
+        line.setAttribute('x2', String(W - padR));
+        line.setAttribute('y1', String(y));
+        line.setAttribute('y2', String(y));
+        line.setAttribute('class', 'tfa-chart-grid');
+        svg.appendChild(line);
+        const label = document.createElementNS(NS, 'text');
+        label.setAttribute('x', String(padL - 6));
+        label.setAttribute('y', String(y + 3));
+        label.setAttribute('text-anchor', 'end');
+        label.setAttribute('class', 'tfa-chart-axis-text');
+        label.textContent = formatBytes(val);
+        svg.appendChild(label);
+    }
+    const step = plotW / days.length;
+    const barW = Math.max(3, Math.min(step * 0.62, 42));
+    days.forEach((day, index) => {
+        const value = Number(day.total_bytes || 0);
+        const h = Math.max(0, (value / maxVal) * plotH);
+        const x = padL + index * step + (step - barW) / 2;
+        const y = padT + plotH - h;
+        const rect = document.createElementNS(NS, 'rect');
+        rect.setAttribute('x', x.toFixed(2));
+        rect.setAttribute('y', y.toFixed(2));
+        rect.setAttribute('width', barW.toFixed(2));
+        rect.setAttribute('height', Math.max(0, h).toFixed(2));
+        rect.setAttribute('rx', '2');
+        rect.setAttribute('class', 'tfa-chart-bar');
+        rect.setAttribute('data-tfa-growth-bar', day.date || '');
+        const tip = document.createElementNS(NS, 'title');
+        tip.textContent = textOrDash(day.date) + ': ' + formatBytes(value) + ' · ' + formatNumber(day.items || 0) + ' item(s) · ' + formatNumber(day.watched_items || 0) + ' watched';
+        rect.appendChild(tip);
+        svg.appendChild(rect);
+    });
+    const labelEvery = days.length <= 8 ? 1 : Math.ceil(days.length / 6);
+    days.forEach((day, index) => {
+        if (index % labelEvery !== 0 && index !== days.length - 1) return;
+        const t = document.createElementNS(NS, 'text');
+        t.setAttribute('x', String(padL + index * step + step / 2));
+        t.setAttribute('y', String(H - 12));
+        t.setAttribute('text-anchor', 'middle');
+        t.setAttribute('class', 'tfa-chart-axis-text');
+        t.textContent = String(day.date || '').slice(5);
+        svg.appendChild(t);
+    });
+    host.appendChild(svg);
+}
+
+function renderQualityProfileChart(host, days, field, dimension) {
+    host.textContent = '';
+    if (!Array.isArray(days) || days.length === 0) {
+        host.appendChild(el('p', 'tfa-chart-empty', 'No snapshot profile history yet.'));
+        return;
+    }
+    const NS = SVG_NS;
+    const W = 720, H = 200, padL = 42, padR = 12, padT = 14, padB = 34;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const maxTotal = Math.max(1, ...days.map((day) => {
+        const list = Array.isArray(day[field]) ? day[field] : [];
+        return list.reduce((sum, bucket) => sum + Number(bucket.items || 0), 0);
+    }));
+    const valueTotals = new Map();
+    days.forEach((day) => {
+        (Array.isArray(day[field]) ? day[field] : []).forEach((bucket) => {
+            valueTotals.set(bucket.value, (valueTotals.get(bucket.value) || 0) + Number(bucket.items || 0));
+        });
+    });
+    const ranked = Array.from(valueTotals.entries())
+        .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+        .slice(0, 8)
+        .map((entry) => entry[0]);
+    const toneFor = (value) => {
+        const idx = ranked.indexOf(value);
+        return idx >= 0 ? (idx % 8) : 7;
+    };
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', dimension === 'resolution' ? 'Resolution profile per snapshot day' : 'Video codec profile per snapshot day');
+    svg.setAttribute('class', 'tfa-quality-chart');
+    svg.setAttribute('data-tfa-quality-chart-svg', dimension);
+    const svgTitle = document.createElementNS(NS, 'title');
+    svgTitle.textContent = svg.getAttribute('aria-label');
+    svg.appendChild(svgTitle);
+    for (let i = 0; i <= 2; i += 1) {
+        const y = padT + (plotH * i) / 2;
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(padL));
+        line.setAttribute('x2', String(W - padR));
+        line.setAttribute('y1', String(y));
+        line.setAttribute('y2', String(y));
+        line.setAttribute('class', 'tfa-chart-grid');
+        svg.appendChild(line);
+        const label = document.createElementNS(NS, 'text');
+        label.setAttribute('x', String(padL - 6));
+        label.setAttribute('y', String(y + 3));
+        label.setAttribute('text-anchor', 'end');
+        label.setAttribute('class', 'tfa-chart-axis-text');
+        label.textContent = formatNumber(Math.round(maxTotal * (1 - i / 2)));
+        svg.appendChild(label);
+    }
+    const step = plotW / days.length;
+    const barW = Math.max(4, Math.min(step * 0.62, 40));
+    days.forEach((day, index) => {
+        const list = Array.isArray(day[field]) ? day[field] : [];
+        const total = list.reduce((sum, bucket) => sum + Number(bucket.items || 0), 0);
+        const x = padL + index * step + (step - barW) / 2;
+        const baseline = padT + plotH;
+        if (day.profile_missing || total <= 0) {
+            const missingH = Math.max(8, plotH * 0.16);
+            const rect = document.createElementNS(NS, 'rect');
+            rect.setAttribute('x', x.toFixed(2));
+            rect.setAttribute('y', (baseline - missingH).toFixed(2));
+            rect.setAttribute('width', barW.toFixed(2));
+            rect.setAttribute('height', missingH.toFixed(2));
+            rect.setAttribute('rx', '2');
+            rect.setAttribute('class', 'tfa-quality-missing-bar');
+            rect.setAttribute('data-tfa-quality-missing-bar', day.date || '');
+            const tip = document.createElementNS(NS, 'title');
+            tip.textContent = textOrDash(day.date) + ': ' + (day.profile_missing ? 'profile not recorded' : 'no profile values');
+            rect.appendChild(tip);
+            svg.appendChild(rect);
+            const label = document.createElementNS(NS, 'text');
+            label.setAttribute('x', (x + barW / 2).toFixed(2));
+            label.setAttribute('y', (baseline - missingH - 4).toFixed(2));
+            label.setAttribute('text-anchor', 'middle');
+            label.setAttribute('class', 'tfa-chart-axis-text');
+            label.textContent = day.profile_missing ? 'missing' : 'none';
+            svg.appendChild(label);
+        } else {
+            let acc = 0;
+            list.forEach((bucket) => {
+                const value = Number(bucket.items || 0);
+                if (value <= 0) return;
+                const h = (value / maxTotal) * plotH;
+                const y = baseline - ((acc + value) / maxTotal) * plotH;
+                acc += value;
+                const rect = document.createElementNS(NS, 'rect');
+                rect.setAttribute('x', x.toFixed(2));
+                rect.setAttribute('y', y.toFixed(2));
+                rect.setAttribute('width', barW.toFixed(2));
+                rect.setAttribute('height', Math.max(0.5, h).toFixed(2));
+                rect.setAttribute('class', 'tfa-quality-seg tfa-q-tone-' + toneFor(bucket.value));
+                rect.setAttribute('data-tfa-quality-seg', dimension + ':' + (day.date || '') + ':' + (bucket.value || ''));
+                const tip = document.createElementNS(NS, 'title');
+                tip.textContent = textOrDash(day.date) + ' · ' + textOrDash(bucket.value) + ': ' + formatNumber(value) + ' item(s)';
+                rect.appendChild(tip);
+                svg.appendChild(rect);
+            });
+        }
+    });
+    const labelEvery = days.length <= 8 ? 1 : Math.ceil(days.length / 6);
+    days.forEach((day, index) => {
+        if (index % labelEvery !== 0 && index !== days.length - 1) return;
+        const t = document.createElementNS(NS, 'text');
+        t.setAttribute('x', String(padL + index * step + step / 2));
+        t.setAttribute('y', String(H - 12));
+        t.setAttribute('text-anchor', 'middle');
+        t.setAttribute('class', 'tfa-chart-axis-text');
+        t.textContent = String(day.date || '').slice(5);
+        svg.appendChild(t);
+    });
+    host.appendChild(svg);
+    if (ranked.length > 0) {
+        const legend = el('ul', 'tfa-legend');
+        legend.setAttribute('aria-label', 'Profile legend');
+        ranked.forEach((value) => {
+            const li = document.createElement('li');
+            const swatch = el('span', 'tfa-legend-swatch tfa-swatch-' + toneFor(value));
+            swatch.setAttribute('aria-hidden', 'true');
+            li.append(swatch, el('span', '', value));
+            legend.appendChild(li);
+        });
+        host.appendChild(legend);
+    }
 }
 
 function buildPage(view) {
@@ -581,6 +1034,7 @@ function buildPage(view) {
         retry.addEventListener('click', () => {
             if (section === 'overview') loadOverview();
             else if (section === 'content') loadContent();
+            else if (section === 'insights') loadInsights();
             else if (section === 'storage') loadStorage();
             else if (section === 'stale') loadStale(true);
             else if (section === 'activity') loadActivity(true);
@@ -799,6 +1253,188 @@ function buildPage(view) {
     contentSection.appendChild(contentGrid);
     content.appendChild(contentSection);
 
+    // Content insights section (D30, DIV-68)
+    const insightsExports = {};
+    function makeInsightsHead(title, key) {
+        const head = el('div', 'tfa-subhead');
+        head.appendChild(el('h3', '', title));
+        const btn = el('button', 'tfa-btn small', 'Export CSV');
+        btn.type = 'button';
+        btn.setAttribute('data-tfa-export', 'insights-' + key);
+        insightsExports[key] = btn;
+        head.appendChild(btn);
+        return head;
+    }
+    function insightsTable(headers, label, bodyAttr) {
+        const card = el('div', 'tfa-card');
+        const tableWrap = el('div', 'tfa-table-wrap');
+        const table = el('table', 'tfa-table');
+        table.setAttribute('aria-label', label);
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        headers.forEach((headerLabel) => {
+            const th = el('th', '', headerLabel);
+            th.scope = 'col';
+            headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        const body = document.createElement('tbody');
+        body.setAttribute('data-tfa-' + bodyAttr, '1');
+        table.appendChild(body);
+        tableWrap.appendChild(table);
+        card.appendChild(tableWrap);
+        return { card, body };
+    }
+    const insightsSection = el('section', 'tfa-section');
+    insightsSection.setAttribute('data-tfa-section', 'insights');
+    insightsSection.setAttribute('aria-labelledby', 'tfa-insights-title');
+    const insightsHead = el('div', 'tfa-section-head');
+    const insightsTitle = el('h2', '', 'Content insights');
+    insightsTitle.id = 'tfa-insights-title';
+    insightsHead.appendChild(insightsTitle);
+    insightsSection.appendChild(insightsHead);
+    insightsSection.appendChild(makeErrorBox('insights'));
+    insightsSection.appendChild(el('p', 'tfa-sub', 'Treemaps, rating spread and snapshot-backed growth and quality trends for the selected library. Snapshot sections use a 90-day window; a trend requires at least two daily snapshots.'));
+
+    const moviesSub = el('div', 'tfa-subsection');
+    moviesSub.appendChild(makeInsightsHead('Movie storage treemap', 'movies'));
+    moviesSub.appendChild(el('p', 'tfa-export-note', 'Top movies by file size in scope; labels and tooltips name each block and a table fallback lists every returned block.'));
+    const moviesChart = el('div', 'tfa-chart');
+    const insightsMoviesHost = el('div', '');
+    insightsMoviesHost.setAttribute('data-tfa-insights-movies', '1');
+    moviesChart.appendChild(insightsMoviesHost);
+    moviesSub.appendChild(moviesChart);
+    const insightsMoviesNote = el('p', 'tfa-insight-note', '');
+    insightsMoviesNote.setAttribute('data-tfa-movies-note', '1');
+    moviesSub.appendChild(insightsMoviesNote);
+    const moviesTable = insightsTable(['Name', 'Library', 'Size', 'Resolution', 'Codec', 'Watched'], 'Movie storage treemap data', 'movies-body');
+    moviesSub.appendChild(moviesTable.card);
+    const insightsMoviesBody = moviesTable.body;
+    insightsSection.appendChild(moviesSub);
+
+    const seriesSub = el('div', 'tfa-subsection');
+    seriesSub.appendChild(makeInsightsHead('Series storage treemap', 'series'));
+    seriesSub.appendChild(el('p', 'tfa-export-note', 'Top series by summed episode bytes in scope (episode rows aggregated by series; series row sizes are not counted separately).'));
+    const seriesChart = el('div', 'tfa-chart');
+    const insightsSeriesHost = el('div', '');
+    insightsSeriesHost.setAttribute('data-tfa-insights-series', '1');
+    seriesChart.appendChild(insightsSeriesHost);
+    seriesSub.appendChild(seriesChart);
+    const insightsSeriesNote = el('p', 'tfa-insight-note', '');
+    insightsSeriesNote.setAttribute('data-tfa-series-note', '1');
+    seriesSub.appendChild(insightsSeriesNote);
+    const seriesTable = insightsTable(['Name', 'Library', 'Size', 'Episodes', 'Seasons', 'Rating', 'Watched'], 'Series storage treemap data', 'series-body');
+    seriesSub.appendChild(seriesTable.card);
+    const insightsSeriesBody = seriesTable.body;
+    insightsSection.appendChild(seriesSub);
+
+    const ratingsSub = el('div', 'tfa-subsection');
+    ratingsSub.appendChild(makeInsightsHead('Movie rating scatter', 'ratings'));
+    ratingsSub.appendChild(el('p', 'tfa-export-note', 'Bounded rated movies in scope plotted by production year and community rating; point size reflects file size.'));
+    const ratingsChart = el('div', 'tfa-chart');
+    const insightsRatingsHost = el('div', '');
+    insightsRatingsHost.setAttribute('data-tfa-insights-ratings', '1');
+    ratingsChart.appendChild(insightsRatingsHost);
+    ratingsSub.appendChild(ratingsChart);
+    const insightsRatingsNote = el('p', 'tfa-insight-note', '');
+    insightsRatingsNote.setAttribute('data-tfa-ratings-note', '1');
+    ratingsSub.appendChild(insightsRatingsNote);
+    const ratingsTable = insightsTable(['Name', 'Rating', 'Year', 'Runtime', 'Size'], 'Movie rating scatter data', 'ratings-body');
+    ratingsSub.appendChild(ratingsTable.card);
+    const insightsRatingsBody = ratingsTable.body;
+    insightsSection.appendChild(ratingsSub);
+
+    const growthSub = el('div', 'tfa-subsection');
+    growthSub.appendChild(makeInsightsHead('Storage growth trend', 'growth'));
+    const growthChartCard = el('div', 'tfa-chart');
+    const insightsGrowthCoverage = el('p', 'tfa-insight-note', '');
+    insightsGrowthCoverage.setAttribute('data-tfa-growth-coverage', '1');
+    growthChartCard.appendChild(insightsGrowthCoverage);
+    const insightsGrowthInsufficient = el('p', 'tfa-insight-note', '');
+    insightsGrowthInsufficient.setAttribute('data-tfa-growth-insufficient', '1');
+    insightsGrowthInsufficient.hidden = true;
+    growthChartCard.appendChild(insightsGrowthInsufficient);
+    const insightsGrowthHost = el('div', '');
+    insightsGrowthHost.setAttribute('data-tfa-insights-growth', '1');
+    growthChartCard.appendChild(insightsGrowthHost);
+    const insightsGrowthEstimate = el('p', 'tfa-insight-note', '');
+    insightsGrowthEstimate.setAttribute('data-tfa-growth-estimate', '1');
+    growthChartCard.appendChild(insightsGrowthEstimate);
+    growthSub.appendChild(growthChartCard);
+    const growthTable = insightsTable(['Date', 'Items', 'Total storage', 'Watched', 'Libraries'], 'Snapshot growth by day', 'growth-body');
+    growthSub.appendChild(growthTable.card);
+    const insightsGrowthBody = growthTable.body;
+    insightsSection.appendChild(growthSub);
+
+    const qualitySub = el('div', 'tfa-subsection');
+    qualitySub.appendChild(makeInsightsHead('Quality evolution', 'quality'));
+    const qualityChartCard = el('div', 'tfa-chart');
+    const insightsQualityCoverage = el('p', 'tfa-insight-note', '');
+    insightsQualityCoverage.setAttribute('data-tfa-quality-coverage', '1');
+    qualityChartCard.appendChild(insightsQualityCoverage);
+    const qualityGrid = el('div', 'tfa-insights-grid');
+    const resolutionChartBlock = el('div', 'tfa-insights-chart');
+    resolutionChartBlock.appendChild(el('h4', '', 'Resolution profile'));
+    const insightsQualityResolutionHost = el('div', '');
+    insightsQualityResolutionHost.setAttribute('data-tfa-quality-chart', 'resolution');
+    resolutionChartBlock.appendChild(insightsQualityResolutionHost);
+    const codecChartBlock = el('div', 'tfa-insights-chart');
+    codecChartBlock.appendChild(el('h4', '', 'Video codec profile'));
+    const insightsQualityCodecHost = el('div', '');
+    insightsQualityCodecHost.setAttribute('data-tfa-quality-chart', 'video_codec');
+    codecChartBlock.appendChild(insightsQualityCodecHost);
+    qualityGrid.append(resolutionChartBlock, codecChartBlock);
+    qualityChartCard.appendChild(qualityGrid);
+    qualitySub.appendChild(qualityChartCard);
+    qualitySub.appendChild(el('p', 'tfa-insight-note', 'Days marked "Profile not recorded" are snapshot rows written before profile capture or without stored profile data.'));
+    const qualityTable = insightsTable(['Date', 'Profile', 'Resolution profile', 'Video codec profile'], 'Snapshot quality profile by day', 'quality-body');
+    qualitySub.appendChild(qualityTable.card);
+    const insightsQualityBody = qualityTable.body;
+    insightsSection.appendChild(qualitySub);
+
+    const audioSub = el('div', 'tfa-subsection');
+    audioSub.appendChild(makeInsightsHead('Audio coverage', 'audio'));
+    const audioNote = el('p', 'tfa-insight-note', 'Limited coverage: only Audio items in the selected library scope are counted; other media types are excluded and each top list is capped by the request limit.');
+    audioNote.setAttribute('data-tfa-audio-note', '1');
+    audioSub.appendChild(audioNote);
+    const audioCards = el('dl', 'tfa-cards');
+    const insightsAudioMetrics = {};
+    [
+        ['items', 'Audio items'],
+        ['total-bytes', 'Audio storage'],
+        ['runtime-seconds', 'Runtime'],
+        ['watched-items', 'Watched items'],
+        ['watched-percent', 'Watched'],
+    ].forEach(([key, label]) => {
+        insightsAudioMetrics[key] = metricCard(audioCards, label, key, 'audio-metric');
+    });
+    audioSub.appendChild(audioCards);
+    const insightsAudioEmpty = el('p', 'tfa-chart-empty', 'No audio items in scope for the selected library.');
+    insightsAudioEmpty.setAttribute('data-tfa-audio-empty', '1');
+    insightsAudioEmpty.hidden = true;
+    audioSub.appendChild(insightsAudioEmpty);
+    const audioGrid = el('div', 'tfa-insights-grid');
+    const insightsAudioDist = {};
+    [
+        ['audio_codec', 'Audio codecs'],
+        ['container', 'Containers'],
+        ['genre', 'Genres'],
+        ['decade', 'Decades'],
+    ].forEach(([dimension, label]) => {
+        const card = el('div', 'tfa-audio-card');
+        card.setAttribute('data-tfa-audio-dist', dimension);
+        card.appendChild(el('h4', '', label));
+        const host = el('div', '');
+        host.setAttribute('data-tfa-audio-dist-host', dimension);
+        card.appendChild(host);
+        audioGrid.appendChild(card);
+        insightsAudioDist[dimension] = host;
+    });
+    audioSub.appendChild(audioGrid);
+    insightsSection.appendChild(audioSub);
+    content.appendChild(insightsSection);
+
     // Storage section
     const storageSection = el('section', 'tfa-section');
     storageSection.setAttribute('data-tfa-section', 'storage');
@@ -919,6 +1555,7 @@ function buildPage(view) {
         range: '24h', library: '', mediaType: 'all', dimension: 'resolution', staleDays: '30',
         overview: { status: 'idle', data: null, error: null },
         content: { status: 'idle', data: null, error: null },
+        insights: { status: 'idle', data: null, error: null },
         storage: { status: 'idle', data: null, error: null },
         stale: { status: 'idle', data: null, items: [], total: 0, offset: 0, error: null, loadingMore: false },
         activity: { status: 'idle', data: null, items: [], buckets: [], total: 0, offset: 0, error: null, loadingMore: false },
@@ -932,7 +1569,7 @@ function buildPage(view) {
     const noToken = !sessionToken();
 
     function updateGlobalErrors() {
-        const errs = [state.overview.error, state.content.error, state.storage.error, state.stale.error, state.activity.error];
+        const errs = [state.overview.error, state.content.error, state.insights.error, state.storage.error, state.stale.error, state.activity.error];
         const forbidden = errs.find((e) => e && e.status === 403);
         if (forbidden) {
             forbiddenBox.textContent = 'Access denied. Administrator access with the system:read scope is required to view analytics.';
@@ -1165,6 +1802,312 @@ function buildPage(view) {
         });
         distributionHost.appendChild(list);
     }
+    function renderInsights() {
+        const pending = state.insights.status === 'loading' || state.insights.status === 'idle';
+        const error = state.insights.status === 'error';
+        const data = state.insights.status === 'ok' ? state.insights.data : null;
+
+        // Movies treemap + accessible table fallback.
+        if (pending) {
+            insightsMoviesHost.textContent = '';
+            insightsMoviesHost.appendChild(el('p', 'tfa-chart-empty', 'Loading movie storage treemap…'));
+            insightsMoviesBody.textContent = '';
+            insightsMoviesBody.appendChild(stateCell(6, 'Loading content insights…'));
+            insightsMoviesNote.textContent = '';
+        } else if (!data) {
+            insightsMoviesHost.textContent = '';
+            insightsMoviesHost.appendChild(el('p', 'tfa-chart-empty', 'Movie treemap unavailable.'));
+            insightsMoviesBody.textContent = '';
+            insightsMoviesBody.appendChild(stateCell(6, error ? 'Content insights unavailable.' : 'No movies in scope.'));
+            insightsMoviesNote.textContent = '';
+        } else {
+            const movies = data.movies || {};
+            const movieItems = Array.isArray(movies.items) ? movies.items : [];
+            renderTreemapSvg(insightsMoviesHost, movieItems, 'movies');
+            insightsMoviesBody.textContent = '';
+            if (movieItems.length === 0) {
+                insightsMoviesBody.appendChild(stateCell(6, 'No movies in scope', 'Movies from the selected library appear here after a scan.'));
+            } else {
+                movieItems.forEach((item) => {
+                    const tr = document.createElement('tr');
+                    tr.setAttribute('data-tfa-movie-row', item.id || '');
+                    tr.append(
+                        cell('Name', el('span', 'tfa-strong', textOrDash(item.name)), el('span', 'tfa-meta', item.id || '')),
+                        cell('Library', el('span', '', textOrDash(item.library_name))),
+                        cell('Size', el('span', 'tfa-nowrap', formatBytes(item.size_bytes))),
+                        cell('Resolution', el('span', '', textOrDash(item.resolution))),
+                        cell('Codec', el('span', '', textOrDash(item.video_codec))),
+                        cell('Watched', el('span', 'tfa-badge' + (item.watched ? ' finished' : ''), item.watched ? 'Yes' : 'No')),
+                    );
+                    insightsMoviesBody.appendChild(tr);
+                });
+            }
+            insightsMoviesNote.textContent = Number(movies.total || 0) > 0
+                ? 'Showing ' + formatNumber(movies.returned) + ' of ' + formatNumber(movies.total) + ' movie(s) by size' + (Number(movies.omitted || 0) > 0 ? ' (' + formatNumber(movies.omitted) + ' omitted)' : '') + '.'
+                : 'No movies in scope.';
+        }
+
+        // Series treemap + accessible table fallback.
+        if (pending) {
+            insightsSeriesHost.textContent = '';
+            insightsSeriesHost.appendChild(el('p', 'tfa-chart-empty', 'Loading series storage treemap…'));
+            insightsSeriesBody.textContent = '';
+            insightsSeriesBody.appendChild(stateCell(7, 'Loading content insights…'));
+            insightsSeriesNote.textContent = '';
+        } else if (!data) {
+            insightsSeriesHost.textContent = '';
+            insightsSeriesHost.appendChild(el('p', 'tfa-chart-empty', 'Series treemap unavailable.'));
+            insightsSeriesBody.textContent = '';
+            insightsSeriesBody.appendChild(stateCell(7, error ? 'Content insights unavailable.' : 'No series in scope.'));
+            insightsSeriesNote.textContent = '';
+        } else {
+            const series = data.series || {};
+            const seriesItems = Array.isArray(series.items) ? series.items : [];
+            renderTreemapSvg(insightsSeriesHost, seriesItems, 'series');
+            insightsSeriesBody.textContent = '';
+            if (seriesItems.length === 0) {
+                insightsSeriesBody.appendChild(stateCell(7, 'No series in scope', 'Series with episodes from the selected library appear here after a scan.'));
+            } else {
+                seriesItems.forEach((item) => {
+                    const tr = document.createElement('tr');
+                    tr.setAttribute('data-tfa-series-row', item.id || '');
+                    const ratingText = item.community_rating === null || item.community_rating === undefined ? '—' : formatNumber(item.community_rating);
+                    tr.append(
+                        cell('Name', el('span', 'tfa-strong', textOrDash(item.name)), el('span', 'tfa-meta', item.id || '')),
+                        cell('Library', el('span', '', textOrDash(item.library_name))),
+                        cell('Size', el('span', 'tfa-nowrap', formatBytes(item.size_bytes))),
+                        cell('Episodes', el('span', '', formatNumber(item.episode_count))),
+                        cell('Seasons', el('span', '', formatNumber(item.season_count))),
+                        cell('Rating', el('span', '', ratingText)),
+                        cell('Watched', el('span', 'tfa-badge' + (item.watched ? ' finished' : ''), item.watched ? 'Yes' : 'No')),
+                    );
+                    insightsSeriesBody.appendChild(tr);
+                });
+            }
+            insightsSeriesNote.textContent = Number(series.total || 0) > 0
+                ? 'Showing ' + formatNumber(series.returned) + ' of ' + formatNumber(series.total) + ' series by summed episode bytes' + (Number(series.omitted || 0) > 0 ? ' (' + formatNumber(series.omitted) + ' omitted)' : '') + '.'
+                : 'No series in scope.';
+        }
+
+        // Rating scatter + accessible table fallback.
+        if (pending) {
+            insightsRatingsHost.textContent = '';
+            insightsRatingsHost.appendChild(el('p', 'tfa-chart-empty', 'Loading movie rating scatter…'));
+            insightsRatingsBody.textContent = '';
+            insightsRatingsBody.appendChild(stateCell(5, 'Loading content insights…'));
+            insightsRatingsNote.textContent = '';
+        } else if (!data) {
+            insightsRatingsHost.textContent = '';
+            insightsRatingsHost.appendChild(el('p', 'tfa-chart-empty', 'Rating scatter unavailable.'));
+            insightsRatingsBody.textContent = '';
+            insightsRatingsBody.appendChild(stateCell(5, error ? 'Content insights unavailable.' : 'No rated movies in scope.'));
+            insightsRatingsNote.textContent = '';
+        } else {
+            const ratings = data.rating_scatter || {};
+            const ratingItems = Array.isArray(ratings.items) ? ratings.items : [];
+            renderRatingScatterSvg(insightsRatingsHost, ratings);
+            insightsRatingsBody.textContent = '';
+            if (ratingItems.length === 0) {
+                insightsRatingsBody.appendChild(stateCell(5, 'No rated movies in scope', 'Movies without a positive community rating are omitted and counted in the note above.'));
+            } else {
+                ratingItems.forEach((item) => {
+                    const tr = document.createElement('tr');
+                    tr.setAttribute('data-tfa-rating-row', item.id || '');
+                    tr.append(
+                        cell('Name', el('span', 'tfa-strong', textOrDash(item.name)), el('span', 'tfa-meta', item.id || '')),
+                        cell('Rating', el('span', 'tfa-nowrap', formatNumber(item.community_rating))),
+                        cell('Year', el('span', 'tfa-nowrap', textOrDash(item.production_year))),
+                        cell('Runtime', el('span', 'tfa-nowrap', formatDuration(item.runtime_seconds))),
+                        cell('Size', el('span', 'tfa-nowrap', formatBytes(item.size_bytes))),
+                    );
+                    insightsRatingsBody.appendChild(tr);
+                });
+            }
+            if (Number(ratings.total || 0) === 0 && Number(ratings.unrated || 0) === 0) {
+                insightsRatingsNote.textContent = 'No movies in scope.';
+            } else {
+                insightsRatingsNote.textContent = 'Showing ' + formatNumber(ratings.returned) + ' of ' + formatNumber(ratings.total) + ' rated movie(s)' +
+                    (Number(ratings.omitted || 0) > 0 ? ' (' + formatNumber(ratings.omitted) + ' omitted)' : '') +
+                    (Number(ratings.unrated || 0) > 0 ? '; ' + formatNumber(ratings.unrated) + ' unrated movie(s) omitted.' : '.');
+            }
+        }
+
+        // Growth trend from daily snapshots.
+        const win = data && data.snapshot_window ? data.snapshot_window : {};
+        if (pending) {
+            insightsGrowthCoverage.textContent = 'Loading snapshot growth trend…';
+            insightsGrowthInsufficient.hidden = true;
+            insightsGrowthHost.textContent = '';
+            insightsGrowthHost.appendChild(el('p', 'tfa-chart-empty', 'Loading snapshot history…'));
+            insightsGrowthEstimate.textContent = '';
+            insightsGrowthBody.textContent = '';
+            insightsGrowthBody.appendChild(stateCell(5, 'Loading snapshot growth…'));
+        } else if (!data) {
+            insightsGrowthCoverage.textContent = 'Snapshot growth unavailable.';
+            insightsGrowthInsufficient.hidden = true;
+            insightsGrowthHost.textContent = '';
+            insightsGrowthHost.appendChild(el('p', 'tfa-chart-empty', 'No snapshot data available.'));
+            insightsGrowthEstimate.textContent = '';
+            insightsGrowthBody.textContent = '';
+            insightsGrowthBody.appendChild(stateCell(5, 'Snapshot growth unavailable.'));
+        } else {
+            const growth = data.growth || {};
+            const days = Array.isArray(growth.days) ? growth.days : [];
+            const windowLabel = textOrDash(win.from) + ' to ' + textOrDash(win.to) + ' (' + formatNumber(win.days || 0) + '-day window)';
+            if (Number(growth.snapshot_days || 0) === 0) {
+                insightsGrowthCoverage.textContent = 'No daily snapshots in the ' + windowLabel + '.';
+            } else if (growth.from && growth.to && growth.from !== growth.to) {
+                insightsGrowthCoverage.textContent = 'Snapshot coverage: ' + formatNumber(growth.snapshot_days) + ' days (' + growth.from + ' → ' + growth.to + '); ' + windowLabel + '.';
+            } else {
+                insightsGrowthCoverage.textContent = 'Snapshot coverage: ' + formatNumber(growth.snapshot_days) + ' day (' + textOrDash(growth.from) + '); ' + windowLabel + '.';
+            }
+            if (growth.status === 'insufficient') {
+                insightsGrowthInsufficient.textContent = 'Need at least two daily snapshots to show a trend.';
+                insightsGrowthInsufficient.hidden = false;
+            } else {
+                insightsGrowthInsufficient.textContent = '';
+                insightsGrowthInsufficient.hidden = true;
+            }
+            renderGrowthChartSvg(insightsGrowthHost, days);
+            if (growth.estimated_daily_bytes !== null && growth.estimated_daily_bytes !== undefined) {
+                insightsGrowthEstimate.textContent = 'Estimated daily change: ' + formatSignedBytes(growth.estimated_daily_bytes) + ' per day (estimate from ' + formatNumber(growth.snapshot_days) + ' snapshot days).';
+            } else {
+                insightsGrowthEstimate.textContent = '';
+            }
+            insightsGrowthBody.textContent = '';
+            if (days.length === 0) {
+                insightsGrowthBody.appendChild(stateCell(5, 'No snapshot days recorded in this window.'));
+            } else {
+                days.forEach((day) => {
+                    const tr = document.createElement('tr');
+                    tr.setAttribute('data-tfa-growth-day', day.date || '');
+                    tr.append(
+                        cell('Date', el('span', 'tfa-strong', textOrDash(day.date))),
+                        cell('Items', el('span', '', formatNumber(day.items))),
+                        cell('Total storage', el('span', 'tfa-nowrap', formatBytes(day.total_bytes))),
+                        cell('Watched', el('span', '', formatNumber(day.watched_items))),
+                        cell('Libraries', el('span', '', formatNumber(day.libraries))),
+                    );
+                    insightsGrowthBody.appendChild(tr);
+                });
+            }
+        }
+
+        // Quality evolution from snapshot profiles.
+        if (pending) {
+            insightsQualityCoverage.textContent = 'Loading snapshot quality profiles…';
+            insightsQualityResolutionHost.textContent = '';
+            insightsQualityResolutionHost.appendChild(el('p', 'tfa-chart-empty', 'Loading profile history…'));
+            insightsQualityCodecHost.textContent = '';
+            insightsQualityCodecHost.appendChild(el('p', 'tfa-chart-empty', 'Loading profile history…'));
+            insightsQualityBody.textContent = '';
+            insightsQualityBody.appendChild(stateCell(4, 'Loading quality evolution…'));
+        } else if (!data) {
+            insightsQualityCoverage.textContent = 'Snapshot quality profiles unavailable.';
+            insightsQualityResolutionHost.textContent = '';
+            insightsQualityResolutionHost.appendChild(el('p', 'tfa-chart-empty', 'No profile history available.'));
+            insightsQualityCodecHost.textContent = '';
+            insightsQualityCodecHost.appendChild(el('p', 'tfa-chart-empty', 'No profile history available.'));
+            insightsQualityBody.textContent = '';
+            insightsQualityBody.appendChild(stateCell(4, 'Quality evolution unavailable.'));
+        } else {
+            const quality = data.quality || {};
+            const qdays = Array.isArray(quality.days) ? quality.days : [];
+            const windowLabel = textOrDash(win.from) + ' to ' + textOrDash(win.to) + ' (' + formatNumber(win.days || 0) + '-day window)';
+            const missingDays = qdays.filter((day) => day.profile_missing).length;
+            if (qdays.length === 0) {
+                insightsQualityCoverage.textContent = 'No snapshot days in the ' + windowLabel + '.';
+            } else {
+                insightsQualityCoverage.textContent = 'Snapshot profile coverage: ' + formatNumber(qdays.length) + ' snapshot day(s) (' +
+                    qdays[0].date + ' → ' + qdays[qdays.length - 1].date + '); ' +
+                    (missingDays > 0 ? formatNumber(missingDays) + ' day(s) missing profile data.' : 'all days have profile data.') +
+                    ' ' + windowLabel + '.';
+            }
+            renderQualityProfileChart(insightsQualityResolutionHost, qdays, 'resolutions', 'resolution');
+            renderQualityProfileChart(insightsQualityCodecHost, qdays, 'video_codecs', 'video_codec');
+            insightsQualityBody.textContent = '';
+            if (qdays.length === 0) {
+                insightsQualityBody.appendChild(stateCell(4, 'No snapshot profile history yet.'));
+            } else {
+                qdays.forEach((day) => {
+                    const tr = document.createElement('tr');
+                    tr.setAttribute('data-tfa-quality-day', day.date || '');
+                    tr.setAttribute('data-tfa-quality-missing', day.profile_missing ? 'true' : 'false');
+                    const profileNode = day.profile_missing
+                        ? el('span', 'tfa-badge failed', 'Profile not recorded')
+                        : el('span', 'tfa-badge finished', 'Recorded');
+                    if (day.profile_missing) profileNode.setAttribute('data-tfa-quality-missing-badge', '1');
+                    const profileNodes = [profileNode];
+                    if (Number(day.libraries_without_profile || 0) > 0) {
+                        profileNodes.push(el('span', 'tfa-meta', formatNumber(day.libraries_without_profile) + ' library row(s) without profile'));
+                    }
+                    const resolutionNode = el('span', '', formatInsightBuckets(day.resolutions));
+                    resolutionNode.setAttribute('data-tfa-quality-bucket', 'resolution');
+                    const codecNode = el('span', '', formatInsightBuckets(day.video_codecs));
+                    codecNode.setAttribute('data-tfa-quality-bucket', 'video_codec');
+                    tr.append(
+                        cell('Date', el('span', 'tfa-strong', textOrDash(day.date))),
+                        cell('Profile', ...profileNodes),
+                        cell('Resolution', resolutionNode),
+                        cell('Video codec', codecNode),
+                    );
+                    insightsQualityBody.appendChild(tr);
+                });
+            }
+        }
+
+        // Audio coverage panel.
+        const audio = data && data.audio ? data.audio : null;
+        const audioValues = {
+            items: [audio && audio.items, formatNumber],
+            'total-bytes': [audio && audio.total_bytes, formatBytes],
+            'runtime-seconds': [audio && audio.runtime_seconds, formatDuration],
+            'watched-items': [audio && audio.watched_items, formatNumber],
+            'watched-percent': [audio && audio.watched_percent, (v) => formatNumber(v) + ' %'],
+        };
+        Object.keys(audioValues).forEach((key) => {
+            const [value, fmt] = audioValues[key];
+            insightsAudioMetrics[key].textContent = pick(value, pending, fmt);
+        });
+        const audioIsEmpty = !!data && (!audio || Number(audio.items || 0) === 0);
+        insightsAudioEmpty.hidden = !audioIsEmpty;
+        if (audioIsEmpty) insightsAudioEmpty.textContent = 'No audio items in scope for the selected library.';
+        Object.keys(insightsAudioDist).forEach((dim) => {
+            const host = insightsAudioDist[dim];
+            host.textContent = '';
+            if (pending) {
+                host.appendChild(el('p', 'tfa-chart-empty', 'Loading audio coverage…'));
+                return;
+            }
+            if (!audio) {
+                host.appendChild(el('p', 'tfa-chart-empty', 'Audio coverage unavailable.'));
+                return;
+            }
+            const rows = (audio.distributions && audio.distributions[dim]) || [];
+            if (!rows.length) {
+                host.appendChild(el('p', 'tfa-chart-empty', 'No audio data for this dimension.'));
+                return;
+            }
+            const max = rows.reduce((m, row) => Math.max(m, Number(row.items || 0)), 0);
+            const list = el('ol', 'tfa-bars');
+            list.setAttribute('aria-label', 'Audio coverage by ' + dim);
+            rows.forEach((row) => {
+                const li = el('li', 'tfa-bar-row');
+                li.setAttribute('data-tfa-audio-row', dim + ':' + (row.value || ''));
+                li.title = textOrDash(row.value) + ': ' + formatNumber(row.items) + ' item(s), ' + formatBytes(row.bytes);
+                const label = el('span', 'tfa-bar-label', textOrDash(row.value));
+                const track = el('span', 'tfa-bar-track');
+                track.setAttribute('aria-hidden', 'true');
+                const fill = el('span', 'tfa-bar-fill');
+                fill.style.width = (max > 0 ? Math.round((Number(row.items || 0) / max) * 100) : 0) + '%';
+                track.appendChild(fill);
+                const count = el('span', 'tfa-bar-count', formatNumber(row.items));
+                li.append(label, track, count);
+                list.appendChild(li);
+            });
+            host.appendChild(list);
+        });
+    }
     function renderExtreme(container, item, pending) {
         container.textContent = '';
         if (pending) { container.textContent = 'Loading…'; return; }
@@ -1362,6 +2305,24 @@ function buildPage(view) {
         renderContent();
         updateGlobalErrors();
     }
+    async function loadInsights() {
+        state.insights = { status: 'loading', data: null, error: null };
+        setSectionError('insights', null);
+        renderInsights();
+        try {
+            const params = new URLSearchParams();
+            params.set('limit', '20');
+            params.set('days', '90');
+            if (state.library) params.set('library', state.library);
+            const data = await apiGet('/analytics/content-insights?' + params.toString());
+            state.insights = { status: 'ok', data, error: null };
+        } catch (err) {
+            state.insights = { status: 'error', data: null, error: err };
+        }
+        setSectionError('insights', state.insights.error);
+        renderInsights();
+        updateGlobalErrors();
+    }
     async function loadStorage() {
         state.storage = { status: 'loading', data: null, error: null };
         setSectionError('storage', null);
@@ -1476,7 +2437,7 @@ function buildPage(view) {
         wrap.setAttribute('aria-busy', 'true');
         content.setAttribute('aria-busy', 'true');
         try {
-            await Promise.all([loadOverview(), loadContent(), loadStorage(), loadStale(true), loadActivity(true)]);
+            await Promise.all([loadOverview(), loadContent(), loadInsights(), loadStorage(), loadStale(true), loadActivity(true)]);
             state.lastUpdated = new Date();
             renderLastUpdated();
         } finally {
@@ -1527,6 +2488,7 @@ function buildPage(view) {
         state.library = librarySelect.value;
         loadOverview();
         loadContent();
+        loadInsights();
         loadStale(true);
         loadActivity(true);
     });
@@ -1571,6 +2533,69 @@ function buildPage(view) {
         ]));
         downloadCsv('tinyfin-playback-history.csv', rows);
     });
+    function insightsData() {
+        return state.insights.status === 'ok' ? state.insights.data : null;
+    }
+    insightsExports.movies.addEventListener('click', () => {
+        const data = insightsData();
+        if (!data) return;
+        const rows = [['id', 'name', 'library_name', 'size_bytes', 'resolution', 'video_codec', 'watched']];
+        ((data.movies && data.movies.items) || []).forEach((item) => rows.push([item.id, item.name, item.library_name, item.size_bytes, item.resolution, item.video_codec, item.watched]));
+        downloadCsv('tinyfin-insights-movies.csv', rows);
+    });
+    insightsExports.series.addEventListener('click', () => {
+        const data = insightsData();
+        if (!data) return;
+        const rows = [['id', 'name', 'library_name', 'size_bytes', 'episode_count', 'season_count', 'community_rating', 'watched']];
+        ((data.series && data.series.items) || []).forEach((item) => rows.push([item.id, item.name, item.library_name, item.size_bytes, item.episode_count, item.season_count, item.community_rating, item.watched]));
+        downloadCsv('tinyfin-insights-series.csv', rows);
+    });
+    insightsExports.ratings.addEventListener('click', () => {
+        const data = insightsData();
+        if (!data) return;
+        const rows = [['id', 'name', 'community_rating', 'production_year', 'runtime_seconds', 'size_bytes']];
+        ((data.rating_scatter && data.rating_scatter.items) || []).forEach((item) => rows.push([item.id, item.name, item.community_rating, item.production_year, item.runtime_seconds, item.size_bytes]));
+        downloadCsv('tinyfin-insights-ratings.csv', rows);
+    });
+    insightsExports.growth.addEventListener('click', () => {
+        const data = insightsData();
+        if (!data) return;
+        const rows = [['date', 'total_bytes', 'items', 'watched_items', 'libraries']];
+        ((data.growth && data.growth.days) || []).forEach((day) => rows.push([day.date, day.total_bytes, day.items, day.watched_items, day.libraries]));
+        downloadCsv('tinyfin-insights-growth.csv', rows);
+    });
+    insightsExports.quality.addEventListener('click', () => {
+        const data = insightsData();
+        if (!data) return;
+        const rows = [['date', 'profile_missing', 'dimension', 'value', 'items']];
+        ((data.quality && data.quality.days) || []).forEach((day) => {
+            if (day.profile_missing) {
+                rows.push([day.date, true, '', '', 0]);
+                return;
+            }
+            const resolutions = Array.isArray(day.resolutions) ? day.resolutions : [];
+            const codecs = Array.isArray(day.video_codecs) ? day.video_codecs : [];
+            if (resolutions.length === 0 && codecs.length === 0) rows.push([day.date, false, '', '', 0]);
+            resolutions.forEach((bucket) => rows.push([day.date, false, 'resolution', bucket.value, bucket.items]));
+            codecs.forEach((bucket) => rows.push([day.date, false, 'video_codec', bucket.value, bucket.items]));
+        });
+        downloadCsv('tinyfin-insights-quality.csv', rows);
+    });
+    insightsExports.audio.addEventListener('click', () => {
+        const data = insightsData();
+        if (!data || !data.audio) return;
+        const audio = data.audio;
+        const rows = [['section', 'dimension', 'value', 'items', 'bytes']];
+        rows.push(['summary', 'items', '', audio.items, '']);
+        rows.push(['summary', 'total_bytes', '', audio.total_bytes, '']);
+        rows.push(['summary', 'runtime_seconds', '', audio.runtime_seconds, '']);
+        rows.push(['summary', 'watched_items', '', audio.watched_items, '']);
+        rows.push(['summary', 'watched_percent', '', audio.watched_percent, '']);
+        Object.keys(audio.distributions || {}).forEach((dim) => {
+            (audio.distributions[dim] || []).forEach((row) => rows.push(['distribution', dim, row.value, row.items, row.bytes]));
+        });
+        downloadCsv('tinyfin-insights-audio.csv', rows);
+    });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('hashchange', onHashChange);
     if (noToken) {
@@ -1583,6 +2608,7 @@ function buildPage(view) {
     updateAutoUi();
     renderOverview();
     renderContent();
+    renderInsights();
     renderStorage();
     renderStale();
     renderActivity();

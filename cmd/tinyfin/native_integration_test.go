@@ -487,7 +487,7 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	plainAuth := sessionAuth(e.plainSession)
 
 	routes := []string{
-		"/v1/analytics/summary", "/v1/analytics/overview", "/v1/analytics/content",
+		"/v1/analytics/summary", "/v1/analytics/overview", "/v1/analytics/content", "/v1/analytics/content-insights",
 		"/v1/analytics/storage", "/v1/analytics/stale",
 		"/v1/analytics/events", "/v1/analytics/history",
 		"/v1/analytics/histograms/transcode.job.wait_ms",
@@ -541,6 +541,7 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	for _, check := range []struct{ path, needle string }{
 		{"/v1/analytics/overview", `"activity":[{"period"`},
 		{"/v1/analytics/content", `"distributions"`},
+		{"/v1/analytics/content-insights", `"snapshot_window"`},
 		{"/v1/analytics/storage", `"libraries":[]`},
 		{"/v1/analytics/stale", `"items":[]`},
 	} {
@@ -587,7 +588,7 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(string(raw), `"events":[]`) {
 		t.Fatalf("key history: %d %s", status, raw)
 	}
-	for _, path := range []string{"/v1/analytics/overview", "/v1/analytics/content", "/v1/analytics/storage", "/v1/analytics/stale"} {
+	for _, path := range []string{"/v1/analytics/overview", "/v1/analytics/content", "/v1/analytics/content-insights", "/v1/analytics/storage", "/v1/analytics/stale"} {
 		status, _, raw = e.request(http.MethodGet, path, "Bearer "+created.Token, nil)
 		if status != http.StatusOK {
 			t.Fatalf("key %s: %d %s", path, status, raw)

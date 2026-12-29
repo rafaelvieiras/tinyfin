@@ -89,7 +89,7 @@ Twelve scopes, `resource:action`. `internal/scopes` is the single list both pack
 | `sessions:control` | session commands, remote control, device options, device deletion | only with `EnableRemoteControlOfOtherUsers` |
 | `users:read` | user listing and detail | administrators only |
 | `users:write` | create/modify/delete users, policy, password, user images | administrators only |
-| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics overview/content/storage/stale/activity/bandwidth/devices/alerts/summary/events/histograms, transcode workers/jobs/history/stats | administrators only |
+| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics overview/content/content-insights/storage/stale/activity/bandwidth/devices/alerts/summary/events/histograms, transcode workers/jobs/history/stats | administrators only |
 | `system:write` | server configuration, task control, backup operations | administrators only |
 | `keys:read` | list and inspect native keys, usage trail | yes |
 | `keys:write` | create, rename, narrow, rotate, revoke native keys | yes |
@@ -172,6 +172,7 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `POST` | `/v1/plugins/upload` | `system:write` | upload an executable plugin |
 | `GET` | `/v1/analytics/overview` | `system:read` | sessions/streams, plays and active users, catalog/storage/stale totals, transcode summary, activity series and warnings |
 | `GET` | `/v1/analytics/content` | `system:read` | content summary, extremes, monthly additions and top distributions per dimension |
+| `GET` | `/v1/analytics/content-insights` | `system:read` | bounded movie/series treemaps, rating scatter, snapshot growth/quality trends and audio coverage |
 | `GET` | `/v1/analytics/storage` | `system:read` | storage totals, per-library summaries and largest/smallest items |
 | `GET` | `/v1/analytics/stale` | `system:read` | paged stale media (never played or last played before `days`) |
 | `GET` | `/v1/analytics/bandwidth` | `system:read` | live per-session bandwidth, combined current/peak bitrate and bitrate-band counts (in memory) |
@@ -234,7 +235,8 @@ name for the same owner is `409 conflict`. The `201` body is the key object belo
 The read-only admin routes expose the in-process telemetry recorder, the
 transcode scheduler snapshot, the bounded SQLite analytics history and the
 live in-process bandwidth tracker ([`24`](24-telemetry-analytics.md), **D26**,
-**D27**, **D28**, **D29**, **DIV-65**, **DIV-66**, **DIV-67**). They require
+**D27**, **D28**, **D29**, **D30**, **DIV-65**, **DIV-66**, **DIV-67**,
+**DIV-68**). They require
 `system:read`, so an administrator session and a native key holding
 `system:read` are allowed and a non-administrator session gets
 `403 scope_not_grantable`. Every route in this section is `GET` only (any other
@@ -464,15 +466,104 @@ the per-dimension top-N cap). Responses carry `generated_at`, the filter
 dimensions count an item once per value; single-valued dimensions expose an
 `unknown`/`Unrated` bucket where appropriate. No media paths are returned.
 
+### `GET /v1/analytics/content-insights`
+
+Bounded "deeper content" analytics for the Overview page's Content insights
+section (**D30**, **DIV-68**). Query parameters: optional `library` (GUID),
+`limit` (default 20, 1..100 — bounds each treemap, the rating scatter and the
+audio top lists) and `days` (default 90, 1..365 — the inclusive UTC daily
+snapshot window ending today). Malformed values are `400 validation` naming the
+field; a well-formed unknown library is `404 not_found`. The response is:
+
+```json
+{
+  "generated_at": "2026-12-22T12:00:00Z",
+  "library": "lib-guid",
+  "limit": 20,
+  "snapshot_window": {"from": "2026-09-24", "to": "2026-12-22", "days": 90},
+  "movies": {"total": 1438, "total_bytes": 123456, "returned": 20, "omitted": 1418, "truncated": true,
+    "items": [{"id": "item-id", "name": "Big Movie", "library_id": "lib-guid", "library_name": "Movies",
+      "size_bytes": 3145728, "resolution": "1920x1080", "video_codec": "h264", "watched": true}]},
+  "series": {"total": 267, "total_bytes": 234567, "returned": 20, "omitted": 247, "truncated": true,
+    "items": [{"id": "series-id", "name": "Long Show", "library_id": "lib-guid", "library_name": "TV",
+      "size_bytes": 2097152, "episode_count": 12, "season_count": 2, "community_rating": 8.2, "watched": true}]},
+  "rating_scatter": {"total": 900, "unrated": 538, "returned": 20, "omitted": 880, "truncated": true,
+    "items": [{"id": "item-id", "name": "Big Movie", "community_rating": 8.5, "production_year": 2020, "runtime_seconds": 7200, "size_bytes": 3145728}]},
+  "growth": {"status": "ok", "from": "2026-12-20", "to": "2026-12-22", "snapshot_days": 3,
+    "days": [{"date": "2026-12-20", "items": 7, "total_bytes": 8200, "watched_items": 1, "libraries": 2}],
+    "first": {"date": "2026-12-20", "items": 7, "total_bytes": 8200, "watched_items": 1, "libraries": 2},
+    "last": {"date": "2026-12-22", "items": 3, "total_bytes": 9000, "watched_items": 2, "libraries": 1},
+    "delta_bytes": 800, "delta_items": -4, "estimated_daily_bytes": 400},
+  "quality": {"snapshot_days": 3, "days": [
+    {"date": "2026-12-20", "resolutions": [{"value": "1920x1080", "items": 4}],
+     "video_codecs": [{"value": "h264", "items": 5}], "profile_missing": false,
+     "libraries_with_profile": 2, "libraries_without_profile": 0},
+    {"date": "2026-12-22", "resolutions": [], "video_codecs": [], "profile_missing": true,
+     "libraries_with_profile": 0, "libraries_without_profile": 1}]},
+  "audio": {"items": 3701, "total_bytes": 12345, "runtime_seconds": 67890, "watched_items": 400, "watched_percent": 10.81,
+    "distributions": {"audio_codec": [{"value": "flac", "items": 1, "bytes": 50}], "container": [], "genre": [], "decade": []}}
+}
+```
+
+- `movies` lists the largest movies (`size_bytes DESC, id ASC`, `size > 0`)
+  with the first valid video stream's `resolution` and `video_codec` (or
+  `unknown`), `watched` when any user's playstate marks the movie played, and
+  the library label. `total` counts every Movie row in scope and `total_bytes`
+  sums their bytes; `omitted = total - returned`. Extra-type rows are excluded.
+- `series` aggregates Episode rows by `series_id`: `size_bytes` is the sum of
+  those episode rows' sizes (a Series row's own size is not counted separately),
+  `episode_count` counts those rows, `season_count` counts distinct non-empty
+  `season_id` values, `community_rating` is the Series row's rating (or `null`),
+  and `watched` is true when the Series row or any of its episodes is marked
+  played. `total` counts Series rows in scope, `total_bytes` sums episode bytes
+  for series in scope, and blocks are ordered by episode bytes, episode count,
+  name and id.
+- `rating_scatter` lists rated movies (`community_rating > 0`) ordered by
+  rating descending, size descending, then id, with runtime converted to
+  seconds. Unrated movies (`null` or non-positive rating) are omitted from
+  `items` and counted in `unrated`; `total` counts rated movies and `omitted =
+  total - returned`. `production_year` is `null` when unknown.
+- `growth` reads `library_snapshot_daily` for the requested UTC window and
+  selected library scope. `days` sums each snapshot date across the libraries
+  in scope (`items`, `total_bytes`, `watched_items`, `libraries`). `status` is
+  `empty` (0 distinct snapshot days), `insufficient` (1 day) or `ok` (2+ days);
+  `from`/`to` are the actual first and last snapshot dates (`null` when empty),
+  `snapshot_days` is the distinct day count, and `first`/`last` repeat the first
+  and last day objects. `delta_bytes`/`delta_items` are `last - first` (zero
+  when fewer than two days). `estimated_daily_bytes` is the integer
+  `delta_bytes / elapsed UTC days` between the first and last snapshot and is
+  always `null` unless at least two distinct snapshot days exist; it is a
+  descriptive estimate, not a forecast or ROI claim.
+- `quality` returns one entry per snapshot day in the same scope. Each day sums
+  the stored bounded resolution/video_codec profile counts across its library
+  rows, ordered by item count then value and capped at 8 buckets. Migration
+  `0077_library_snapshot_profiles.sql` adds nullable JSON profile columns to
+  `library_snapshot_daily`: a `null` profile marks a row written before profile
+  capture (or without data) and yields `profile_missing: true` when no library
+  row for that day has a profile; newly written rows store an explicit JSON
+  object (at least `{}`). `libraries_with_profile` and
+  `libraries_without_profile` expose partial coverage for a day.
+- `audio` is the bounded Audio/music coverage block: `items`, `total_bytes`,
+  `runtime_seconds`, `watched_items` and `watched_percent` over Audio items in
+  the selected library scope, plus top-N distributions (same `{value, items,
+  bytes}` shape and `limit` cap) for `audio_codec`, `container`, `genre` and
+  `decade`. With no Audio items the counts are zero and every distribution is
+  `[]`, never fabricated data.
+
+All arrays are `[]` when empty, never `null`. Responses carry IDs, names,
+counters, byte sizes, durations and catalog labels only — no media paths,
+credentials, tokens, request bodies, URLs or remote IPs.
+
 ### `GET /v1/analytics/storage`
 
 Optional `library` (GUID) filter. Answers `generated_at`, `total_bytes`,
 `items`, `libraries` (each `{id, name, collection_type, items, movies, series,
 episodes, audio, total_bytes, watched_items}`) and the largest/smallest media
 items in scope (`{id, name, type, library_id, library_name, size_bytes,
-runtime_seconds, production_year?, date_created?}`). Growth trends are not
-shown on this route because no snapshot read route is exposed yet; Phase 1
-records `library_snapshot_daily` rows for future growth views ([`24`](24-telemetry-analytics.md)).
+runtime_seconds, production_year?, date_created?}`). Growth trends and
+snapshot quality profiles are exposed by
+[`GET /v1/analytics/content-insights`](#get-v1analyticscontent-insights) from
+the `library_snapshot_daily` rows ([`24`](24-telemetry-analytics.md)).
 
 ### `GET /v1/analytics/stale`
 
@@ -899,7 +990,8 @@ feedback, a revoke confirmation, and a usage summary plus recent-activity table 
 
 Read-only **Overview** panel in the same dashboard chrome, reached from **Tinyfin → Analytics →
 Overview**. It reads the stored session token from `localStorage.jellyfin_credentials` and
-queries `/v1/analytics/overview`, `/v1/analytics/content`, `/v1/analytics/storage`,
+queries `/v1/analytics/overview`, `/v1/analytics/content`,
+`/v1/analytics/content-insights`, `/v1/analytics/storage`,
 `/v1/analytics/stale` and `/v1/analytics/activity` with the MediaBrowser Authorization header;
 there is no second login, no credential in a query string and no mutation. Every value is
 written with `textContent`; the page never displays tokens, secrets or media paths.
@@ -917,6 +1009,18 @@ written with `textContent`; the page never displays tokens, secrets or media pat
   newest/oldest addition), monthly additions chart and a selectable top-N distribution chart
   (resolution, video/audio codec, container, genre, decade, rating, studio, actor, director,
   writer). A client-side CSV export downloads all loaded distributions.
+- Content insights: the Overview page gained a **Content insights** section (no new
+  ConfigurationPage or drawer entry) with plain SVG treemaps for the top movies and series
+  (readable labels, tooltips and accessible table fallbacks, empty states), an SVG movie rating
+  scatter with labeled axes/tooltips and a table fallback, a snapshot growth chart showing
+  snapshot date coverage with "Need at least two daily snapshots to show a trend" and an
+  explicit "estimate" label only on the daily-rate estimate, stacked snapshot quality charts
+  for resolution/video codec with profile-missing days marked "Profile not recorded", and an
+  audio coverage panel (summary cards plus codec/container/genre/decade top lists labeled as
+  limited coverage). It uses the shared library filter and callbacks, loading/error-with-Retry/
+  403/sign-in states and auto-refresh, adds stable `data-tfa-insights-*`/`data-tfa-growth-*`/
+  `data-tfa-quality-*`/`data-tfa-audio-*` hooks, and offers per-block client-side CSV exports
+  using the same RFC 4180 + formula-neutralization helper (no paths, secrets or tokens).
 - Storage: total/library storage cards, per-library table (items, movies, series, episodes,
   audio, watched, bytes) and largest/smallest item, with client-side CSV export.
 - Stale media: period select (30/90/180/365 days), paginated table backed by
@@ -990,17 +1094,24 @@ attributes, with no external dependency.
 - `internal/native` — new Phase 0 analytics aggregates and validation: overview range/stale/library
   errors, content/storage/stale filters and pagination, no media paths; Phase 1 activity,
   transcode history and transcode stats routes (auth/scope, validation, unsafe input, empty and
-  populated shapes, paging, naming, no secrets/media paths).
-- `internal/storage/sqlite` — analytics history schema upgrade (migration 0076), playback and
-  transcode upsert/query/statistics, daily library snapshots with read-time names and retention
-  pruning.
+  populated shapes, paging, naming, no secrets/media paths); Phase 3 `content-insights` route
+  (auth/scope/method/404, bounds, library filter, treemap/scatter shapes, growth statuses and
+  estimate, quality profile-missing days, audio coverage, empty states, no secrets/media paths,
+  `analytics.api.requests` increment).
+- `internal/storage/sqlite` — analytics history schema upgrade (migration 0076 and 0077 profile
+  columns), playback and transcode upsert/query/statistics, daily library snapshots with
+  read-time names, bounded resolution/video_codec profiles and retention pruning; content
+  insights movie/series/rating queries and bounded per-library profiles.
 - `internal/api` — playback report history hook and `playback.session.*` emission, scheduler
-  history seam persistence, startup snapshot and retention pruning, clean background shutdown.
+  history seam persistence, startup snapshot with bounded profiles and retention pruning, clean
+  background shutdown.
 - `e2e/tests/native-analytics.spec.ts` — Playwright for the three-level drawer
   (Tinyfin → Analytics → Overview/Transcoding/Performance and Tinyfin → Advanced → API keys/Plugins), the
   Overview page against the real server, mocked overview/content/storage/stale/activity
   rendering, filters, playback-history paging/CSV export, error with Retry, partial failure
-  isolation, 403 forbidden state, sign-in state and mobile layout.
+  isolation, 403 forbidden state, sign-in state, content-insights treemaps/scatter/snapshot
+  charts/audio coverage/CSV exports, empty and insufficient-history/profile-missing states and
+  mobile layout.
 - `e2e/tests/native-transcoding.spec.ts` — Playwright for the dedicated Transcoding page:
   drawer navigation, empty state, mocked workers/jobs/owners/events/wait+run histograms plus
   persisted transcode stats and history sections (filters, paging), failed/rejected cards,

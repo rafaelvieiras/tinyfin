@@ -40,6 +40,33 @@ function json(route: import('@playwright/test').Route, status: number, body: unk
 	});
 }
 
+function emptyContentInsights(now = '2026-12-28T12:00:00Z') {
+	return {
+		generated_at: now,
+		limit: 20,
+		snapshot_window: { from: '2026-09-30', to: now.slice(0, 10), days: 90 },
+		movies: { total: 0, total_bytes: 0, returned: 0, omitted: 0, truncated: false, items: [] },
+		series: { total: 0, total_bytes: 0, returned: 0, omitted: 0, truncated: false, items: [] },
+		rating_scatter: { total: 0, unrated: 0, returned: 0, omitted: 0, truncated: false, items: [] },
+		growth: { status: 'empty', from: null, to: null, snapshot_days: 0, days: [], first: null, last: null, delta_bytes: 0, delta_items: 0, estimated_daily_bytes: null },
+		quality: { snapshot_days: 0, days: [] },
+		audio: {
+			items: 0, total_bytes: 0, runtime_seconds: 0, watched_items: 0, watched_percent: 0,
+			distributions: { audio_codec: [], container: [], genre: [], decade: [] },
+		},
+	};
+}
+
+async function exportCsv(page: import('@playwright/test').Page, selector: string) {
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		page.locator(selector).click(),
+	]);
+	const csvPath = await download.path();
+	expect(csvPath).not.toBeNull();
+	return { filename: download.suggestedFilename(), text: await fs.readFile(csvPath as string, 'utf8') };
+}
+
 async function openOverviewFromDrawer(page: import('@playwright/test').Page) {
 	await page.goto('/#/dashboard');
 	const drawer = page.locator('[data-tinyfin-drawer]');
@@ -90,6 +117,12 @@ test('native analytics overview: three-level drawer, real server data and mobile
 	await expect(page.locator('[data-tfa-stale-row]')).toContainText('Never');
 	await expect(page.locator('[data-tfa-section="activity"]')).toContainText('No playback history', { timeout: 15_000 });
 	await expect(page.locator('[data-tfa-activity-more]')).toBeHidden();
+	// Content insights come from the seeded catalog and the startup snapshot.
+	await expect(page.locator('[data-tfa-section="insights"]')).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator('[data-tfa-insights-movies] svg')).toBeVisible();
+	await expect(page.locator('[data-tfa-movie-row]').first()).toContainText('Tinyfin E2E Sample');
+	await expect(page.locator('[data-tfa-growth-insufficient]')).toContainText('Need at least two daily snapshots');
+	await expect(page.locator('[data-tfa-audio-empty]')).toBeVisible();
 
 	// Collapsing and reopening the Analytics group keeps the three-menu-level structure.
 	const drawer = page.locator('[data-tinyfin-drawer]');
@@ -204,6 +237,7 @@ test('native analytics overview: populated sections, filters, CSV exports and pa
 		authHeaders.push(req.headers()['authorization'] || '');
 		if (path === '/v1/analytics/overview') return json(route, 200, overview);
 		if (path === '/v1/analytics/content') return json(route, 200, content);
+		if (path === '/v1/analytics/content-insights') return json(route, 200, emptyContentInsights(now));
 		if (path === '/v1/analytics/storage') return json(route, 200, storage);
 		if (path === '/v1/analytics/stale') return json(route, 200, stalePage(Number(url.searchParams.get('offset') || 0)));
 		if (path === '/v1/analytics/activity') return json(route, 200, activityPage(Number(url.searchParams.get('offset') || 0)));
@@ -250,6 +284,7 @@ test('native analytics overview: populated sections, filters, CSV exports and pa
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/overview?') && r.includes('library=lib-2'))).toBe(true);
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content?') && r.includes('library=lib-2'))).toBe(true);
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/activity?') && r.includes('library=lib-2'))).toBe(true);
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content-insights?') && r.includes('library=lib-2'))).toBe(true);
 	await page.locator('[data-tfa-library]').selectOption('');
 	await page.locator('[data-tfa-content-media]').selectOption('movie');
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content?') && r.includes('media_type=movie'))).toBe(true);
@@ -343,6 +378,7 @@ test('native analytics overview: partial failure retry, 403 and sign-in states',
 			return json(route, 200, overview);
 		}
 		if (path === '/v1/analytics/content') return json(route, 200, content);
+		if (path === '/v1/analytics/content-insights') return json(route, 200, emptyContentInsights());
 		if (path === '/v1/analytics/storage') return json(route, 200, storage);
 		if (path === '/v1/analytics/stale') return json(route, 200, stale);
 		if (path === '/v1/analytics/activity') return json(route, 200, activity);
@@ -374,6 +410,7 @@ test('native analytics overview: partial failure retry, 403 and sign-in states',
 	await expect(page.locator('[data-tfa-error="storage"]')).toContainText('Access denied (403)');
 	await expect(page.locator('[data-tfa-error="stale"]')).toContainText('Access denied (403)');
 	await expect(page.locator('[data-tfa-error="activity"]')).toContainText('Access denied (403)');
+	await expect(page.locator('[data-tfa-error="insights"]')).toContainText('Access denied (403)');
 });
 
 test('native analytics overview: sign-in state without stored session token', async ({ page, request }) => {
@@ -395,4 +432,292 @@ test('native analytics overview: sign-in state without stored session token', as
 	await expect(signIn).toContainText('Sign in to view analytics');
 	await expect(page.locator('[data-tfa-content]')).toBeHidden();
 	await expect(page.locator('[data-tfa-action="refresh"]')).toBeDisabled();
+});
+
+test('native analytics overview: content insights treemaps, scatter, snapshots, audio and CSV exports', async ({ page, request }) => {
+	await login(page);
+	const requests: string[] = [];
+	const authHeaders: string[] = [];
+	const now = '2026-12-22T12:00:00Z';
+	const overview = {
+		generated_at: now,
+		range: { key: '24h', from: '2026-12-21T12:00:00Z', to: now },
+		sessions: 1, active_streams: 0, plays: 0, active_users: 0,
+		libraries: 2, items: 6, movies: 4, series: 2, episodes: 4, audio: 2,
+		total_bytes: 8 * 1024 * 1024, watched_items: 1, stale_items: 1, stale_days: 30,
+		transcode: { workers: 1, running: 0, starting: 0, queued: 0, finished_held: 0, failed: 0, rejected: 0 },
+		activity: [], warnings: [],
+	};
+	const content = {
+		generated_at: now, media_type: 'all',
+		summary: { items: 6, movies: 4, series: 2, episodes: 4, audio: 2, total_bytes: 8 * 1024 * 1024, runtime_seconds: 36000, watched_items: 1, watched_percent: 16.67 },
+		extremes: {}, distributions: {}, additions: [],
+	};
+	const storage = {
+		generated_at: now, total_bytes: 8 * 1024 * 1024, items: 6,
+		libraries: [
+			{ id: 'lib-1', name: 'Movies', collection_type: 'movies', items: 4, movies: 4, series: 0, episodes: 0, audio: 0, total_bytes: 6 * 1024 * 1024, watched_items: 1 },
+			{ id: 'lib-2', name: 'TV', collection_type: 'tvshows', items: 2, movies: 0, series: 2, episodes: 4, audio: 0, total_bytes: 2 * 1024 * 1024, watched_items: 0 },
+		],
+		largest: null, smallest: null,
+	};
+	const stale = { generated_at: now, days: 30, total: 0, items: [] };
+	const activity = { generated_at: now, range: { key: '24h', from: '2026-12-21T12:00:00Z', to: now }, limit: 25, offset: 0, total: 0, has_more: false, buckets: [], history: [] };
+	const firstDay = { date: '2026-12-20', items: 7, total_bytes: 8200, watched_items: 1, libraries: 2 };
+	const lastDay = { date: '2026-12-22', items: 3, total_bytes: 9000, watched_items: 2, libraries: 1 };
+	const contentInsights = {
+		generated_at: now,
+		limit: 20,
+		snapshot_window: { from: '2026-09-24', to: '2026-12-22', days: 90 },
+		movies: {
+			total: 4, total_bytes: 6 * 1024 * 1024, returned: 2, omitted: 2, truncated: true,
+			items: [
+				{ id: 'big', name: 'Big Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 3 * 1024 * 1024, resolution: '1920x1080', video_codec: 'h264', watched: true },
+				{ id: 'small', name: 'Small Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 1024 * 1024, resolution: '1280x720', video_codec: 'hevc', watched: false },
+			],
+		},
+		series: {
+			total: 2, total_bytes: 2 * 1024 * 1024, returned: 1, omitted: 1, truncated: true,
+			items: [
+				{ id: 'series-1', name: 'Long Show', library_id: 'lib-2', library_name: 'TV', size_bytes: 2 * 1024 * 1024, episode_count: 12, season_count: 2, community_rating: 8.2, watched: true },
+			],
+		},
+		rating_scatter: {
+			total: 2, unrated: 2, returned: 2, omitted: 0, truncated: false,
+			items: [
+				{ id: 'big', name: 'Big Movie', community_rating: 8.5, production_year: 2020, runtime_seconds: 7200, size_bytes: 3 * 1024 * 1024 },
+				{ id: 'small', name: 'Small Movie', community_rating: 6.0, production_year: 1999, runtime_seconds: 3600, size_bytes: 1024 * 1024 },
+			],
+		},
+		growth: {
+			status: 'ok', from: '2026-12-20', to: '2026-12-22', snapshot_days: 3,
+			days: [
+				firstDay,
+				{ date: '2026-12-21', items: 9, total_bytes: 9080, watched_items: 2, libraries: 3 },
+				lastDay,
+			],
+			first: firstDay, last: lastDay, delta_bytes: 800, delta_items: -4, estimated_daily_bytes: 400,
+		},
+		quality: {
+			snapshot_days: 3,
+			days: [
+				{
+					date: '2026-12-20',
+					resolutions: [{ value: '1920x1080', items: 4 }, { value: '1280x720', items: 3 }],
+					video_codecs: [{ value: 'h264', items: 5 }, { value: 'hevc', items: 2 }],
+					profile_missing: false, libraries_with_profile: 2, libraries_without_profile: 0,
+				},
+				{
+					date: '2026-12-21',
+					resolutions: [{ value: '1920x1080', items: 5 }, { value: '1280x720', items: 2 }],
+					video_codecs: [{ value: 'h264', items: 6 }, { value: 'hevc', items: 1 }],
+					profile_missing: false, libraries_with_profile: 2, libraries_without_profile: 1,
+				},
+				{
+					date: '2026-12-22', resolutions: [], video_codecs: [],
+					profile_missing: true, libraries_with_profile: 0, libraries_without_profile: 1,
+				},
+			],
+		},
+		audio: {
+			items: 2, total_bytes: 80, runtime_seconds: 300, watched_items: 1, watched_percent: 50,
+			distributions: {
+				audio_codec: [{ value: 'flac', items: 1, bytes: 50 }, { value: 'mp3', items: 1, bytes: 30 }],
+				container: [{ value: 'flac', items: 1, bytes: 50 }, { value: 'mp3', items: 1, bytes: 30 }],
+				genre: [{ value: 'rock', items: 1, bytes: 50 }, { value: 'jazz', items: 1, bytes: 30 }],
+				decade: [{ value: '2010s', items: 1, bytes: 50 }, { value: '1990s', items: 1, bytes: 30 }],
+			},
+		},
+	};
+	await page.route('**/v1/**', async (route) => {
+		const req = route.request();
+		const url = new URL(req.url());
+		const path = url.pathname;
+		requests.push(path + url.search);
+		authHeaders.push(req.headers()['authorization'] || '');
+		if (path === '/v1/analytics/overview') return json(route, 200, overview);
+		if (path === '/v1/analytics/content') return json(route, 200, content);
+		if (path === '/v1/analytics/content-insights') return json(route, 200, contentInsights);
+		if (path === '/v1/analytics/storage') return json(route, 200, storage);
+		if (path === '/v1/analytics/stale') return json(route, 200, stale);
+		if (path === '/v1/analytics/activity') return json(route, 200, activity);
+		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
+	});
+	await injectShell(page, request);
+	await openOverviewFromDrawer(page);
+
+	await expect(page.locator('[data-tfa-section="insights"]')).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator('[data-tfa-insights-movies]')).toHaveAttribute('data-tfa-insights-movies', '1');
+	await expect(page.locator('[data-tfa-insights-movies] svg[data-tfa-treemap="movies"]')).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator('[data-tfa-movie-block]')).toHaveCount(2);
+	await expect(page.locator('[data-tfa-movie-block="big"] title')).toContainText('Big Movie');
+	await expect(page.locator('[data-tfa-movie-row="big"]')).toContainText('1920x1080');
+	await expect(page.locator('[data-tfa-movie-row="big"]')).toContainText('3 MiB');
+	await expect(page.locator('[data-tfa-movies-note]')).toContainText('Showing 2 of 4 movie(s) by size (2 omitted)');
+	await expect(page.locator('[data-tfa-series-row="series-1"]')).toContainText('Long Show');
+	await expect(page.locator('[data-tfa-series-row="series-1"]')).toContainText('12');
+	await expect(page.locator('[data-tfa-series-row="series-1"]')).toContainText('8.2');
+	await expect(page.locator('[data-tfa-insights-series] svg[data-tfa-treemap="series"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-series-block="series-1"] title')).toContainText('12 episode(s)');
+	await expect(page.locator('[data-tfa-insights-ratings] svg[data-tfa-scatter="ratings"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-rating-point]')).toHaveCount(2);
+	await expect(page.locator('[data-tfa-rating-point="big"] title')).toContainText('rating 8.5');
+	await expect(page.locator('[data-tfa-rating-row="big"]')).toContainText('Big Movie');
+	await expect(page.locator('[data-tfa-rating-row="big"]')).toContainText('2020');
+	await expect(page.locator('[data-tfa-ratings-note]')).toContainText('2 unrated movie(s) omitted');
+
+	await expect(page.locator('[data-tfa-growth-coverage]')).toContainText('3 days (2026-12-20 → 2026-12-22)');
+	await expect(page.locator('[data-tfa-growth-coverage]')).toContainText('2026-09-24 to 2026-12-22 (90-day window)');
+	await expect(page.locator('[data-tfa-growth-insufficient]')).toBeHidden();
+	await expect(page.locator('[data-tfa-growth-estimate]')).toContainText('Estimated daily change: +400 B per day (estimate from 3 snapshot days).');
+	await expect(page.locator('[data-tfa-insights-growth] svg[data-tfa-growth-chart]')).toBeVisible();
+	await expect(page.locator('[data-tfa-growth-bar]')).toHaveCount(3);
+	await expect(page.locator('[data-tfa-growth-day="2026-12-21"]')).toContainText('9');
+	await expect(page.locator('[data-tfa-growth-day="2026-12-22"]')).toContainText('3');
+	await expect(page.locator('[data-tfa-growth-day="2026-12-22"]')).toContainText('8.8 KiB');
+
+	await expect(page.locator('[data-tfa-quality-coverage]')).toContainText('3 snapshot day(s) (2026-12-20 → 2026-12-22)');
+	await expect(page.locator('[data-tfa-quality-coverage]')).toContainText('1 day(s) missing profile data');
+	await expect(page.locator('[data-tfa-quality-chart="resolution"] svg')).toBeVisible();
+	await expect(page.locator('[data-tfa-quality-chart="video_codec"] svg')).toBeVisible();
+	await expect(page.locator('[data-tfa-quality-chart="resolution"] [data-tfa-quality-missing-bar="2026-12-22"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-quality-day="2026-12-22"]')).toHaveAttribute('data-tfa-quality-missing', 'true');
+	await expect(page.locator('[data-tfa-quality-day="2026-12-22"]')).toContainText('Profile not recorded');
+	await expect(page.locator('[data-tfa-quality-day="2026-12-20"]')).toHaveAttribute('data-tfa-quality-missing', 'false');
+	await expect(page.locator('[data-tfa-quality-day="2026-12-20"]')).toContainText('1920x1080 (4)');
+
+	await expect(page.locator('[data-tfa-audio-metric="items"]')).toHaveText('2');
+	await expect(page.locator('[data-tfa-audio-metric="total-bytes"]')).toHaveText('80 B');
+	await expect(page.locator('[data-tfa-audio-metric="runtime-seconds"]')).toHaveText('5 min');
+	await expect(page.locator('[data-tfa-audio-metric="watched-percent"]')).toHaveText('50 %');
+	await expect(page.locator('[data-tfa-audio-note]')).toContainText('Limited coverage');
+	await expect(page.locator('[data-tfa-audio-empty]')).toBeHidden();
+	await expect(page.locator('[data-tfa-audio-dist="audio_codec"] [data-tfa-audio-row="audio_codec:flac"]')).toContainText('flac');
+	await expect(page.locator('[data-tfa-audio-dist="container"] [data-tfa-audio-row="container:mp3"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-audio-dist="genre"] [data-tfa-audio-row="genre:rock"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-audio-dist="decade"] [data-tfa-audio-row="decade:2010s"]')).toBeVisible();
+
+	const moviesCsv = await exportCsv(page, '[data-tfa-export="insights-movies"]');
+	expect(moviesCsv.filename).toBe('tinyfin-insights-movies.csv');
+	expect(moviesCsv.text).toContain('id,name,library_name,size_bytes,resolution,video_codec,watched');
+	expect(moviesCsv.text).toContain('big,Big Movie,Movies,3145728,1920x1080,h264,true');
+	const seriesCsv = await exportCsv(page, '[data-tfa-export="insights-series"]');
+	expect(seriesCsv.filename).toBe('tinyfin-insights-series.csv');
+	expect(seriesCsv.text).toContain('series-1,Long Show,TV,2097152,12,2,8.2,true');
+	const ratingsCsv = await exportCsv(page, '[data-tfa-export="insights-ratings"]');
+	expect(ratingsCsv.filename).toBe('tinyfin-insights-ratings.csv');
+	expect(ratingsCsv.text).toContain('big,Big Movie,8.5,2020,7200,3145728');
+	const growthCsv = await exportCsv(page, '[data-tfa-export="insights-growth"]');
+	expect(growthCsv.filename).toBe('tinyfin-insights-growth.csv');
+	expect(growthCsv.text).toContain('date,total_bytes,items,watched_items,libraries');
+	expect(growthCsv.text).toContain('2026-12-20,8200,7,1,2');
+	const qualityCsv = await exportCsv(page, '[data-tfa-export="insights-quality"]');
+	expect(qualityCsv.filename).toBe('tinyfin-insights-quality.csv');
+	expect(qualityCsv.text).toContain('date,profile_missing,dimension,value,items');
+	expect(qualityCsv.text).toContain('2026-12-20,false,resolution,1920x1080,4');
+	expect(qualityCsv.text).toContain('2026-12-22,true,,,0');
+	const audioCsv = await exportCsv(page, '[data-tfa-export="insights-audio"]');
+	expect(audioCsv.filename).toBe('tinyfin-insights-audio.csv');
+	expect(audioCsv.text).toContain('section,dimension,value,items,bytes');
+	expect(audioCsv.text).toContain('summary,items,,2,');
+	expect(audioCsv.text).toContain('distribution,audio_codec,flac,1,50');
+
+	await page.locator('[data-tfa-library]').selectOption('lib-2');
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content-insights?') && r.includes('library=lib-2'))).toBe(true);
+
+	for (const header of authHeaders) {
+		expect(header).toContain('MediaBrowser');
+		expect(header).toContain('Token="');
+	}
+	for (const requested of requests) {
+		expect(requested).not.toMatch(/token|api_key|apikey/i);
+	}
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect(page.getByRole('heading', { name: 'Content insights', level: 2, exact: true })).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(page.locator('[data-tfa-treemap="movies"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-quality-day="2026-12-22"]')).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('native analytics overview: content insights empty and insufficient snapshot states', async ({ page, request }) => {
+	await login(page);
+	const now = '2026-12-28T12:00:00Z';
+	const overview = {
+		generated_at: now,
+		range: { key: '24h', from: '2026-12-27T12:00:00Z', to: now },
+		sessions: 0, active_streams: 0, plays: 0, active_users: 0,
+		libraries: 0, items: 0, movies: 0, series: 0, episodes: 0, audio: 0,
+		total_bytes: 0, watched_items: 0, stale_items: 0, stale_days: 30,
+		transcode: { workers: 0, running: 0, starting: 0, queued: 0, finished_held: 0, failed: 0, rejected: 0 },
+		activity: [], warnings: [],
+	};
+	const content = {
+		generated_at: now, media_type: 'all',
+		summary: { items: 0, movies: 0, series: 0, episodes: 0, audio: 0, total_bytes: 0, runtime_seconds: 0, watched_items: 0, watched_percent: 0 },
+		extremes: {}, distributions: {}, additions: [],
+	};
+	const storage = { generated_at: now, total_bytes: 0, items: 0, libraries: [], largest: null, smallest: null };
+	const stale = { generated_at: now, days: 30, total: 0, items: [] };
+	const activity = { generated_at: now, range: { key: '24h', from: '2026-12-27T12:00:00Z', to: now }, limit: 25, offset: 0, total: 0, has_more: false, buckets: [], history: [] };
+	let insightsPayload: unknown = emptyContentInsights(now);
+	await page.route('**/v1/**', async (route) => {
+		const path = new URL(route.request().url()).pathname;
+		if (path === '/v1/analytics/overview') return json(route, 200, overview);
+		if (path === '/v1/analytics/content') return json(route, 200, content);
+		if (path === '/v1/analytics/content-insights') return json(route, 200, insightsPayload);
+		if (path === '/v1/analytics/storage') return json(route, 200, storage);
+		if (path === '/v1/analytics/stale') return json(route, 200, stale);
+		if (path === '/v1/analytics/activity') return json(route, 200, activity);
+		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
+	});
+	await injectShell(page, request);
+	await openOverviewFromDrawer(page);
+
+	await expect(page.locator('[data-tfa-insights-empty="movies"]')).toContainText('No movies in scope', { timeout: 15_000 });
+	await expect(page.locator('[data-tfa-insights-empty="series"]')).toContainText('No series with episodes');
+	await expect(page.locator('[data-tfa-insights-empty="ratings"]')).toContainText('No rated movies');
+	await expect(page.locator('[data-tfa-growth-coverage]')).toContainText('No daily snapshots');
+	await expect(page.locator('[data-tfa-insights-growth]')).toContainText('No daily snapshots recorded');
+	await expect(page.locator('[data-tfa-growth-insufficient]')).toBeHidden();
+	await expect(page.locator('[data-tfa-growth-estimate]')).toHaveText('');
+	await expect(page.locator('[data-tfa-growth-body]')).toContainText('No snapshot days recorded');
+	await expect(page.locator('[data-tfa-quality-coverage]')).toContainText('No snapshot days');
+	await expect(page.locator('[data-tfa-quality-chart="resolution"]')).toContainText('No snapshot profile history yet');
+	await expect(page.locator('[data-tfa-quality-body]')).toContainText('No snapshot profile history yet');
+	await expect(page.locator('[data-tfa-audio-empty]')).toBeVisible();
+	await expect(page.locator('[data-tfa-audio-empty]')).toContainText('No audio items in scope');
+	await expect(page.locator('[data-tfa-audio-metric="items"]')).toHaveText('0');
+	await expect(page.locator('[data-tfa-audio-dist="audio_codec"]')).toContainText('No audio data for this dimension');
+
+	const first = { date: '2026-12-22', items: 3, total_bytes: 9000, watched_items: 2, libraries: 1 };
+	insightsPayload = {
+		...emptyContentInsights(now),
+		growth: {
+			status: 'insufficient', from: '2026-12-22', to: '2026-12-22', snapshot_days: 1,
+			days: [first], first, last: first, delta_bytes: 0, delta_items: 0, estimated_daily_bytes: null,
+		},
+		quality: {
+			snapshot_days: 1,
+			days: [{
+				date: '2026-12-22', resolutions: [], video_codecs: [],
+				profile_missing: true, libraries_with_profile: 0, libraries_without_profile: 1,
+			}],
+		},
+	};
+	await page.locator('[data-tfa-action="refresh"]').click();
+	await expect(page.locator('[data-tfa-growth-insufficient]')).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator('[data-tfa-growth-insufficient]')).toContainText('Need at least two daily snapshots');
+	await expect(page.locator('[data-tfa-growth-coverage]')).toContainText('1 day (2026-12-22)');
+	await expect(page.locator('[data-tfa-growth-estimate]')).toHaveText('');
+	await expect(page.locator('[data-tfa-growth-bar]')).toHaveCount(1);
+	await expect(page.locator('[data-tfa-growth-day="2026-12-22"]')).toContainText('8.8 KiB');
+	await expect(page.locator('[data-tfa-quality-coverage]')).toContainText('1 snapshot day(s) (2026-12-22 → 2026-12-22)');
+	await expect(page.locator('[data-tfa-quality-coverage]')).toContainText('1 day(s) missing profile data');
+	await expect(page.locator('[data-tfa-quality-day="2026-12-22"]')).toHaveAttribute('data-tfa-quality-missing', 'true');
+	await expect(page.locator('[data-tfa-quality-day="2026-12-22"]')).toContainText('Profile not recorded');
+	await expect(page.locator('[data-tfa-quality-chart="resolution"] [data-tfa-quality-missing-bar="2026-12-22"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-section="insights"]')).not.toContainText('estimate');
 });

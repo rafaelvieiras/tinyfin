@@ -41,6 +41,29 @@ type AnalyticsStore interface {
 	// AnalyticsActivity returns playback-start activity in [from,to): total
 	// plays, distinct active users, and buckets grouped by UTC hour or day.
 	AnalyticsActivity(ctx context.Context, from, to time.Time, bucket string, libraryID *LibraryID) (AnalyticsActivity, error)
+
+	// AnalyticsMovieBlocks returns the movie treemap blocks in scope: the
+	// largest movies first with their first video stream's resolution and
+	// codec and whether any user marked them played. Limit bounds the
+	// returned blocks; Total/TotalBytes describe the whole movie scope.
+	AnalyticsMovieBlocks(ctx context.Context, libraryID *LibraryID, limit int) (AnalyticsMovieBlocks, error)
+
+	// AnalyticsSeriesBlocks aggregates episodes by series_id and returns the
+	// series with the most episode bytes first. Limit bounds the returned
+	// blocks; Total counts Series rows in scope and TotalBytes sums the bytes
+	// of episodes belonging to series in scope.
+	AnalyticsSeriesBlocks(ctx context.Context, libraryID *LibraryID, limit int) (AnalyticsSeriesBlocks, error)
+
+	// AnalyticsRatingScatter returns bounded movie rating points in scope.
+	// Unrated movies (null or non-positive community_rating) are left out of
+	// Items and counted in Unrated; Total counts rated movies.
+	AnalyticsRatingScatter(ctx context.Context, libraryID *LibraryID, limit int) (AnalyticsRatingScatter, error)
+
+	// AnalyticsLibraryProfiles returns bounded per-library resolution and
+	// video_codec item counts for the daily library snapshot writer. Audio-
+	// only libraries carry no entry; the writer records an explicit empty
+	// profile for them.
+	AnalyticsLibraryProfiles(ctx context.Context, limit int) (map[LibraryID]AnalyticsLibraryProfile, error)
 }
 
 // AnalyticsLibrarySummary is one library's catalog summary.
@@ -154,4 +177,70 @@ type AnalyticsActivity struct {
 	Plays       int
 	ActiveUsers int
 	Buckets     []AnalyticsActivityBucket
+}
+
+// AnalyticsMovieBlock is one movie block of the content insights treemap.
+// It never carries a media path.
+type AnalyticsMovieBlock struct {
+	ID          ItemID
+	Name        string
+	LibraryID   LibraryID
+	LibraryName string
+	SizeBytes   int64
+	Resolution  string
+	VideoCodec  string
+	Watched     bool
+}
+
+// AnalyticsMovieBlocks is the bounded movie treemap with scope totals.
+type AnalyticsMovieBlocks struct {
+	Total      int
+	TotalBytes int64
+	Items      []AnalyticsMovieBlock
+}
+
+// AnalyticsSeriesBlock is one series treemap block aggregated from its
+// episode rows (series rows themselves usually carry no size).
+type AnalyticsSeriesBlock struct {
+	ID              ItemID
+	Name            string
+	LibraryID       LibraryID
+	LibraryName     string
+	SizeBytes       int64
+	EpisodeCount    int
+	SeasonCount     int
+	CommunityRating *float64
+	Watched         bool
+}
+
+// AnalyticsSeriesBlocks is the bounded series treemap with scope totals.
+type AnalyticsSeriesBlocks struct {
+	Total      int
+	TotalBytes int64
+	Items      []AnalyticsSeriesBlock
+}
+
+// AnalyticsRatingPoint is one rated movie point for the rating scatter.
+type AnalyticsRatingPoint struct {
+	ID              ItemID
+	Name            string
+	CommunityRating float64
+	ProductionYear  *int
+	RuntimeTicks    int64
+	SizeBytes       int64
+}
+
+// AnalyticsRatingScatter is the bounded movie rating scatter with scope
+// counts for rated and unrated movies.
+type AnalyticsRatingScatter struct {
+	Total   int
+	Unrated int
+	Items   []AnalyticsRatingPoint
+}
+
+// AnalyticsLibraryProfile is the bounded resolution and video_codec item
+// count profile for one library, stored in a daily snapshot row.
+type AnalyticsLibraryProfile struct {
+	Resolution map[string]int
+	VideoCodec map[string]int
 }

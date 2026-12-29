@@ -131,13 +131,19 @@ type TranscodeStats struct {
 
 // LibrarySnapshotDaily is one library's storage summary for one UTC day.
 // Name is resolved from the current libraries row on read, never stored.
+// ResolutionProfile and VideoCodecProfile carry bounded item counts per
+// resolution/codec; nil means the row predates profile capture (migration
+// 0077) or has no stored profile, while a non-nil empty map is an explicit
+// recorded empty profile.
 type LibrarySnapshotDaily struct {
-	SnapshotDate string
-	LibraryID    LibraryID
-	Name         string
-	Items        int
-	TotalBytes   int64
-	WatchedItems int
+	SnapshotDate      string
+	LibraryID         LibraryID
+	Name              string
+	Items             int
+	TotalBytes        int64
+	WatchedItems      int
+	ResolutionProfile map[string]int
+	VideoCodecProfile map[string]int
 }
 
 // AnalyticsHistoryStore covers the bounded persisted analytics history tables

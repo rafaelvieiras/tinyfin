@@ -110,6 +110,7 @@ credential is `401`), is `GET`-only and exact/case-sensitive, and increments
 |---|---|
 | `GET /v1/analytics/overview` | Admin overview: range (`24h` default, `7d`, `30d`, `90d`), activity-log plays/active users and UTF-8 UTC buckets, sessions/active streams from the in-process registry, catalog/storage/stale totals from SQLite (`stale_days` default 30), scheduler/transcode summary (failed/rejected are process-lifetime event counts), and deterministic read-only `warnings`. Optional `library` GUID and `stale_days`. |
 | `GET /v1/analytics/content` | Catalog content analytics from SQLite: summary (items, movies, series, episodes, audio, bytes, runtime, watched count/percent), extremes (largest/smallest file, longest/shortest runtime, newest/oldest addition), 12 monthly additions and top-N distributions (`limit` default 10, max 50) for resolution, video/audio codec, container, genre, decade, rating, studio, actor, director and writer. Optional `library` and `media_type`. |
+| `GET /v1/analytics/content-insights` | Deeper content analytics (`limit` default 20 max 100, snapshot `days` default 90 max 365, optional `library`): bounded movie and series treemap blocks with totals/omitted counts (series aggregated from episodes), movie rating scatter omitting unrated titles, growth trend from `library_snapshot_daily` (`empty`/`insufficient`/`ok` status, per-day totals, first/last delta, `estimated_daily_bytes` only with at least two distinct snapshot days), per-day resolution/video_codec quality evolution with profile-missing days marked, and a bounded audio coverage block (Audio totals plus top audio codec/container/genre/decade). No media paths or secrets. |
 | `GET /v1/analytics/storage` | Storage totals and per-library summaries (`items`, movies/series/episodes/audio, bytes, watched) plus largest and smallest media items. Optional `library`. |
 | `GET /v1/analytics/stale` | Paged stale media (never played by any user or last played before `now - days`): `days` default 30 (1..3650), `limit` default 50 (1..200), `offset` (0..1e6), optional `library`; returns `{generated_at, days, total, items}` ordered never-played first, then oldest played, then size. |
 | `GET /v1/analytics/bandwidth` | Live in-memory per-session bytes/bitrate, combined current and since-start peak bitrate, five bitrate-band counts, active session count and `sampled_at`; `limit` default 100 (1..500) bounds `sessions`. Sessions reset on restart; no paths/IPs. |
@@ -147,7 +148,7 @@ from the current account/device/item/library rows when a read route answers.
 |---|---|---|---|
 | `playback_history` | play session (`play_session_id` primary key) | device/user/item ids, play method, position/runtime ticks, started/last-activity/ended timestamps, completed flag | 90 days by `started_at` |
 | `transcode_history` | job (`job_key` primary key) | owner/device/item/worker ids, latest state (`queued`, `started`, `finished`, `failed`, `stopped`, `rejected`), CPU/GPU cost, codecs, reasons, wait/run ms, enqueued/started/finished timestamps | 90 days by `enqueued_at` |
-| `library_snapshot_daily` | `(UTC day, library)` primary key | item count, total bytes, watched item count | 365 days by `snapshot_date` |
+| `library_snapshot_daily` | `(UTC day, library)` primary key | item count, total bytes, watched item count, nullable bounded resolution/video_codec JSON profiles (migration 0077) | 365 days by `snapshot_date` |
 
 - **Playback recording.** `POST /Sessions/Playing` inserts or updates the session row,
   `/Sessions/Playing/Progress` refreshes its position and last activity, and
@@ -167,16 +168,39 @@ from the current account/device/item/library rows when a read route answers.
 - **Daily library snapshots.** At server construction (before requests are served) and once a
   day in the server's bounded background loop (cancelled and waited for on `Shutdown`), the API
   calls `AnalyticsLibraries` once and writes every library's row for the current UTC day
-  (`YYYY-MM-DD`) with an upsert. The pass is a single bounded aggregate query, never a
-  concurrent full-catalog scan, and emits `analytics.snapshot.recorded`. The same startup/daily
-  pass applies the three retention windows and emits `analytics.history.pruned`. The job is not
+  (`YYYY-MM-DD`) with an upsert. The pass is a bounded aggregate, never a concurrent
+  full-catalog scan, and emits `analytics.snapshot.recorded`. The same startup/daily pass
+  applies the three retention windows and emits `analytics.history.pruned`. The job is not
   listed in `GET /ScheduledTasks` (the reference task list stays unchanged).
+- **Snapshot quality profiles (Phase 3, migration `0077_library_snapshot_profiles.sql`).**
+  Two nullable JSON columns, `resolution_profile` and `video_codec_profile`, extend
+  `library_snapshot_daily` so rows written by migration 0076 survive unchanged. The snapshot
+  writer calls `AnalyticsLibraryProfiles` once for all libraries (two bounded aggregate SQL
+  queries using a per-library window function, top 8 values per dimension per library) and
+  stores compact `{value: item_count}` objects; newly written rows always store an explicit
+  object (at least `{}`), while `NULL` marks old/pre-profile rows. The content-insights route
+  aggregates the stored counts per day and scope, marks days whose rows have no profile data
+  as `profile_missing`, and reports `libraries_with_profile`/`libraries_without_profile` so
+  partial coverage is visible. Profiles include only video-bearing media leaf types
+  (Movie/Episode/Video/MusicVideo); audio-only libraries record an explicit empty profile.
+- **Partial-history and growth semantics.** `GET /v1/analytics/content-insights` exposes
+  the daily snapshots in a bounded window (`days`, default 90, max 365): `empty` when no
+  snapshot day exists, `insufficient` when only one distinct snapshot day exists (with the
+  UI stating "Need at least two daily snapshots to show a trend"), and `ok` when two or more
+  days exist. `estimated_daily_bytes` is a descriptive integer rate
+  `(last.total_bytes - first.total_bytes) / elapsed UTC days` and is `null` unless the scope
+  has at least two distinct snapshot days; there are no forecasts, ROI claims or long-range
+  projections. Days that predate profile capture (or have no stored profile) are marked
+  distinctly rather than filled with fabricated values.
 - **Read shapes and guards.** `GET /v1/analytics/activity` returns zero-filled range buckets and
   a newest-first paged history; `GET /v1/transcode/history` pages newest-first; and
   `GET /v1/transcode/stats` computes nearest-rank percentiles over explicit sample sets and
   returns `null` `p50_ms`/`p95_ms` with `samples: 0` when there is no data, with top lists
-  capped at 5. Every route validates range/enum/limit/offset filters and rejects unsafe owner or
-  library input with `400 validation`; all three increment `analytics.api.requests` and require
+  capped at 5. `GET /v1/analytics/content-insights` bounds every block by `limit` (default 20,
+  max 100) and snapshot `days` (default 90, max 365), caps quality buckets at 8 per dimension,
+  and reports `[]`/zero/null shapes rather than fabricated data when a scope is empty. Every
+  route validates range/enum/limit/offset/days filters and rejects unsafe owner or library
+  input with `400 validation`; all increment `analytics.api.requests` and require
   `system:read`. Exact shapes are in [`17-native-api.md`](17-native-api.md#analytics-and-transcode-read-api).
 
 The dashboard pages (`tinyfin-analytics`, `tinyfin-transcoding` and
@@ -190,15 +214,23 @@ Jellyfin theme variables, write all dynamic values with `textContent`, and
 never display secrets, media paths or tokens.
 
 **Overview (`tinyfin-analytics`)** reads `/v1/analytics/overview`, `/content`,
-`/storage`, `/stale` and `/activity`: KPI cards (active streams, sessions, plays,
-active users, items, storage, watched/stale items, transcode running/queued),
-warnings, an SVG playback-activity chart (24 hourly or 7/30/90 daily buckets),
-catalog summary/extremes/additions, a selectable top-N distribution chart,
-per-library storage table, paged stale-media table, a persisted playback-history
-table (resolved owner/device/item names, play method, position, duration,
-completed flag, Load more and CSV export), client-side CSV exports and the
-shared range/library/auto-refresh controls and loading/empty/error/403/sign-in
-states.
+`/content-insights`, `/storage`, `/stale` and `/activity`: KPI cards (active
+streams, sessions, plays, active users, items, storage, watched/stale items,
+transcode running/queued), warnings, an SVG playback-activity chart (24 hourly
+or 7/30/90 daily buckets), catalog summary/extremes/additions, a selectable
+top-N distribution chart, a **Content insights** section (SVG movie/series
+treemaps with labels/tooltips and accessible table fallbacks, SVG movie rating
+scatter with axes/tooltips and table fallback, snapshot growth chart with
+explicit coverage and "Need at least two daily snapshots" for insufficient
+history, stacked resolution/video-codec quality charts marking profile-missing
+days, an audio coverage panel labeled as limited, and per-block client-side
+CSV exports), per-library storage table, paged stale-media table, a persisted
+playback-history table (resolved owner/device/item names, play method,
+position, duration, completed flag, Load more and CSV export), client-side CSV
+exports and the shared range/library/auto-refresh controls and
+loading/empty/error/403/sign-in states. The daily-rate estimate wording is used
+only for `estimated_daily_bytes`; the Content insights section uses the shared
+library filter and reloads with refresh/auto-refresh.
 
 **Transcoding (`tinyfin-transcoding`)** is the dedicated transcode area: it
 reads `/v1/analytics/summary`, `/v1/transcode/workers`, `/v1/transcode/jobs`,
@@ -254,12 +286,20 @@ since-start peak; overview plays/active-users use `activity_log` playback-start
 rows while per-session playback history lives in `playback_history` and is
 exposed by `/v1/analytics/activity`; catalog distributions read JSON columns on
 demand and are capped per dimension; stale/played counts aggregate across all
-users; `date_created` is the item add date; and library snapshots are stored
-per UTC day with a 365-day window without a dedicated read route yet. Device
-activity-log counts are user-scoped because activity-log rows carry no device
-id; codec matrix and transcode hotspots describe only currently live streams
-and scheduler jobs, not history. All three pages are read-only and require
-`system:read` (administrator access).
+users; `date_created` is the item add date; library snapshots are stored per
+UTC day with a 365-day window and read through
+`/v1/analytics/content-insights` (growth requires at least two distinct
+snapshot days for an estimate; one day is reported as insufficient rather than
+trended; old 0076 rows and days without stored profiles are marked
+profile-missing; snapshot profiles are bounded top-8 per library and quality
+output tops at 8 buckets per day). Content insights treemaps, rating scatter
+and audio top lists are bounded by `limit` and the per-library profiles cover
+video-bearing media only, so audio coverage is explicitly limited to Audio
+items in scope and is not a whole-catalog count; rating scatter omits unrated
+movies and reports their count. Device activity-log counts are user-scoped
+because activity-log rows carry no device id; codec matrix and transcode
+hotspots describe only currently live streams and scheduler jobs, not history.
+All three pages are read-only and require `system:read` (administrator access).
 
 ## Reference standards and optional external gates
 

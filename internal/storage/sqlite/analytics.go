@@ -417,3 +417,263 @@ func (s *Store) AnalyticsActivity(ctx context.Context, from, to time.Time, bucke
 	}
 	return out, nil
 }
+
+// AnalyticsMovieBlocks implements the bounded movie treemap query. It uses
+// the first valid video stream's resolution and codec and marks a movie
+// watched when any user's playstate says played.
+func (s *Store) AnalyticsMovieBlocks(ctx context.Context, libraryID *storage.LibraryID, limit int) (storage.AnalyticsMovieBlocks, error) {
+	if limit <= 0 {
+		return storage.AnalyticsMovieBlocks{}, fmt.Errorf("sqlite: AnalyticsMovieBlocks: limit must be > 0, got %d", limit)
+	}
+	out := storage.AnalyticsMovieBlocks{Items: []storage.AnalyticsMovieBlock{}}
+	conds := []string{"i.type = 'Movie'", "i.extra_type = ''"}
+	args := []any{}
+	if libraryID != nil {
+		conds = append(conds, "i.library_id = ?")
+		args = append(args, string(*libraryID))
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	if err := s.ex.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(i.size), 0) FROM items i `+where, args...).
+		Scan(&out.Total, &out.TotalBytes); err != nil {
+		return storage.AnalyticsMovieBlocks{}, fmt.Errorf("sqlite: analytics movie block totals: %w", err)
+	}
+	query := `SELECT i.id, i.name, i.library_id, COALESCE(l.name, ''), i.size,
+		COALESCE((SELECT CAST(json_extract(v.value, '$.Width') AS TEXT) || 'x' || CAST(json_extract(v.value, '$.Height') AS TEXT)
+			FROM json_each(i.media_streams) v
+			WHERE json_extract(v.value, '$.Type') = 'Video'
+			  AND CAST(json_extract(v.value, '$.Width') AS INTEGER) > 0
+			  AND CAST(json_extract(v.value, '$.Height') AS INTEGER) > 0 LIMIT 1), 'unknown'),
+		COALESCE((SELECT LOWER(json_extract(v.value, '$.Codec'))
+			FROM json_each(i.media_streams) v
+			WHERE json_extract(v.value, '$.Type') = 'Video'
+			  AND TRIM(COALESCE(json_extract(v.value, '$.Codec'), '')) <> '' LIMIT 1), 'unknown'),
+		CASE WHEN EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = i.id AND ps.played = 1) THEN 1 ELSE 0 END
+		FROM items i LEFT JOIN libraries l ON l.id = i.library_id
+		` + where + ` AND i.size > 0
+		ORDER BY i.size DESC, i.id ASC LIMIT ?`
+	rows, err := s.ex.QueryContext(ctx, query, append(args, limit)...)
+	if err != nil {
+		return storage.AnalyticsMovieBlocks{}, fmt.Errorf("sqlite: analytics movie blocks: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			block     storage.AnalyticsMovieBlock
+			id, libID string
+			watched   int
+		)
+		if err := rows.Scan(&id, &block.Name, &libID, &block.LibraryName, &block.SizeBytes,
+			&block.Resolution, &block.VideoCodec, &watched); err != nil {
+			return storage.AnalyticsMovieBlocks{}, fmt.Errorf("sqlite: scanning analytics movie block: %w", err)
+		}
+		block.ID = storage.ItemID(id)
+		block.LibraryID = storage.LibraryID(libID)
+		block.Watched = watched != 0
+		out.Items = append(out.Items, block)
+	}
+	if err := rows.Err(); err != nil {
+		return storage.AnalyticsMovieBlocks{}, fmt.Errorf("sqlite: iterating analytics movie blocks: %w", err)
+	}
+	return out, nil
+}
+
+// AnalyticsSeriesBlocks implements the bounded series treemap. Series size is
+// the sum of their Episode rows' bytes, episode_count counts those rows and
+// season_count counts distinct non-empty season_id values; a series is
+// watched when the series row or any of its episodes has a played playstate.
+func (s *Store) AnalyticsSeriesBlocks(ctx context.Context, libraryID *storage.LibraryID, limit int) (storage.AnalyticsSeriesBlocks, error) {
+	if limit <= 0 {
+		return storage.AnalyticsSeriesBlocks{}, fmt.Errorf("sqlite: AnalyticsSeriesBlocks: limit must be > 0, got %d", limit)
+	}
+	out := storage.AnalyticsSeriesBlocks{Items: []storage.AnalyticsSeriesBlock{}}
+	seriesConds := []string{"s.type = 'Series'", "s.extra_type = ''"}
+	seriesArgs := []any{}
+	if libraryID != nil {
+		seriesConds = append(seriesConds, "s.library_id = ?")
+		seriesArgs = append(seriesArgs, string(*libraryID))
+	}
+	seriesWhere := "WHERE " + strings.Join(seriesConds, " AND ")
+	if err := s.ex.QueryRowContext(ctx, `SELECT COUNT(*) FROM items s `+seriesWhere, seriesArgs...).Scan(&out.Total); err != nil {
+		return storage.AnalyticsSeriesBlocks{}, fmt.Errorf("sqlite: analytics series totals: %w", err)
+	}
+	bytesQuery := `SELECT COALESCE(SUM(ep.size), 0) FROM items ep
+		JOIN items s ON s.id = ep.series_id
+		` + seriesWhere + ` AND ep.type = 'Episode' AND ep.extra_type = ''`
+	if err := s.ex.QueryRowContext(ctx, bytesQuery, seriesArgs...).Scan(&out.TotalBytes); err != nil {
+		return storage.AnalyticsSeriesBlocks{}, fmt.Errorf("sqlite: analytics series total bytes: %w", err)
+	}
+	query := `SELECT s.id, s.name, s.library_id, COALESCE(l.name, ''), s.community_rating,
+		COALESCE(e.bytes, 0), COALESCE(e.episodes, 0), COALESCE(e.seasons, 0),
+		CASE WHEN COALESCE(e.watched, 0) = 1 OR EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = s.id AND ps.played = 1) THEN 1 ELSE 0 END
+		FROM items s
+		LEFT JOIN libraries l ON l.id = s.library_id
+		LEFT JOIN (
+			SELECT ep.series_id AS series_id,
+				SUM(ep.size) AS bytes,
+				COUNT(*) AS episodes,
+				COUNT(DISTINCT CASE WHEN ep.season_id IS NOT NULL AND ep.season_id <> '' THEN ep.season_id END) AS seasons,
+				MAX(CASE WHEN EXISTS (SELECT 1 FROM playstates ps WHERE ps.item_id = ep.id AND ps.played = 1) THEN 1 ELSE 0 END) AS watched
+			FROM items ep
+			WHERE ep.type = 'Episode' AND ep.extra_type = '' AND ep.series_id IS NOT NULL AND ep.series_id <> ''
+			GROUP BY ep.series_id
+		) e ON e.series_id = s.id
+		` + seriesWhere + ` AND COALESCE(e.episodes, 0) > 0
+		ORDER BY COALESCE(e.bytes, 0) DESC, COALESCE(e.episodes, 0) DESC, s.name COLLATE NOCASE ASC, s.id ASC
+		LIMIT ?`
+	rows, err := s.ex.QueryContext(ctx, query, append(seriesArgs, limit)...)
+	if err != nil {
+		return storage.AnalyticsSeriesBlocks{}, fmt.Errorf("sqlite: analytics series blocks: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			block     storage.AnalyticsSeriesBlock
+			id, libID string
+			rating    sql.NullFloat64
+			watched   int
+		)
+		if err := rows.Scan(&id, &block.Name, &libID, &block.LibraryName, &rating,
+			&block.SizeBytes, &block.EpisodeCount, &block.SeasonCount, &watched); err != nil {
+			return storage.AnalyticsSeriesBlocks{}, fmt.Errorf("sqlite: scanning analytics series block: %w", err)
+		}
+		block.ID = storage.ItemID(id)
+		block.LibraryID = storage.LibraryID(libID)
+		if rating.Valid {
+			v := rating.Float64
+			block.CommunityRating = &v
+		}
+		block.Watched = watched != 0
+		out.Items = append(out.Items, block)
+	}
+	if err := rows.Err(); err != nil {
+		return storage.AnalyticsSeriesBlocks{}, fmt.Errorf("sqlite: iterating analytics series blocks: %w", err)
+	}
+	return out, nil
+}
+
+// AnalyticsRatingScatter returns bounded rated movie points ordered by
+// rating descending, then size descending, then id ascending.
+func (s *Store) AnalyticsRatingScatter(ctx context.Context, libraryID *storage.LibraryID, limit int) (storage.AnalyticsRatingScatter, error) {
+	if limit <= 0 {
+		return storage.AnalyticsRatingScatter{}, fmt.Errorf("sqlite: AnalyticsRatingScatter: limit must be > 0, got %d", limit)
+	}
+	out := storage.AnalyticsRatingScatter{Items: []storage.AnalyticsRatingPoint{}}
+	conds := []string{"i.type = 'Movie'", "i.extra_type = ''"}
+	args := []any{}
+	if libraryID != nil {
+		conds = append(conds, "i.library_id = ?")
+		args = append(args, string(*libraryID))
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	if err := s.ex.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN i.community_rating IS NOT NULL AND i.community_rating > 0 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN i.community_rating IS NULL OR i.community_rating <= 0 THEN 1 ELSE 0 END), 0)
+		FROM items i `+where, args...).Scan(&out.Total, &out.Unrated); err != nil {
+		return storage.AnalyticsRatingScatter{}, fmt.Errorf("sqlite: analytics rating totals: %w", err)
+	}
+	query := `SELECT i.id, i.name, i.community_rating, i.production_year, COALESCE(i.run_time_ticks, 0), i.size
+		FROM items i ` + where + ` AND i.community_rating IS NOT NULL AND i.community_rating > 0
+		ORDER BY i.community_rating DESC, i.size DESC, i.id ASC LIMIT ?`
+	rows, err := s.ex.QueryContext(ctx, query, append(args, limit)...)
+	if err != nil {
+		return storage.AnalyticsRatingScatter{}, fmt.Errorf("sqlite: analytics rating scatter: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			point storage.AnalyticsRatingPoint
+			id    string
+			year  sql.NullInt64
+		)
+		if err := rows.Scan(&id, &point.Name, &point.CommunityRating, &year, &point.RuntimeTicks, &point.SizeBytes); err != nil {
+			return storage.AnalyticsRatingScatter{}, fmt.Errorf("sqlite: scanning analytics rating point: %w", err)
+		}
+		point.ID = storage.ItemID(id)
+		if year.Valid {
+			v := int(year.Int64)
+			point.ProductionYear = &v
+		}
+		out.Items = append(out.Items, point)
+	}
+	if err := rows.Err(); err != nil {
+		return storage.AnalyticsRatingScatter{}, fmt.Errorf("sqlite: iterating analytics rating scatter: %w", err)
+	}
+	return out, nil
+}
+
+// analyticsProfileCounts runs one bounded per-library distribution query: the
+// SQL window function keeps at most limit distinct values per library.
+func (s *Store) analyticsProfileCounts(ctx context.Context, expr string, limit int) (map[storage.LibraryID]map[string]int, error) {
+	query := `SELECT library_id, value, items FROM (
+		SELECT library_id, value, items,
+			ROW_NUMBER() OVER (PARTITION BY library_id ORDER BY items DESC, value ASC) AS rn
+		FROM (
+			SELECT i.library_id AS library_id, ` + expr + ` AS value, COUNT(*) AS items
+			FROM items i
+			WHERE i.extra_type = '' AND i.type IN ('Movie','Episode','Video','MusicVideo')
+			GROUP BY i.library_id, value
+		)
+	) WHERE rn <= ?
+	ORDER BY library_id ASC, items DESC, value ASC`
+	rows, err := s.ex.QueryContext(ctx, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: analytics library profile: %w", err)
+	}
+	defer rows.Close()
+	out := map[storage.LibraryID]map[string]int{}
+	for rows.Next() {
+		var (
+			libraryID, value string
+			items            int
+		)
+		if err := rows.Scan(&libraryID, &value, &items); err != nil {
+			return nil, fmt.Errorf("sqlite: scanning analytics library profile: %w", err)
+		}
+		id := storage.LibraryID(libraryID)
+		if out[id] == nil {
+			out[id] = map[string]int{}
+		}
+		out[id][value] = items
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: iterating analytics library profile: %w", err)
+	}
+	return out, nil
+}
+
+// AnalyticsLibraryProfiles returns bounded resolution and video_codec counts
+// for every library that has video-bearing media rows.
+func (s *Store) AnalyticsLibraryProfiles(ctx context.Context, limit int) (map[storage.LibraryID]storage.AnalyticsLibraryProfile, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("sqlite: AnalyticsLibraryProfiles: limit must be > 0, got %d", limit)
+	}
+	resolutionExpr := `COALESCE((SELECT CAST(json_extract(v.value, '$.Width') AS TEXT) || 'x' || CAST(json_extract(v.value, '$.Height') AS TEXT)
+		FROM json_each(i.media_streams) v
+		WHERE json_extract(v.value, '$.Type') = 'Video'
+		  AND CAST(json_extract(v.value, '$.Width') AS INTEGER) > 0
+		  AND CAST(json_extract(v.value, '$.Height') AS INTEGER) > 0 LIMIT 1), 'unknown')`
+	codecExpr := `COALESCE((SELECT LOWER(json_extract(v.value, '$.Codec'))
+		FROM json_each(i.media_streams) v
+		WHERE json_extract(v.value, '$.Type') = 'Video'
+		  AND TRIM(COALESCE(json_extract(v.value, '$.Codec'), '')) <> '' LIMIT 1), 'unknown')`
+	resolution, err := s.analyticsProfileCounts(ctx, resolutionExpr, limit)
+	if err != nil {
+		return nil, err
+	}
+	codecs, err := s.analyticsProfileCounts(ctx, codecExpr, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := map[storage.LibraryID]storage.AnalyticsLibraryProfile{}
+	for libID, counts := range resolution {
+		profile := out[libID]
+		profile.Resolution = counts
+		out[libID] = profile
+	}
+	for libID, counts := range codecs {
+		profile := out[libID]
+		profile.VideoCodec = counts
+		out[libID] = profile
+	}
+	return out, nil
+}
