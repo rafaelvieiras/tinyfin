@@ -524,7 +524,11 @@ test('native analytics overview: content insights treemaps, scatter, snapshots, 
 			distributions: {
 				audio_codec: [{ value: 'flac', items: 1, bytes: 50 }, { value: 'mp3', items: 1, bytes: 30 }],
 				container: [{ value: 'flac', items: 1, bytes: 50 }, { value: 'mp3', items: 1, bytes: 30 }],
-				genre: [{ value: 'rock', items: 1, bytes: 50 }, { value: 'jazz', items: 1, bytes: 30 }],
+				genre: [
+					{ value: 'rock', items: 1, bytes: 50 },
+					{ value: 'jazz', items: 1, bytes: 30 },
+					{ value: 'alternative;ambient;downtempo;electronic;electronic;house;pop;rock;rock;techno;trip hop', items: 1, bytes: 10 },
+				],
 				decade: [{ value: '2010s', items: 1, bytes: 50 }, { value: '1990s', items: 1, bytes: 30 }],
 			},
 		},
@@ -596,6 +600,14 @@ test('native analytics overview: content insights treemaps, scatter, snapshots, 
 	await expect(page.locator('[data-tfa-audio-dist="container"] [data-tfa-audio-row="container:mp3"]')).toBeVisible();
 	await expect(page.locator('[data-tfa-audio-dist="genre"] [data-tfa-audio-row="genre:rock"]')).toBeVisible();
 	await expect(page.locator('[data-tfa-audio-dist="decade"] [data-tfa-audio-row="decade:2010s"]')).toBeVisible();
+	const longGenre = page.locator('[data-tfa-audio-row^="genre:alternative;"]');
+	await expect(longGenre).toBeVisible();
+	await expect(longGenre).toHaveAttribute('title', /alternative;ambient;downtempo/);
+	const longGenreLabel = longGenre.locator('.tfa-bar-label');
+	await expect(longGenreLabel).toHaveCSS('white-space', 'nowrap');
+	await expect(longGenreLabel).toHaveCSS('overflow', 'hidden');
+	await expect(longGenreLabel).toHaveCSS('text-overflow', 'ellipsis');
+	expect((await longGenreLabel.boundingBox())?.height ?? 999).toBeLessThan(30);
 
 	const moviesCsv = await exportCsv(page, '[data-tfa-export="insights-movies"]');
 	expect(moviesCsv.filename).toBe('tinyfin-insights-movies.csv');

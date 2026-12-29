@@ -320,7 +320,7 @@ function ensureStyle() {
 .tfa-histogram-stat dd { margin: 0; color: var(--tfa-fg); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 .tfa-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tfa-bar-row { display: grid; grid-template-columns: minmax(78px, 140px) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: .8rem; min-width: 0; }
-.tfa-bar-label { color: var(--tfa-muted); line-height: 1.3; overflow-wrap: anywhere; }
+.tfa-bar-label { min-width: 0; color: var(--tfa-muted); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tfa-bar-track { display: block; height: 14px; border-radius: 999px; background: rgba(128,128,128,.16); overflow: hidden; }
 .tfa-bar-fill { display: block; height: 100%; min-width: 0; border-radius: 999px; background: var(--tfa-primary); transition: width .2s ease; }
 .tfa-bar-count { min-width: 2ch; color: var(--tfa-fg); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
