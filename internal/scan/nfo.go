@@ -51,6 +51,7 @@ type commonNFOFields struct {
 	Rating        float64      `xml:"rating"`
 	Ratings       *ratingsEl   `xml:"ratings"`
 	UniqueIDs     []uniqueIDEl `xml:"uniqueid"`
+	TmdbID        string       `xml:"tmdbid"`
 
 	// Studios, Actors, Directors, Credits and Writers are the credits of
 	// the item: <studio>, <actor>, <director>, <credits> (a writer) and
@@ -345,6 +346,11 @@ func applyCommonNFOFieldsWithRating(item *storage.Item, n commonNFOFields, ratin
 		}
 	}
 	if id, ok := nfoProviderID(n.UniqueIDs, "tmdb"); ok {
+		if item.ProviderIDs == nil {
+			item.ProviderIDs = map[string]string{}
+		}
+		item.ProviderIDs["Tmdb"] = id
+	} else if id := trimSpace(n.TmdbID); id != "" {
 		if item.ProviderIDs == nil {
 			item.ProviderIDs = map[string]string{}
 		}

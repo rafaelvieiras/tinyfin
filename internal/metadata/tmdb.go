@@ -302,26 +302,38 @@ type tmdbSeasonResponse struct {
 }
 
 func (p *TMDBProvider) lookupMovie(ctx context.Context, q Query) (Result, error) {
-	search, err := p.get(ctx, "/search/movie", url.Values{
-		"query": {q.Title},
-		"year":  {yearParam(q.Year)},
-	})
-	if err != nil {
-		return Result{}, err
+	// An already-resolved TMDb id (e.g. a ProviderIDs["Tmdb"] entry from an
+	// .nfo) is authoritative: fetch that movie directly instead of searching
+	// by a localized title, which can select a different record and rating.
+	movieID := 0
+	if v, ok := q.ExternalIDs["Tmdb"]; ok && v != "" {
+		if id, err := strconv.Atoi(v); err == nil && id > 0 {
+			movieID = id
+		}
 	}
-	var sr tmdbSearchResponse
-	if err := json.Unmarshal(search, &sr); err != nil {
-		return Result{}, &ProviderError{Code: "bad_response", Message: err.Error()}
-	}
-	if len(sr.Results) == 0 {
-		return Result{}, ErrNotFound
+	if movieID == 0 {
+		search, err := p.get(ctx, "/search/movie", url.Values{
+			"query": {q.Title},
+			"year":  {yearParam(q.Year)},
+		})
+		if err != nil {
+			return Result{}, err
+		}
+		var sr tmdbSearchResponse
+		if err := json.Unmarshal(search, &sr); err != nil {
+			return Result{}, &ProviderError{Code: "bad_response", Message: err.Error()}
+		}
+		if len(sr.Results) == 0 {
+			return Result{}, ErrNotFound
+		}
+		movieID = sr.Results[0].ID
 	}
 
 	// append_to_response folds credits and images into this same call —
 	// TMDB's documented way to do exactly this (this method stays a single
 	// HTTP round trip either way). include_image_language limits posters,
 	// backdrops and logos to pt/en/language-neutral art.
-	details, err := p.get(ctx, fmt.Sprintf("/movie/%d", sr.Results[0].ID), url.Values{
+	details, err := p.get(ctx, fmt.Sprintf("/movie/%d", movieID), url.Values{
 		"append_to_response":     {"credits,images"},
 		"include_image_language": {tmdbImageLanguage},
 	})

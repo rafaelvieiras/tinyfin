@@ -83,6 +83,47 @@ func TestTMDBProviderLookupMovie(t *testing.T) {
 	}
 }
 
+// TestTMDBProviderLookupMovieUsesExternalID proves a movie query carrying an
+// already-resolved TMDb id skips /search/movie and fetches that exact movie,
+// so a localized title cannot pick a different record.
+func TestTMDBProviderLookupMovieUsesExternalID(t *testing.T) {
+	searchCalled := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/movie", func(w http.ResponseWriter, r *http.Request) {
+		searchCalled = true
+		http.Error(w, "search should not be called", http.StatusInternalServerError)
+	})
+	mux.HandleFunc("/movie/615457", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("append_to_response"); got != "credits,images" {
+			t.Errorf("append_to_response = %q, want credits,images", got)
+		}
+		writeJSON(t, w, tmdbDetailsResponse{
+			tmdbSearchResult: tmdbSearchResult{
+				ID: 615457, Title: "Nobody", OriginalTitle: "Nobody",
+				ReleaseDate: "2021-03-26", VoteAverage: 7.9,
+			},
+		})
+	})
+
+	p := newTestTMDBProvider(t, mux)
+	res, err := p.Lookup(context.Background(), Query{
+		Kind: KindMovie, Title: "Anônimo", Year: 2021,
+		ExternalIDs: map[string]string{"Tmdb": "615457"},
+	})
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if searchCalled {
+		t.Error("search/movie was called despite an external Tmdb id")
+	}
+	if res.Title != "Nobody" || res.CommunityRating != 7.9 {
+		t.Errorf("result = %q / %v, want Nobody / 7.9", res.Title, res.CommunityRating)
+	}
+	if res.ExternalIDs["Tmdb"] != "615457" {
+		t.Errorf("ExternalIDs[Tmdb] = %q, want 615457", res.ExternalIDs["Tmdb"])
+	}
+}
+
 // TestTMDBProviderLookupMovieIncludesCredits proves lookupMovie's
 // append_to_response=credits integration maps TMDB's cast/crew shape into
 // Result.People: cast becomes Actor entries in billing order, and only the

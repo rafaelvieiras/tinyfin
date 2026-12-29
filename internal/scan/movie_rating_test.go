@@ -157,3 +157,35 @@ func TestRefreshItemMovieClearsOutOfRangeLegacyRating(t *testing.T) {
 		t.Fatalf("CommunityRating = %v, want nil after refresh drops out-of-range legacy rating", *got.CommunityRating)
 	}
 }
+
+func TestMovieNFOReadsLegacyTMDBIDIntoProviderIDs(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Anônimo (2021)")
+	writeFile(t, filepath.Join(dir, "Nobody.mkv"), "content")
+	writeFile(t, filepath.Join(dir, "movie.nfo"), `<movie>
+  <title>Anônimo</title>
+  <year>2021</year>
+  <tmdbid>615457</tmdbid>
+</movie>`)
+
+	item := scanSingleMovie(t, &fakeProvider{}, root)
+	if got := item.ProviderIDs["Tmdb"]; got != "615457" {
+		t.Fatalf("ProviderIDs[Tmdb] = %q, want 615457 from legacy <tmdbid>", got)
+	}
+}
+
+func TestMovieNFOUniqueIDTMDBWinsOverLegacyTMDBID(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Anônimo (2021)")
+	writeFile(t, filepath.Join(dir, "Nobody.mkv"), "content")
+	writeFile(t, filepath.Join(dir, "movie.nfo"), `<movie>
+  <title>Anônimo</title>
+  <tmdbid>111</tmdbid>
+  <uniqueid type="tmdb">615457</uniqueid>
+</movie>`)
+
+	item := scanSingleMovie(t, &fakeProvider{}, root)
+	if got := item.ProviderIDs["Tmdb"]; got != "615457" {
+		t.Fatalf("ProviderIDs[Tmdb] = %q, want 615457 from <uniqueid>", got)
+	}
+}

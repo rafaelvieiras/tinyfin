@@ -261,8 +261,11 @@ The observable behavior is specified in `docs/contract/specs/items.md` (rules `i
   authoritative for the other fields, the per-file `.nfo` supplies a missing TMDb rating, and the
   configured TMDb provider fills the rest. Legacy flat `<rating>` values are ignored for movies
   (they mix IMDb and 0-100 critic scales), and stored out-of-range movie ratings are cleared on
-  refresh. For every other NFO kind, a `<ratings>` block takes its **last** positive value, which is
-  the reference server's behavior (verified black-box on 12.2).
+  refresh. A legacy `<tmdbid>` tag also populates `ProviderIDs["Tmdb"]` (a modern
+  `<uniqueid type="tmdb">` wins when both exist), and a movie lookup carrying that provider ID
+  fetches `/movie/{id}` directly instead of searching by localized title. For every other NFO kind,
+  a `<ratings>` block takes its **last** positive value, which is the reference server's behavior
+  (verified black-box on 12.2).
 
 ## Cast photos: the URL is kept at scan time, the picture is downloaded on demand
 
