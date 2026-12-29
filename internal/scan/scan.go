@@ -1810,6 +1810,12 @@ func (s *Scanner) RefreshItem(ctx context.Context, itemID storage.ItemID, replac
 			ctx = s.withProviderFor(ctx, lib)
 		}
 	}
+	// A movie's community rating is TMDb-only (D32/DIV-70); drop a stored
+	// out-of-range legacy value before enrichment/NFO so a failed provider
+	// lookup cannot leave a 0-100 critic score behind.
+	if item.Type == storage.ItemTypeMovie && item.CommunityRating != nil && (*item.CommunityRating <= 0 || *item.CommunityRating > 10) {
+		item.CommunityRating = nil
+	}
 
 	// A refresh also re-reads the subtitle files beside the video.
 	s.refreshSubtitles(ctx, &item)

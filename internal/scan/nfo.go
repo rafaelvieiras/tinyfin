@@ -77,14 +77,15 @@ type actorEl struct {
 }
 
 // ratingsEl is Kodi's newer <ratings><rating><value>...</value></rating>
-// shape (supports multiple rating sources); ratingsEl.Rating[0].Value is
-// preferred over the older flat <rating> tag when both are present, since
-// it's the schema Kodi/Jellyfin actually write today.
+// shape (supports multiple rating sources); the ratings block wins over the
+// older flat <rating> tag when both are present, since it's the schema
+// Kodi/Jellyfin actually write today.
 type ratingsEl struct {
 	Rating []ratingEl `xml:"rating"`
 }
 
 type ratingEl struct {
+	Name  string  `xml:"name,attr"`
 	Value float64 `xml:"value"`
 }
 
@@ -231,20 +232,51 @@ func parseNFODate(s string) (time.Time, bool) {
 }
 
 // nfoRating picks the community rating value out of either .nfo shape:
-// the newer <ratings><rating><value> (preferred, first entry) or the
-// older flat <rating>. Returns ok=false if neither is present/positive.
+// the newer <ratings><rating><value> or the older flat <rating>. Within a
+// <ratings> block the LAST positive entry wins: the reference server walks
+// the entries and keeps the value it saw last, which is why tinyMediaManager
+// files (metacritic, themoviedb, ..., imdb last) yield the default imdb entry.
+// Returns ok=false if neither shape has a positive value.
 func nfoRating(n commonNFOFields) (float64, bool) {
 	if n.Ratings != nil {
+		var rating float64
+		found := false
 		for _, r := range n.Ratings.Rating {
 			if r.Value > 0 {
-				return r.Value, true
+				rating = r.Value
+				found = true
 			}
+		}
+		if found {
+			return rating, true
 		}
 	}
 	if n.Rating > 0 {
 		return n.Rating, true
 	}
 	return 0, false
+}
+
+// nfoTMDbRating returns the TMDb community rating from a .nfo <ratings>
+// block, if one exists. Only the modern multi-source shapes that name the
+// source ("tmdb" from Jellyfin/Tinyfin NFOs, "themoviedb" from
+// tinyMediaManager) and stay on the 0-10 scale are accepted; legacy flat
+// <rating> tags are ignored for movies because they mix IMDb and 0-100
+// critic scores. This is the intentional movie-rating policy D32/DIV-70.
+func nfoTMDbRating(n commonNFOFields) (float64, bool) {
+	if n.Ratings == nil {
+		return 0, false
+	}
+	var rating float64
+	found := false
+	for _, r := range n.Ratings.Rating {
+		name := strings.ToLower(strings.TrimSpace(r.Name))
+		if (name == "tmdb" || name == "themoviedb") && r.Value > 0 && r.Value <= 10 {
+			rating = r.Value
+			found = true
+		}
+	}
+	return rating, found
 }
 
 // nfoProviderID returns the value of the first <uniqueid> of the given
@@ -263,6 +295,13 @@ func nfoProviderID(ids []uniqueIDEl, idType string) (string, bool) {
 // applyCommonNFOFields overlays n's non-empty fields onto item, using the
 // same "if the source actually set this, overwrite" pattern as enrich().
 func applyCommonNFOFields(item *storage.Item, n commonNFOFields) {
+	applyCommonNFOFieldsWithRating(item, n, nfoRating)
+}
+
+// applyCommonNFOFieldsWithRating is applyCommonNFOFields with an explicit
+// community-rating selector. Movie NFOs pass nfoTMDbRating (D32/DIV-70);
+// every other document keeps the reference-compatible nfoRating.
+func applyCommonNFOFieldsWithRating(item *storage.Item, n commonNFOFields, rating func(commonNFOFields) (float64, bool)) {
 	if t := trimSpace(n.Title); t != "" {
 		item.Name = t
 		item.SortName = t
@@ -300,8 +339,10 @@ func applyCommonNFOFields(item *storage.Item, n commonNFOFields) {
 	if n.MPAA != "" {
 		item.OfficialRating = n.MPAA
 	}
-	if r, ok := nfoRating(n); ok {
-		item.CommunityRating = &r
+	if rating != nil {
+		if r, ok := rating(n); ok {
+			item.CommunityRating = &r
+		}
 	}
 	if id, ok := nfoProviderID(n.UniqueIDs, "tmdb"); ok {
 		if item.ProviderIDs == nil {
@@ -384,12 +425,31 @@ func nfoPeople(n commonNFOFields) []storage.Person {
 // Kodi documents as valid, tried in that priority order) — and overlays
 // any fields it defines onto item. A missing or malformed .nfo is not a
 // scan failure: see the package doc comment.
+//
+// Community rating is the movie-only exception (D32/DIV-70): it comes from
+// the TMDb entry of a modern <ratings> block, never from legacy flat
+// <rating>. When movie.nfo has no TMDb rating, the per-file .nfo is consulted
+// for its TMDb rating before falling back to the provider value already on
+// item; a legacy 0-100 score is therefore never copied onto the item.
 func (s *Scanner) applyMovieNFO(pool *jobPool, item *storage.Item, folder, videoFile string) {
 	base := strings.TrimSuffix(videoFile, filepath.Ext(videoFile))
-	data, found := readFirstExisting(
-		filepath.Join(folder, "movie.nfo"),
-		filepath.Join(folder, base+".nfo"),
+	moviePath := filepath.Join(folder, "movie.nfo")
+	filePath := filepath.Join(folder, base+".nfo")
+	candidates := []string{moviePath}
+	if filePath != moviePath {
+		candidates = append(candidates, filePath)
+	}
+	var (
+		data     []byte
+		selected string
+		found    bool
 	)
+	for _, candidate := range candidates {
+		if b, err := os.ReadFile(candidate); err == nil {
+			data, selected, found = b, candidate, true
+			break
+		}
+	}
 	if !found {
 		return
 	}
@@ -398,8 +458,26 @@ func (s *Scanner) applyMovieNFO(pool *jobPool, item *storage.Item, folder, video
 		pool.addWarning(fmt.Sprintf("parsing movie .nfo in %q: %v (ignored)", folder, err))
 		return
 	}
-	applyCommonNFOFields(item, n.commonNFOFields)
+	applyCommonNFOFieldsWithRating(item, n.commonNFOFields, nfoTMDbRating)
 	item.SetName = n.Set.value()
+	if _, ok := nfoTMDbRating(n.commonNFOFields); ok {
+		return
+	}
+	// movie.nfo won the field precedence but carries no TMDb rating; accept
+	// the per-file NFO's TMDb rating if that sibling exists.
+	if selected == moviePath && filePath != moviePath {
+		b, err := os.ReadFile(filePath)
+		if err != nil {
+			return
+		}
+		var perFile movieNFO
+		if err := xml.Unmarshal(b, &perFile); err != nil {
+			return
+		}
+		if r, ok := nfoTMDbRating(perFile.commonNFOFields); ok {
+			item.CommunityRating = &r
+		}
+	}
 }
 
 // applySeriesNFO looks for "tvshow.nfo" in seriesPath (the series root

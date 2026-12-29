@@ -256,6 +256,13 @@ The observable behavior is specified in `docs/contract/specs/items.md` (rules `i
   parsing and no provider lookup; picture files are `Photo` items.
 - Text from `.nfo` files is trimmed of surrounding white space when stored (`applyCommonNFOFields`);
   a series takes its runtime from `<runtime>` of `tvshow.nfo` only.
+- **Movie ratings (D32/DIV-70):** a movie's `CommunityRating` is TMDb-only and must be 0-10. A
+  modern `<ratings>` block is read for its `tmdb`/`themoviedb` entry; `movie.nfo` stays
+  authoritative for the other fields, the per-file `.nfo` supplies a missing TMDb rating, and the
+  configured TMDb provider fills the rest. Legacy flat `<rating>` values are ignored for movies
+  (they mix IMDb and 0-100 critic scales), and stored out-of-range movie ratings are cleared on
+  refresh. For every other NFO kind, a `<ratings>` block takes its **last** positive value, which is
+  the reference server's behavior (verified black-box on 12.2).
 
 ## Cast photos: the URL is kept at scan time, the picture is downloaded on demand
 

@@ -444,3 +444,50 @@ func TestApplyEpisodeNFOKeepsAirsPosition(t *testing.T) {
 		t.Errorf("AirsAfterSeasonNumber = %v, want 1", item2.AirsAfterSeasonNumber)
 	}
 }
+
+func TestNFORatingTakesLastPositiveEntryLikeReference(t *testing.T) {
+	tests := []struct {
+		name string
+		xml  string
+		want float64
+		ok   bool
+	}{
+		{
+			name: "multi-source ratings block ends with the default imdb rating",
+			xml: `<movie><ratings>
+  <rating max="100" name="metacritic"><value>38.0</value></rating>
+  <rating max="10" name="themoviedb"><value>6.4</value></rating>
+  <rating max="10" name="tomatometerallcritics"><value>19.0</value></rating>
+  <rating max="10" name="imdb"><value>5.7</value></rating>
+</ratings></movie>`,
+			want: 5.7, ok: true,
+		},
+		{
+			name: "ratings block wins over flat rating",
+			xml:  `<movie><rating>77</rating><ratings><rating name="tmdb"><value>8.2</value></rating></ratings></movie>`,
+			want: 8.2, ok: true,
+		},
+		{
+			name: "flat rating used when no ratings block exists",
+			xml:  `<movie><rating>7.5</rating></movie>`,
+			want: 7.5, ok: true,
+		},
+		{
+			name: "no positive rating",
+			xml:  `<movie><rating>0</rating><ratings><rating name="tmdb"><value>0</value></rating></ratings></movie>`,
+			ok:   false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var n movieNFO
+			if err := xml.Unmarshal([]byte(tc.xml), &n); err != nil {
+				t.Fatalf("Unmarshal: %v", err)
+			}
+			got, ok := nfoRating(n.commonNFOFields)
+			if ok != tc.ok || (ok && got != tc.want) {
+				t.Fatalf("nfoRating = %v, %v; want %v, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
