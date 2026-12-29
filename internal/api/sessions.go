@@ -281,6 +281,20 @@ func (r *sessionRegistry) persist(ctx context.Context, session storage.Session) 
 // sessions of a previous run are listed again before any client reports. A
 // store error leaves the registry empty rather than failing the start: the
 // registry is populated on demand anyway.
+// activity reports how many sessions are registered and how many are
+// currently playing an item, for the admin analytics overview.
+func (r *sessionRegistry) activity() (sessions, playing int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ts := range r.byDevice {
+		sessions++
+		if ts.playing != nil {
+			playing++
+		}
+	}
+	return sessions, playing
+}
+
 func (r *sessionRegistry) restore(ctx context.Context) {
 	if r.store == nil {
 		return

@@ -114,9 +114,10 @@ server answered the two routes; no client code, no bundle rebuild):
 
 Subsections are ours to arrange: tabs inside the one page, or one entry per subsection, each its own
 `.js` module. Nothing in the server needs a plugin registry for this; it needs two routes and two
-templates. Tinyfin now serves three such pages, `tinyfin-keys` (`docs/17`), `tinyfin-plugins`
-(`docs/19`, extended by `docs/21` into the full plugin manager list/detail page) and
-`tinyfin-analytics` (`docs/24`), all listed by the injected shell.
+templates. Tinyfin now serves four such pages, `tinyfin-keys` (`docs/17`), `tinyfin-plugins`
+(`docs/19`, extended by `docs/21` into the full plugin manager list/detail page),
+`tinyfin-analytics` and `tinyfin-transcoding` (`docs/24`), all listed by the injected shell
+under Tinyfin → Analytics and Tinyfin → Advanced.
 
 Caveats to accept before building it:
 

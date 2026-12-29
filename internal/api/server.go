@@ -556,6 +556,15 @@ func (s *Server) Telemetry() *telemetry.Recorder {
 	return s.telemetry
 }
 
+// PlaybackActivity reports the current in-process session count and how
+// many sessions are playing an item, for the admin analytics overview.
+func (s *Server) PlaybackActivity() (sessions, playing int) {
+	if s.sessions == nil {
+		return 0, 0
+	}
+	return s.sessions.activity()
+}
+
 // TranscodeSnapshot returns a consistent snapshot of the scheduler/queue
 // state for the native transcode read routes (docs/23, docs/24). A nil
 // scheduler answers an empty snapshot.

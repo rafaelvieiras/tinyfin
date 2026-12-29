@@ -1,5 +1,5 @@
 // Package ui holds Tinyfin's own embedded admin assets (MIT): the
-// tinyfin-keys, tinyfin-plugins and tinyfin-analytics page modules, and the
+// tinyfin-keys, tinyfin-plugins, tinyfin-analytics and tinyfin-transcoding page modules, and the
 // dashboard shell that adds the Tinyfin drawer group and the warning on the
 // stock keys page (docs/17-native-api.md, docs/19-plugins-registry.md,
 // docs/24-telemetry-analytics.md). They never depend on WITH_WEB or on
@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-//go:embed assets/shell.js assets/tinyfin-keys.js assets/tinyfin-plugins.js assets/tinyfin-analytics.js
+//go:embed assets/shell.js assets/tinyfin-keys.js assets/tinyfin-plugins.js assets/tinyfin-analytics.js assets/tinyfin-transcoding.js
 var assets embed.FS
 
 // ShellJS is the dashboard shell script injected into the served index.html.
@@ -30,6 +30,9 @@ var PluginsModule = mustRead("assets/tinyfin-plugins.js")
 // AnalyticsModule is the ES module of the tinyfin-analytics configuration page.
 var AnalyticsModule = mustRead("assets/tinyfin-analytics.js")
 
+// TranscodingModule is the ES module of the tinyfin-transcoding configuration page.
+var TranscodingModule = mustRead("assets/tinyfin-transcoding.js")
+
 // KeysFragment is the HTML fragment returned by GET /web/ConfigurationPage
 // for the tinyfin-keys page. The client resolves __plugin/<name>.js through
 // the same route.
@@ -42,6 +45,10 @@ const PluginsFragment = `<div data-role="page" class="page" id="tinyfinPluginsPa
 // AnalyticsFragment is the HTML fragment returned by GET /web/ConfigurationPage
 // for the tinyfin-analytics page.
 const AnalyticsFragment = `<div data-role="page" class="page" id="tinyfinAnalyticsPage" data-controller="__plugin/tinyfin-analytics.js"></div>`
+
+// TranscodingFragment is the HTML fragment returned by GET /web/ConfigurationPage
+// for the tinyfin-transcoding page.
+const TranscodingFragment = `<div data-role="page" class="page" id="tinyfinTranscodingPage" data-controller="__plugin/tinyfin-transcoding.js"></div>`
 
 func mustRead(name string) []byte {
 	b, err := assets.ReadFile(name)
@@ -85,6 +92,8 @@ func Handler(shellEnabled bool) http.Handler {
 			serve(PluginsModule, "text/javascript; charset=utf-8")
 		case "/tinyfin-analytics.js":
 			serve(AnalyticsModule, "text/javascript; charset=utf-8")
+		case "/tinyfin-transcoding.js":
+			serve(TranscodingModule, "text/javascript; charset=utf-8")
 		default:
 			http.NotFound(w, r)
 		}

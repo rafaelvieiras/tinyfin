@@ -64,6 +64,9 @@ type Config struct {
 	// TranscodeSnapshots returns a consistent scheduler view for the
 	// read-only /v1/transcode/* routes. Nil serves empty arrays.
 	TranscodeSnapshots func() transcode.SchedulerSnapshot
+	// PlaybackActivity reports the current in-process session count and
+	// how many sessions are playing an item, for the analytics overview.
+	PlaybackActivity func() (sessions, playing int)
 }
 
 // Server is the native /v1 surface. Construct with New.
@@ -82,6 +85,7 @@ type Server struct {
 	pluginFallback     func(pluginID string) (apiKey, rawConfig string)
 	telemetry          *telemetry.Recorder
 	transcodeSnapshots func() transcode.SchedulerSnapshot
+	playbackActivity   func() (sessions, playing int)
 }
 
 // New builds a native Server.
@@ -115,6 +119,7 @@ func New(cfg Config) *Server {
 		pluginFallback:     cfg.PluginFallbackConfig,
 		telemetry:          cfg.Telemetry,
 		transcodeSnapshots: cfg.TranscodeSnapshots,
+		playbackActivity:   cfg.PlaybackActivity,
 	}
 	if s.plugins == nil {
 		s.plugins = pluginregistry.New()
@@ -235,6 +240,26 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 	case "/v1/analytics/summary":
 		if method == http.MethodGet {
 			return s.routeAnalyticsSummary(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/overview":
+		if method == http.MethodGet {
+			return s.routeAnalyticsOverview(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/content":
+		if method == http.MethodGet {
+			return s.routeAnalyticsContent(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/storage":
+		if method == http.MethodGet {
+			return s.routeAnalyticsStorage(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/stale":
+		if method == http.MethodGet {
+			return s.routeAnalyticsStale(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET"
 	case "/v1/analytics/events", "/v1/analytics/history":

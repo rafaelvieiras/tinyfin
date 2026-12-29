@@ -750,10 +750,12 @@ func (s *Scheduler) markFinished(key string, t *trackedJob, err error) {
 		name = telemetry.EventTranscodeFailed
 		reason = err.Error()
 	}
+	runMS := time.Since(t.startedAt).Milliseconds()
+	s.telemetry().Observe(telemetry.MetricTranscodeRunMS, float64(runMS))
 	s.telemetry().Emit(telemetry.Event{
 		Name: name, Owner: t.spec.Owner, DeviceID: t.spec.DeviceID,
 		JobKey: key, Worker: t.worker.worker.ID(), ItemID: t.spec.ItemID,
-		Reason: reason, DurationMS: time.Since(t.startedAt).Milliseconds(),
+		Reason: reason, DurationMS: runMS,
 	})
 }
 

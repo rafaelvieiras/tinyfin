@@ -175,7 +175,8 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(string(raw), `"Name":"tinyfin-keys"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) ||
-		strings.Count(string(raw), `"EnableInMainMenu":false`) != 3 {
+		!strings.Contains(string(raw), `"Name":"tinyfin-transcoding"`) ||
+		strings.Count(string(raw), `"EnableInMainMenu":false`) != 4 {
 		t.Fatalf("GET /web/ConfigurationPages = %d %s", status, raw)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-keys", adminAuth, nil)
@@ -192,12 +193,18 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 		!strings.Contains(string(raw), `class="page"`) {
 		t.Fatalf("GET /web/ConfigurationPage analytics fragment = %d %s", status, raw)
 	}
+	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-transcoding", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-transcoding.js"`) ||
+		!strings.Contains(string(raw), `class="page"`) {
+		t.Fatalf("GET /web/ConfigurationPage transcoding fragment = %d %s", status, raw)
+	}
 	// The controller module is fetched by the browser's plain module loader
 	// (no Authorization header), so this route is anonymous like the reference.
 	for _, tc := range []struct{ name, needle string }{
 		{"tinyfin-keys.js", "export default function TinyfinKeysPage"},
 		{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
 		{"tinyfin-analytics.js", "export default function TinyfinAnalyticsPage"},
+		{"tinyfin-transcoding.js", "export default function TinyfinTranscodingPage"},
 	} {
 		status, hdr, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name="+tc.name, "", nil)
 		if status != http.StatusOK || !strings.HasPrefix(hdr.Get("Content-Type"), "text/javascript") ||
@@ -448,12 +455,13 @@ func TestNativeSurfaceDisabledLeavesWebClientUnchanged(t *testing.T) {
 		t.Fatalf("shell route with -native-ui=false = %d, want 404", status)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPages?enableInMainMenu=true", adminAuth, nil)
-	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 3 ||
+	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 4 ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
-		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) {
+		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-transcoding"`) {
 		t.Fatalf("fallback ConfigurationPages = %d %s", status, raw)
 	}
-	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js", "tinyfin-analytics.js"} {
+	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js", "tinyfin-analytics.js", "tinyfin-transcoding.js"} {
 		status, _, _ = e.request(http.MethodGet, "/web/ConfigurationPage?name="+name, adminAuth, nil)
 		if status != http.StatusOK {
 			t.Fatalf("%s should stay reachable with -native-ui=false: %d", name, status)
@@ -471,8 +479,11 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	plainAuth := sessionAuth(e.plainSession)
 
 	routes := []string{
-		"/v1/analytics/summary", "/v1/analytics/events", "/v1/analytics/history",
+		"/v1/analytics/summary", "/v1/analytics/overview", "/v1/analytics/content",
+		"/v1/analytics/storage", "/v1/analytics/stale",
+		"/v1/analytics/events", "/v1/analytics/history",
 		"/v1/analytics/histograms/transcode.job.wait_ms",
+		"/v1/analytics/histograms/transcode.job.run_ms",
 		"/v1/transcode/workers", "/v1/transcode/jobs",
 	}
 	for _, path := range routes {
@@ -519,6 +530,17 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	if !strings.Contains(string(raw), `"jobs":[]`) || !strings.Contains(string(raw), `"summary"`) {
 		t.Fatalf("jobs shape = %s", raw)
 	}
+	for _, check := range []struct{ path, needle string }{
+		{"/v1/analytics/overview", `"activity":[{"period"`},
+		{"/v1/analytics/content", `"distributions"`},
+		{"/v1/analytics/storage", `"libraries":[]`},
+		{"/v1/analytics/stale", `"items":[]`},
+	} {
+		status, _, raw = e.request(http.MethodGet, check.path, adminAuth, nil)
+		if status != http.StatusOK || !strings.Contains(string(raw), check.needle) {
+			t.Fatalf("%s = %d %s", check.path, status, raw)
+		}
+	}
 
 	// A native key holding only system:read reads the analytics surface;
 	// the recorder counter proves the read was served through the handler.
@@ -556,5 +578,11 @@ func TestNativeAnalyticsAndTranscodeReadRoutesWired(t *testing.T) {
 	status, _, raw = e.request(http.MethodGet, "/v1/analytics/history?limit=5", "Bearer "+created.Token, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"events":[]`) {
 		t.Fatalf("key history: %d %s", status, raw)
+	}
+	for _, path := range []string{"/v1/analytics/overview", "/v1/analytics/content", "/v1/analytics/storage", "/v1/analytics/stale"} {
+		status, _, raw = e.request(http.MethodGet, path, "Bearer "+created.Token, nil)
+		if status != http.StatusOK {
+			t.Fatalf("key %s: %d %s", path, status, raw)
+		}
 	}
 }

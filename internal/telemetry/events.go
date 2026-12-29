@@ -39,6 +39,7 @@ const (
 // milliseconds; future histograms document their unit in docs/24.
 const (
 	MetricTranscodeWaitMS      MetricName = "transcode.job.wait_ms"
+	MetricTranscodeRunMS       MetricName = "transcode.job.run_ms"
 	MetricTranscodeRunning     MetricName = "transcode.jobs.running"
 	MetricTranscodeQueued      MetricName = "transcode.jobs.queued"
 	MetricTranscodeWorkerError MetricName = "transcode.worker.errors"
@@ -99,6 +100,12 @@ var metricCatalog = map[MetricName]MetricDef{
 		Kind:        MetricHistogram,
 		Unit:        "ms",
 		Description: "Time a transcode request waited in the admission queue.",
+	},
+	MetricTranscodeRunMS: {
+		Name:        MetricTranscodeRunMS,
+		Kind:        MetricHistogram,
+		Unit:        "ms",
+		Description: "Time a transcode job spent running until ffmpeg exited (finished or failed).",
 	},
 	MetricTranscodeRunning: {
 		Name:        MetricTranscodeRunning,
@@ -185,6 +192,7 @@ var eventConsts = map[EventName]string{
 
 var metricConsts = map[MetricName]string{
 	MetricTranscodeWaitMS:      "MetricTranscodeWaitMS",
+	MetricTranscodeRunMS:       "MetricTranscodeRunMS",
 	MetricTranscodeRunning:     "MetricTranscodeRunning",
 	MetricTranscodeQueued:      "MetricTranscodeQueued",
 	MetricTranscodeWorkerError: "MetricTranscodeWorkerError",

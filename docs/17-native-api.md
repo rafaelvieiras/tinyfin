@@ -89,7 +89,7 @@ Twelve scopes, `resource:action`. `internal/scopes` is the single list both pack
 | `sessions:control` | session commands, remote control, device options, device deletion | only with `EnableRemoteControlOfOtherUsers` |
 | `users:read` | user listing and detail | administrators only |
 | `users:write` | create/modify/delete users, policy, password, user images | administrators only |
-| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics recorder summary/events/histograms, transcode workers/jobs | administrators only |
+| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics overview/content/storage/stale/summary/events/histograms, transcode workers/jobs | administrators only |
 | `system:write` | server configuration, task control, backup operations | administrators only |
 | `keys:read` | list and inspect native keys, usage trail | yes |
 | `keys:write` | create, rename, narrow, rotate, revoke native keys | yes |
@@ -170,6 +170,10 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `GET` | `/v1/plugins/catalog` | `system:read` | fetch repository catalogs |
 | `POST` | `/v1/plugins/packages/{id}/install` | `system:write` | install a catalog package |
 | `POST` | `/v1/plugins/upload` | `system:write` | upload an executable plugin |
+| `GET` | `/v1/analytics/overview` | `system:read` | sessions/streams, plays and active users, catalog/storage/stale totals, transcode summary, activity series and warnings |
+| `GET` | `/v1/analytics/content` | `system:read` | content summary, extremes, monthly additions and top distributions per dimension |
+| `GET` | `/v1/analytics/storage` | `system:read` | storage totals, per-library summaries and largest/smallest items |
+| `GET` | `/v1/analytics/stale` | `system:read` | paged stale media (never played or last played before `days`) |
 | `GET` | `/v1/analytics/summary` | `system:read` | recorder snapshot: counters, gauges, histograms, event counts, ring window and bounded recent events |
 | `GET` | `/v1/analytics/events` (alias `/v1/analytics/history`) | `system:read` | bounded, filterable, cursor-paginated recent events |
 | `GET` | `/v1/analytics/histograms/{metric}` | `system:read` | one registered histogram metric |
@@ -406,6 +410,71 @@ query filters; `truncated` is true when either the filtered `jobs` list or the
 and an audio-only HLS job reports `video_codec: "none"`. No secrets, tokens,
 media/playlist paths or request bodies are exposed.
 
+### `GET /v1/analytics/overview`
+
+Query parameters: `range` (`24h` default, `7d`, `30d`), optional
+`library` (GUID) and optional `stale_days` (default 30, 1..3650). Invalid
+values are `400 validation`; a well-formed library that does not exist is
+`404 not_found`.
+
+```json
+{
+  "generated_at": "2026-12-28T12:00:00Z",
+  "range": {"key": "24h", "from": "2026-12-27T12:00:00Z", "to": "2026-12-28T12:00:00Z"},
+  "sessions": 4, "active_streams": 2,
+  "plays": 18, "active_users": 3,
+  "libraries": 5, "items": 1632, "movies": 430, "series": 86, "episodes": 1116,
+  "audio": 0, "total_bytes": 1234567890, "watched_items": 210, "stale_items": 890,
+  "stale_days": 30,
+  "transcode": {"workers": 1, "running": 1, "starting": 0, "queued": 0, "finished_held": 2, "failed": 0, "rejected": 0},
+  "activity": [{"period": "2026-12-28T11:00Z", "plays": 2, "active_users": 1}],
+  "warnings": [{"code": "transcode_queue_waiting", "severity": "info", "message": "1 transcode request(s) waiting in the admission queue."}]
+}
+```
+
+`activity` has 24 UTC hourly buckets for `24h` and 7 or 30 UTC daily buckets
+for `7d`/`30d`, including zero buckets. `plays` and `active_users` count
+playback-start activity-log entries in the range (`VideoPlayback`,
+`AudioPlayback`, `Playback`); `watched_items` comes from durable playstates.
+`transcode` is the current scheduler snapshot plus the process-lifetime
+`transcode.job.failed`/`rejected` event counts, and `warnings` is deterministic
+and read-only (queued work, failures/rejections since start); telemetry still
+resets on restart and none of the payload contains paths, tokens or secrets.
+
+### `GET /v1/analytics/content`
+
+Query parameters: `library` (GUID), `media_type` (`all` default, `movie`,
+`episode`, `audio`, `video`, `musicvideo`) and `limit` (default 10, 1..50 —
+the per-dimension top-N cap). Responses carry `generated_at`, the filter
+`media_type`/`library`, `summary` (`items`, `movies`, `series`, `episodes`,
+`audio`, `total_bytes`, `runtime_seconds`, `watched_items`, `watched_percent`),
+`extremes` (`largest`, `smallest`, `longest`, `shortest`, `newest`, `oldest`),
+`distributions` keyed by `resolution`, `video_codec`, `audio_codec`,
+`container`, `genre`, `decade`, `rating`, `studio`, `actor`, `director` and
+`writer` (each an array of `{value, items, bytes}`, never `null`), and
+`additions` with the 12 recent UTC months `{month, count}`. Multi-valued
+dimensions count an item once per value; single-valued dimensions expose an
+`unknown`/`Unrated` bucket where appropriate. No media paths are returned.
+
+### `GET /v1/analytics/storage`
+
+Optional `library` (GUID) filter. Answers `generated_at`, `total_bytes`,
+`items`, `libraries` (each `{id, name, collection_type, items, movies, series,
+episodes, audio, total_bytes, watched_items}`) and the largest/smallest media
+items in scope (`{id, name, type, library_id, library_name, size_bytes,
+runtime_seconds, production_year?, date_created?}`). Growth trends are not
+shown because Phase 0 stores no historical snapshots.
+
+### `GET /v1/analytics/stale`
+
+Query parameters: `days` (default 30, 1..3650), `limit` (default 50, 1..200),
+`offset` (0..1000000) and optional `library` (GUID). A media item is stale
+when no user has marked it played or its latest played date is before
+`now - days`. Answers `{generated_at, days, total, items}` where each item is
+`{id, name, type, library_id, library_name, size_bytes, last_played_at,
+never_played}` (never-played first, then oldest played, then largest); an
+empty page has `items: []`.
+
 ## Native keys on the Jellyfin-compatible routes
 
 A native key authenticates the compatibility routes as its owner, with its effective scopes
@@ -462,11 +531,11 @@ These two reference routes move from catalog-only to served. `internal/api` answ
 delegates the page content to the `NativeBridge`; no compatibility client sees anything else
 change.
 
-- `GET /web/ConfigurationPages` answers the reference's array shape with three entries:
-  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
+- `GET /web/ConfigurationPages` answers the reference's array shape with four entries:
+  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-transcoding","DisplayName":"Tinyfin transcoding","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
   With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on all
-  three entries so the stock "Plugins" drawer section does not gain duplicates; with
-  `-native-ui=false` all three are `true`, making the pages reachable under "Plugins" with no
+  four entries so the stock "Plugins" drawer section does not gain duplicates; with
+  `-native-ui=false` all four are `true`, making the pages reachable under "Plugins" with no
   injection. A request with `enableInMainMenu=true` filters to entries with that flag set.
 - `GET /web/ConfigurationPage?name=tinyfin-keys` is anonymous (the client imports the
   controller module as a plain browser module fetch, which carries no Authorization header)
@@ -475,9 +544,10 @@ change.
   `?name=tinyfin-keys.js` answers the ES module. `name=tinyfin-plugins` and
   `name=tinyfin-plugins.js` do the same for the plugins page
   (`id="tinyfinPluginsPage"`, [`19`](19-plugins-registry.md)). `name=tinyfin-analytics` and
-  `name=tinyfin-analytics.js` do the same for the analytics page
-  (`id="tinyfinAnalyticsPage"`, [`24`](24-telemetry-analytics.md)). An unknown `name` is `404`.
-  `name` missing is `400`.
+  `name=tinyfin-analytics.js` do the same for the overview analytics page
+  (`id="tinyfinAnalyticsPage"`, [`24`](24-telemetry-analytics.md)); `name=tinyfin-transcoding`
+  and `name=tinyfin-transcoding.js` serve the dedicated transcode page
+  (`id="tinyfinTranscodingPage"`). An unknown `name` is `404`. `name` missing is `400`.
 
 ### Shell (`/web/tinyfin/shell.js`)
 
@@ -492,11 +562,13 @@ never editing jellyfin-web's files. It is route-aware and re-applies on `hashcha
 
 1. inserts a **Tinyfin** group in the drawer below the server branding and before the
    stock navigation groups (`ul.MuiList-root` with its own heading, accent colour and
-   inline icon) containing an expanded, toggleable **Advanced** entry, an **API keys**
-   item (`#/configurationpage?name=tinyfin-keys`), a **Plugins** item
-   (`#/configurationpage?name=tinyfin-plugins`) and an **Analytics** item
-   (`#/configurationpage?name=tinyfin-analytics`); the active item carries
-   `aria-current="page"` while its page is open;
+   inline icon) with three menu levels: **Tinyfin → Analytics → Overview / Transcoding**
+   (`#/configurationpage?name=tinyfin-analytics` and
+   `#/configurationpage?name=tinyfin-transcoding`) and **Tinyfin → Advanced → API keys /
+   Plugins** (`#/configurationpage?name=tinyfin-keys` and
+   `#/configurationpage?name=tinyfin-plugins`). Both groups are expanded toggleable buttons
+   with `aria-expanded`/`aria-controls`; the active link carries `aria-current="page"` and
+   its group opens when the page is opened directly;
 2. on `#/dashboard/keys`, inserts a warning callout above the stock keys table explaining
    that the keys there are full administrator credentials with no scope and no expiry,
    and pointing to Tinyfin → Advanced → API keys.
@@ -519,37 +591,47 @@ feedback, a revoke confirmation, and a usage summary plus recent-activity table 
 
 ### Analytics page (`tinyfin-analytics.js`)
 
-Read-only monitoring panel in the same dashboard chrome, reached from Tinyfin → Advanced →
-Analytics. It reads the stored session token from `localStorage.jellyfin_credentials` and
-queries the five admin read routes over `/v1` with the MediaBrowser Authorization header in
-parallel; there is no second login, no credential in a query string and no mutation. Every
-value is written with `textContent`; the page displays the resolved owner and media names
-alongside their stable IDs, readable event titles with the catalog description, job codec/mode
-and reasons, result/reason and durations, and never tokens, secrets or media paths.
+Read-only **Overview** panel in the same dashboard chrome, reached from **Tinyfin → Analytics →
+Overview**. It reads the stored session token from `localStorage.jellyfin_credentials` and
+queries `/v1/analytics/overview`, `/v1/analytics/content`, `/v1/analytics/storage` and
+`/v1/analytics/stale` with the MediaBrowser Authorization header; there is no second login,
+no credential in a query string and no mutation. Every value is written with `textContent`;
+the page never displays tokens, secrets or media paths.
 
-- Header: title, subtitle, Refresh, an auto-refresh toggle with interval selection (default
-off, clearly labelled, paused while the document is hidden and stopped when the page is
-unmounted), a last-updated timestamp and a note that telemetry is in memory and resets on
-server restart.
-- Overview cards: running/queued jobs, owners, worker count, telemetry invalid count, event
-ring capacity/retained and freshness (newest retained event).
-- Workers: table of id, kind (local/remote/unknown), CPU/GPU capacity, used, reserved and
-running/finished job counts; empty state when the scheduler reports none.
-- Jobs: summary counts (running, starting, queued, finished held, owners, max per user with
-`null` shown as unlimited), job rows (owner name + ID, item name + ID, mode with codecs and
-transcode reasons, worker, state, wait/run ms), a truncated warning when the server signals
-truncation, and an owner quota table (owner name + ID, `null` = unlimited).
-- Analytics: paged events list backed by `/v1/analytics/history` (`next_cursor` + Load more,
-event-type filter populated from observed/counted event names with readable labels, event
-title + raw name + catalog description, owner name + ID, item name + ID, result/reason and
-duration columns) and a CSS bar chart for the `transcode.job.wait_ms` histogram with bucket labels,
-counts and numeric sample/total wait figures (empty state when there are no samples).
-- States: initial loading, empty, per-section error with Retry, a missing-session sign-in
-state and an explicit 403 permission message; a failing endpoint only shows its own section's
-error and leaves the other sections usable. Responsive tables collapse into labelled cards
-below 1100px, no horizontal overflow at desktop or ~390px mobile, semantic headings/tables/
-labels, visible focus and prefers-reduced-motion-safe CSS. No chart library and no `<dialog>`
-(no mutations require confirmation).
+- Header: title, range select (`24h`, `7d`, `30d`), library filter, Refresh, an auto-refresh
+  toggle with interval selection (default off, paused while hidden and stopped when the page is
+  unmounted), a last-updated timestamp and a note that in-memory telemetry resets on restart.
+- Overview: KPI cards (active streams, sessions, plays, active users, items, storage, watched
+  items, stale items, transcode running/queued), deterministic warnings callout and an
+  accessible SVG activity chart for playback starts in the selected range (24 hourly or 7/30
+  daily buckets).
+- Content: media-type filter (`all`, movie, episode, audio, video, musicvideo), summary cards
+  with watched percentage, extremes cards (largest/smallest file, longest/shortest runtime,
+  newest/oldest addition), monthly additions chart and a selectable top-N distribution chart
+  (resolution, video/audio codec, container, genre, decade, rating, studio, actor, director,
+  writer). A client-side CSV export downloads all loaded distributions.
+- Storage: total/library storage cards, per-library table (items, movies, series, episodes,
+  audio, watched, bytes) and largest/smallest item, with client-side CSV export.
+- Stale media: period select (30/90/180/365 days), paginated table backed by
+  `/v1/analytics/stale` with Load more, and client-side CSV export of loaded rows.
+- States: initial loading, empty, per-section error with Retry, missing-session sign-in and
+  explicit 403 permission states; a failing endpoint only shows its own section error.
+  Responsive tables collapse into labelled cards below 1100px, no horizontal overflow at
+  desktop or ~390px mobile, semantic headings/tables/labels, visible focus and
+  prefers-reduced-motion-safe CSS. No chart library and no `<dialog>`.
+
+### Transcoding page (`tinyfin-transcoding.js`)
+
+Dedicated read-only scheduler/telemetry panel reached from **Tinyfin → Analytics →
+Transcoding**. It uses the same header/controls/state conventions and reads
+`/v1/analytics/summary`, `/v1/transcode/workers`, `/v1/transcode/jobs`,
+`/v1/analytics/history` and both histogram routes (`transcode.job.wait_ms` and
+`transcode.job.run_ms`). It shows KPI cards (running/queued jobs, owners, workers, telemetry
+invalid, failed/rejected job event counts, ring capacity/retained/freshness), a workers table
+(local/remote/unknown, CPU/GPU capacity/used/reserved, running/finished), jobs summary and
+rows (owner/item names and IDs, mode/codecs/reasons, worker, state, wait/run), owner quotas,
+a filterable paged events list and wait/run distribution bar charts, with explicit loading,
+empty, error-with-Retry, sign-in and 403 states and mobile layout.
 
 ## Test map
 
@@ -573,10 +655,16 @@ labels, visible focus and prefers-reduced-motion-safe CSS. No chart library and 
 - `e2e/tests/native-plugins.spec.ts` — Playwright for the plugins page: drawer link, compact grid,
   search/filter, detail/settings/restart, upload/enable/disable/uninstall, repositories/catalog
   install/revisions, failed/disabled/empty/error states and mobile layout.
-- `e2e/tests/native-analytics.spec.ts` — Playwright for the analytics page: drawer link under
-  Advanced, empty state against the real server, mocked overview/workers/jobs/owner
-  quotas/events/histogram rendering, event-type filter and Load more pagination, error with
-  Retry, partial failure isolation, 403 forbidden state, sign-in state and mobile layout.
+- `internal/native` — new Phase 0 analytics aggregates and validation: overview range/stale/library
+  errors, content/storage/stale filters and pagination, no media paths.
+- `e2e/tests/native-analytics.spec.ts` — Playwright for the three-level drawer
+  (Tinyfin → Analytics → Overview/Transcoding and Tinyfin → Advanced → API keys/Plugins), the
+  Overview page against the real server, mocked overview/content/storage/stale rendering, filters,
+  CSV exports, error with Retry, partial failure isolation, 403 forbidden state, sign-in state
+  and mobile layout.
+- `e2e/tests/native-transcoding.spec.ts` — Playwright for the dedicated Transcoding page:
+  drawer navigation, empty state, mocked workers/jobs/owners/events/wait+run histograms,
+  failed/rejected cards, Wait/Run histogram rendering and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 

@@ -50,6 +50,7 @@ func buildApp(store storage.Store, cfg api.Config, webDir string, nativeUI bool)
 		},
 		Telemetry:          apiSrv.Telemetry(),
 		TranscodeSnapshots: apiSrv.TranscodeSnapshot,
+		PlaybackActivity:   apiSrv.PlaybackActivity,
 		UIEnabled:          nativeUI,
 	})
 	apiSrv.SetNative(nativeSrv)

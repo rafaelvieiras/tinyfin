@@ -764,3 +764,18 @@ func TestSchedulerZeroGPUCapacityKeepsLegacyAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestSchedulerObservesRunHistogram(t *testing.T) {
+	script := schedulerScript(t, "exit 0")
+	s, rec := newTestScheduler(t, script, 1, -1, time.Second)
+	if _, err := s.StartFor(context.Background(), JobSpec{Key: "run-hist", Owner: "alice", Request: testRequest()}); err != nil {
+		t.Fatal(err)
+	}
+	waitSnapshot(t, rec, func(sn telemetry.Snapshot) bool {
+		return sn.Histograms[string(telemetry.MetricTranscodeRunMS)].Count >= 1
+	}, "run histogram observed")
+	h := rec.Snapshot().Histograms[string(telemetry.MetricTranscodeRunMS)]
+	if h.Count < 1 || len(h.Buckets) == 0 || len(h.Counts) != len(h.Buckets)+1 {
+		t.Fatalf("run histogram = %+v", h)
+	}
+}

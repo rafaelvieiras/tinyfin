@@ -8,7 +8,6 @@
 const TOKEN_KEY = 'jellyfin_credentials';
 const STYLE_ID = 'tinyfin-analytics-style';
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const WAIT_METRIC = 'transcode.job.wait_ms';
 
 let activeCleanup = null;
 
@@ -359,8 +358,109 @@ function ensureStyle() {
     (document.head || document.documentElement).appendChild(style);
 }
 
+
+function ensureExtraStyle() {
+    if (document.getElementById('tinyfin-analytics-extra-style')) return;
+    const style = document.createElement('style');
+    style.id = 'tinyfin-analytics-extra-style';
+    style.textContent = `
+.tfa-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin: 0 0 14px; }
+.tfa-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--tfa-muted); font-size: .7rem; font-weight: 700; letter-spacing: .05em; line-height: 1.3; text-transform: uppercase; }
+.tfa-field .tfa-select { min-width: 132px; }
+.tfa-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tfa-warnings { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tfa-warnings[hidden] { display: none; }
+.tfa-warning-item { margin: 0; }
+.tfa-warning-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .72rem; color: var(--tfa-muted); }
+.tfa-chart { padding: 12px 14px 10px; border: 1px solid var(--tfa-divider); border-radius: 10px; background: rgba(128,128,128,.04); min-width: 0; }
+.tfa-chart + .tfa-chart { margin-top: 12px; }
+.tfa-chart svg { display: block; width: 100%; height: auto; }
+.tfa-chart-empty { margin: 0; padding: 26px 12px; text-align: center; color: var(--tfa-muted); font-size: .86rem; line-height: 1.5; }
+.tfa-chart-grid { stroke: var(--tfa-divider); stroke-width: 1; }
+.tfa-chart-axis-text { fill: var(--tfa-muted); font-size: 10px; }
+.tfa-chart-bar { fill: var(--tfa-primary); }
+.tfa-chart-bar:hover { fill: color-mix(in srgb, var(--tfa-primary) 80%, #fff); }
+.tfa-extremes { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin: 0 0 14px; padding: 0; }
+.tfa-extreme { min-width: 0; padding: 10px 12px; border: 1px solid var(--tfa-divider); border-radius: 8px; background: rgba(128,128,128,.05); }
+.tfa-extreme dt { margin: 0; color: var(--tfa-muted); font-size: .66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.tfa-extreme dd { margin: 4px 0 0; color: var(--tfa-fg); font-size: .86rem; line-height: 1.4; overflow-wrap: anywhere; }
+.tfa-extreme-name { display: block; font-weight: 600; }
+.tfa-extreme-meta { display: block; color: var(--tfa-muted); font-size: .75rem; }
+.tfa-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.tfa-section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tfa-card-pad { padding: 12px 14px; }
+.tfa-card-pad > h3 { margin: 0 0 10px; }
+.tfa-subsection-title { margin: 16px 0 8px; color: var(--tfa-fg); font-size: .96rem; font-weight: 600; }
+.tfa-export-note { color: var(--tfa-muted); font-size: .78rem; line-height: 1.4; }
+.tfa-content-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 900px) {
+  .tfa-content-grid { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; }
+}
+@media (max-width: 600px) {
+  .tfa-field { flex: 1 1 140px; }
+  .tfa-field .tfa-select { width: 100%; min-width: 0; }
+  .tfa-toolbar { width: 100%; }
+  .tfa-toolbar .tfa-btn.primary { flex: 1 1 auto; }
+  .tfa-extremes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .tfa-chart { padding: 10px 8px 8px; }
+}
+`;
+    (document.head || document.documentElement).appendChild(style);
+}
+
+function formatBytes(value) {
+    if (value === undefined || value === null || value === '') return '—';
+    const n = Number(value);
+    if (!isFinite(n)) return String(value);
+    if (n < 1024) return formatNumber(n) + ' B';
+    const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+    let v = n / 1024;
+    let i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
+    return (Math.round(v * 10) / 10) + ' ' + units[i];
+}
+
+function formatDuration(seconds) {
+    if (seconds === undefined || seconds === null || seconds === '') return '—';
+    const total = Math.max(0, Math.round(Number(seconds)));
+    if (!isFinite(total)) return '—';
+    if (total < 60) return total + ' s';
+    if (total < 3600) return Math.floor(total / 60) + ' min';
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    return h + ' h' + (m ? ' ' + m + ' min' : '');
+}
+
+function formatDateOnly(value) {
+    const d = dateObj(value);
+    if (!d) return '—';
+    return d.toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
+function csvEscape(value) {
+    let s = value === undefined || value === null ? '' : String(value);
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+}
+
+function downloadCsv(filename, rows) {
+    const text = rows.map((row) => row.map(csvEscape).join(',')).join('\r\n') + '\r\n';
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function buildPage(view) {
     ensureStyle();
+    ensureExtraStyle();
     view.textContent = '';
 
     const wrap = el('div', 'tfa-wrap');
@@ -370,18 +470,17 @@ function buildPage(view) {
     const header = el('header', 'tfa-head');
     const titleBlock = el('div', 'tfa-titleblock');
     titleBlock.appendChild(el('h1', 'tfa-title', 'Analytics'));
-    titleBlock.appendChild(el('p', 'tfa-sub', 'Read-only server telemetry and transcode activity.'));
+    titleBlock.appendChild(el('p', 'tfa-sub', 'Read-only catalog, storage and playback activity overview.'));
     const note = el('p', 'tfa-note');
     note.setAttribute('role', 'note');
     note.setAttribute('data-tfa-in-memory', '1');
     note.appendChild(warningIcon());
-    note.appendChild(el('span', '', 'Telemetry is kept in memory and resets when the server restarts.'));
+    note.appendChild(el('span', '', 'Telemetry is kept in memory and resets when the server restarts; catalog and activity figures come from the local database.'));
     titleBlock.appendChild(note);
     header.appendChild(titleBlock);
 
     const controls = el('div', 'tfa-controls');
     const controlRow = el('div', 'tfa-control-row');
-
     const autoLabel = el('label', 'tfa-check');
     autoLabel.htmlFor = 'tfa-auto-refresh';
     const autoToggle = document.createElement('input');
@@ -389,7 +488,6 @@ function buildPage(view) {
     autoToggle.id = 'tfa-auto-refresh';
     autoToggle.setAttribute('data-tfa-auto-refresh', '1');
     autoLabel.append(autoToggle, el('span', '', 'Auto-refresh'));
-
     const intervalLabel = el('label', 'tfa-sr-only', 'Auto-refresh interval');
     intervalLabel.htmlFor = 'tfa-auto-interval';
     const intervalSelect = el('select', 'tfa-select');
@@ -401,12 +499,10 @@ function buildPage(view) {
         if (value === '10') option.selected = true;
         intervalSelect.appendChild(option);
     });
-
     const refreshBtn = el('button', 'tfa-btn primary');
     refreshBtn.type = 'button';
     refreshBtn.setAttribute('data-tfa-action', 'refresh');
     refreshBtn.append(refreshIcon(), el('span', '', 'Refresh'));
-
     controlRow.append(autoLabel, intervalLabel, intervalSelect, refreshBtn);
     controls.appendChild(controlRow);
     const autoStatus = el('p', 'tfa-auto-status', 'Auto-refresh off');
@@ -440,7 +536,29 @@ function buildPage(view) {
     content.setAttribute('data-tfa-content', '1');
     wrap.appendChild(content);
 
-    // --- sections and shared builders ---
+    const filterBar = el('div', 'tfa-filters');
+    function makeField(labelText, select, dataAttr) {
+        const label = el('label', 'tfa-field');
+        label.appendChild(el('span', '', labelText));
+        select.setAttribute('data-tfa-' + dataAttr, '1');
+        label.appendChild(select);
+        return label;
+    }
+    const rangeSelect = el('select', 'tfa-select');
+    [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']].forEach(([value, text]) => {
+        const option = el('option', '', text);
+        option.value = value;
+        rangeSelect.appendChild(option);
+    });
+    const librarySelect = el('select', 'tfa-select');
+    const allOption = el('option', '', 'All libraries');
+    allOption.value = '';
+    librarySelect.appendChild(allOption);
+    filterBar.append(
+        makeField('Range', rangeSelect, 'range'),
+        makeField('Library', librarySelect, 'library'),
+    );
+    content.appendChild(filterBar);
 
     const errorBoxes = {};
     function makeErrorBox(section) {
@@ -451,30 +569,24 @@ function buildPage(view) {
         errorBoxes[section] = box;
         return box;
     }
-
     function setSectionError(section, err) {
         const box = errorBoxes[section];
         if (!box) return;
         box.textContent = '';
-        if (!err) {
-            box.hidden = true;
-            return;
-        }
+        if (!err) { box.hidden = true; return; }
         box.appendChild(el('p', 'tfa-error-text', errorMessage(err)));
         const retry = el('button', 'tfa-btn small', 'Retry');
         retry.type = 'button';
         retry.setAttribute('data-tfa-retry', section);
         retry.addEventListener('click', () => {
-            if (section === 'overview') loadSummary();
-            else if (section === 'workers') loadWorkers();
-            else if (section === 'jobs') loadJobs();
-            else if (section === 'events') retryEvents();
-            else if (section === 'histogram') loadHistogram();
+            if (section === 'overview') loadOverview();
+            else if (section === 'content') loadContent();
+            else if (section === 'storage') loadStorage();
+            else if (section === 'stale') loadStale(true);
         });
         box.appendChild(retry);
         box.hidden = false;
     }
-
     function cell(label, ...nodes) {
         const td = document.createElement('td');
         td.setAttribute('data-label', label);
@@ -483,7 +595,6 @@ function buildPage(view) {
         td.appendChild(holder);
         return td;
     }
-
     function stateCell(colSpan, title, hint) {
         const tr = document.createElement('tr');
         const td = el('td', 'tfa-state-cell');
@@ -495,8 +606,17 @@ function buildPage(view) {
         tr.appendChild(td);
         return tr;
     }
+    function metricCard(container, label, key, attr) {
+        const card = el('div', 'tfa-metric-card');
+        card.appendChild(el('dt', '', label));
+        const dd = el('dd', '', '—');
+        dd.setAttribute('data-tfa-' + attr, key);
+        card.appendChild(dd);
+        container.appendChild(card);
+        return dd;
+    }
 
-    // Overview
+    // Overview section
     const overviewSection = el('section', 'tfa-section');
     overviewSection.setAttribute('data-tfa-section', 'overview');
     overviewSection.setAttribute('aria-labelledby', 'tfa-overview-title');
@@ -506,232 +626,260 @@ function buildPage(view) {
     overviewHead.appendChild(overviewTitle);
     overviewSection.appendChild(overviewHead);
     overviewSection.appendChild(makeErrorBox('overview'));
-    const overviewList = el('dl', 'tfa-cards');
-    overviewList.setAttribute('data-tfa-overview', '1');
+    const overviewCards = el('dl', 'tfa-cards');
     const overviewMetrics = {};
-    const overviewDefs = [
-        ['running-jobs', 'Running jobs'],
-        ['queued-jobs', 'Queued jobs'],
-        ['owners', 'Owners'],
-        ['workers', 'Workers'],
-        ['invalid', 'Telemetry invalid'],
-        ['ring-capacity', 'Ring capacity'],
-        ['ring-retained', 'Ring retained'],
-        ['ring-freshness', 'Ring freshness'],
-    ];
-    overviewDefs.forEach(([key, label]) => {
-        const card = el('div', 'tfa-metric-card');
-        card.appendChild(el('dt', '', label));
-        const dd = el('dd', '', '—');
-        dd.setAttribute('data-tfa-metric', key);
-        card.appendChild(dd);
-        overviewList.appendChild(card);
-        overviewMetrics[key] = dd;
+    [
+        ['active-streams', 'Active streams'],
+        ['sessions', 'Sessions'],
+        ['plays', 'Plays (range)'],
+        ['active-users', 'Active users'],
+        ['items', 'Media items'],
+        ['total-bytes', 'Total storage'],
+        ['watched-items', 'Watched items'],
+        ['stale-items', 'Stale items'],
+        ['transcode-running', 'Transcode running'],
+        ['transcode-queued', 'Transcode queued'],
+    ].forEach(([key, label]) => {
+        overviewMetrics[key] = metricCard(overviewCards, label, key, 'metric');
     });
-    overviewSection.appendChild(overviewList);
+    overviewSection.appendChild(overviewCards);
+    const warningsList = el('ul', 'tfa-warnings');
+    warningsList.setAttribute('data-tfa-warnings', '1');
+    warningsList.hidden = true;
+    overviewSection.appendChild(warningsList);
+    const activityBlock = el('div', 'tfa-chart');
+    const activityTitle = el('h3', '', 'Playback activity');
+    activityTitle.style.margin = '0 0 8px';
+    activityBlock.appendChild(activityTitle);
+    const activityHost = el('div', '');
+    activityHost.setAttribute('data-tfa-activity', '1');
+    activityBlock.appendChild(activityHost);
+    overviewSection.appendChild(activityBlock);
     content.appendChild(overviewSection);
 
-    // Workers
-    const workersSection = el('section', 'tfa-section');
-    workersSection.setAttribute('data-tfa-section', 'workers');
-    workersSection.setAttribute('aria-labelledby', 'tfa-workers-title');
-    const workersTitle = el('h2', '', 'Workers');
-    workersTitle.id = 'tfa-workers-title';
-    workersSection.appendChild(workersTitle);
-    workersSection.appendChild(makeErrorBox('workers'));
-    const workersCard = el('div', 'tfa-card');
-    const workersWrap = el('div', 'tfa-table-wrap');
-    const workersTable = el('table', 'tfa-table');
-    workersTable.setAttribute('aria-label', 'Transcode workers');
-    const workersThead = document.createElement('thead');
-    const workersHeadRow = document.createElement('tr');
-    ['Worker', 'Kind', 'Capacity', 'Used', 'Reserved', 'Running jobs', 'Finished jobs'].forEach((label) => {
-        const th = el('th', '', label);
-        th.scope = 'col';
-        workersHeadRow.appendChild(th);
+    // Content section
+    const contentSection = el('section', 'tfa-section');
+    contentSection.setAttribute('data-tfa-section', 'content');
+    contentSection.setAttribute('aria-labelledby', 'tfa-content-title');
+    const contentHead = el('div', 'tfa-section-head');
+    const contentTitle = el('h2', '', 'Content');
+    contentTitle.id = 'tfa-content-title';
+    contentHead.appendChild(contentTitle);
+    const contentActions = el('div', 'tfa-section-actions');
+    const contentMediaLabel = el('label', 'tfa-sr-only', 'Media type');
+    contentMediaLabel.htmlFor = 'tfa-content-media';
+    const contentMediaSelect = el('select', 'tfa-select');
+    contentMediaSelect.id = 'tfa-content-media';
+    contentMediaSelect.setAttribute('data-tfa-content-media', '1');
+    [['all', 'All media'], ['movie', 'Movies'], ['episode', 'Episodes'], ['audio', 'Audio'], ['video', 'Video'], ['musicvideo', 'Music videos']].forEach(([value, text]) => {
+        const option = el('option', '', text);
+        option.value = value;
+        contentMediaSelect.appendChild(option);
     });
-    workersThead.appendChild(workersHeadRow);
-    workersTable.appendChild(workersThead);
-    const workersBody = document.createElement('tbody');
-    workersBody.setAttribute('data-tfa-workers-body', '1');
-    workersTable.appendChild(workersBody);
-    workersWrap.appendChild(workersTable);
-    workersCard.appendChild(workersWrap);
-    workersSection.appendChild(workersCard);
-    content.appendChild(workersSection);
-
-    // Jobs
-    const jobsSection = el('section', 'tfa-section');
-    jobsSection.setAttribute('data-tfa-section', 'jobs');
-    jobsSection.setAttribute('aria-labelledby', 'tfa-jobs-title');
-    const jobsTitle = el('h2', '', 'Jobs');
-    jobsTitle.id = 'tfa-jobs-title';
-    jobsSection.appendChild(jobsTitle);
-    jobsSection.appendChild(makeErrorBox('jobs'));
-
-    const jobStats = el('dl', 'tfa-stats');
-    jobStats.setAttribute('data-tfa-job-stats', '1');
-    const jobStatMetrics = {};
+    contentMediaLabel.appendChild(contentMediaSelect);
+    const exportContentBtn = el('button', 'tfa-btn small', 'Export CSV');
+    exportContentBtn.type = 'button';
+    exportContentBtn.setAttribute('data-tfa-export', 'content');
+    contentActions.append(contentMediaLabel, exportContentBtn);
+    contentHead.appendChild(contentActions);
+    contentSection.appendChild(contentHead);
+    contentSection.appendChild(makeErrorBox('content'));
+    const contentSummaryCards = el('dl', 'tfa-cards');
+    const contentSummary = {};
     [
-        ['running', 'Running'],
-        ['starting', 'Starting'],
-        ['queued', 'Queued'],
-        ['finished-held', 'Finished held'],
-        ['owners', 'Owners'],
-        ['max-per-user', 'Max per user'],
+        ['items', 'Items'], ['movies', 'Movies'], ['series', 'Series'], ['episodes', 'Episodes'],
+        ['audio', 'Audio'], ['total-bytes', 'Storage'], ['runtime-seconds', 'Runtime'],
+        ['watched-items', 'Watched items'], ['watched-percent', 'Watched'],
     ].forEach(([key, label]) => {
-        const stat = el('div', 'tfa-stat');
-        stat.appendChild(el('dt', '', label));
+        contentSummary[key] = metricCard(contentSummaryCards, label, key, 'content-metric');
+    });
+    contentSection.appendChild(contentSummaryCards);
+    const extremesTitle = el('h3', 'tfa-subsection-title', 'Extremes');
+    contentSection.appendChild(extremesTitle);
+    const extremesList = el('dl', 'tfa-extremes');
+    extremesList.setAttribute('data-tfa-extremes', '1');
+    const extremeCards = {};
+    [
+        ['largest', 'Largest file'], ['smallest', 'Smallest file'],
+        ['longest', 'Longest runtime'], ['shortest', 'Shortest runtime'],
+        ['newest', 'Newest addition'], ['oldest', 'Oldest addition'],
+    ].forEach(([key, label]) => {
+        const card = el('div', 'tfa-extreme');
+        card.setAttribute('data-tfa-extreme', key);
+        card.appendChild(el('dt', '', label));
         const dd = el('dd', '', '—');
-        dd.setAttribute('data-tfa-job-summary', key);
-        stat.appendChild(dd);
-        jobStats.appendChild(stat);
-        jobStatMetrics[key] = dd;
+        card.appendChild(dd);
+        extremesList.appendChild(card);
+        extremeCards[key] = dd;
     });
-    jobsSection.appendChild(jobStats);
+    contentSection.appendChild(extremesList);
+    const contentGrid = el('div', 'tfa-content-grid');
+    const additionsBlock = el('div', 'tfa-chart');
+    const additionsTitle = el('h3', '', 'Additions over the last 12 months');
+    additionsTitle.style.margin = '0 0 8px';
+    additionsBlock.appendChild(additionsTitle);
+    const additionsHost = el('div', '');
+    additionsHost.setAttribute('data-tfa-additions', '1');
+    additionsBlock.appendChild(additionsHost);
+    contentGrid.appendChild(additionsBlock);
+    const distributionBlock = el('div', 'tfa-chart');
+    const distributionHead = el('div', 'tfa-section-head');
+    const distributionTitle = el('h3', '', 'Distribution');
+    distributionTitle.style.margin = '0';
+    const dimensionLabel = el('label', 'tfa-sr-only', 'Content dimension');
+    dimensionLabel.htmlFor = 'tfa-content-dimension';
+    const dimensionSelect = el('select', 'tfa-select');
+    dimensionSelect.id = 'tfa-content-dimension';
+    dimensionSelect.setAttribute('data-tfa-content-dimension', '1');
+    [['resolution', 'Resolution'], ['video_codec', 'Video codec'], ['audio_codec', 'Audio codec'],
+     ['container', 'Container'], ['genre', 'Genre'], ['decade', 'Decade'], ['rating', 'Rating'],
+     ['studio', 'Studio'], ['actor', 'Actor'], ['director', 'Director'], ['writer', 'Writer']].forEach(([value, text]) => {
+        const option = el('option', '', text);
+        option.value = value;
+        dimensionSelect.appendChild(option);
+    });
+    dimensionLabel.appendChild(dimensionSelect);
+    distributionHead.append(distributionTitle, dimensionLabel);
+    distributionBlock.appendChild(distributionHead);
+    const distributionHost = el('div', '');
+    distributionHost.setAttribute('data-tfa-distribution', '1');
+    distributionBlock.appendChild(distributionHost);
+    contentGrid.appendChild(distributionBlock);
+    contentSection.appendChild(contentGrid);
+    content.appendChild(contentSection);
 
-    const truncatedBox = el('div', 'tfa-callout warning');
-    truncatedBox.setAttribute('data-tfa-truncated', '1');
-    truncatedBox.setAttribute('role', 'status');
-    truncatedBox.hidden = true;
-    truncatedBox.appendChild(warningIcon());
-    truncatedBox.appendChild(el('span', '', 'The job or owner list was truncated to the server query limit.'));
-    jobsSection.appendChild(truncatedBox);
-
-    const jobsCard = el('div', 'tfa-card');
-    const jobsWrap = el('div', 'tfa-table-wrap');
-    const jobsTable = el('table', 'tfa-table');
-    jobsTable.setAttribute('aria-label', 'Transcode jobs');
-    const jobsThead = document.createElement('thead');
-    const jobsHeadRow = document.createElement('tr');
-    ['Owner', 'Item', 'Mode', 'Worker', 'State', 'Wait', 'Run'].forEach((label) => {
+    // Storage section
+    const storageSection = el('section', 'tfa-section');
+    storageSection.setAttribute('data-tfa-section', 'storage');
+    storageSection.setAttribute('aria-labelledby', 'tfa-storage-title');
+    const storageHead = el('div', 'tfa-section-head');
+    const storageTitle = el('h2', '', 'Storage');
+    storageTitle.id = 'tfa-storage-title';
+    storageHead.appendChild(storageTitle);
+    const exportStorageBtn = el('button', 'tfa-btn small', 'Export CSV');
+    exportStorageBtn.type = 'button';
+    exportStorageBtn.setAttribute('data-tfa-export', 'storage');
+    storageHead.appendChild(exportStorageBtn);
+    storageSection.appendChild(storageHead);
+    storageSection.appendChild(makeErrorBox('storage'));
+    const storageCards = el('dl', 'tfa-cards');
+    const storageMetrics = {};
+    [['libraries', 'Libraries'], ['items', 'Media items'], ['total-bytes', 'Total storage']].forEach(([key, label]) => {
+        storageMetrics[key] = metricCard(storageCards, label, key, 'storage-metric');
+    });
+    storageSection.appendChild(storageCards);
+    const storageExtremes = el('dl', 'tfa-extremes');
+    const storageLargest = el('div', 'tfa-extreme');
+    storageLargest.setAttribute('data-tfa-storage-extreme', 'largest');
+    storageLargest.appendChild(el('dt', '', 'Largest file'));
+    const storageLargestDd = el('dd', '', '—');
+    storageLargest.appendChild(storageLargestDd);
+    storageExtremes.appendChild(storageLargest);
+    const storageSmallest = el('div', 'tfa-extreme');
+    storageSmallest.setAttribute('data-tfa-storage-extreme', 'smallest');
+    storageSmallest.appendChild(el('dt', '', 'Smallest file'));
+    const storageSmallestDd = el('dd', '', '—');
+    storageSmallest.appendChild(storageSmallestDd);
+    storageExtremes.appendChild(storageSmallest);
+    storageSection.appendChild(storageExtremes);
+    const storageCard = el('div', 'tfa-card');
+    const storageWrap = el('div', 'tfa-table-wrap');
+    const storageTable = el('table', 'tfa-table');
+    storageTable.setAttribute('aria-label', 'Storage by library');
+    const storageThead = document.createElement('thead');
+    const storageHeadRow = document.createElement('tr');
+    ['Library', 'Type', 'Items', 'Movies', 'Series', 'Episodes', 'Audio', 'Watched', 'Storage'].forEach((label) => {
         const th = el('th', '', label);
         th.scope = 'col';
-        jobsHeadRow.appendChild(th);
+        storageHeadRow.appendChild(th);
     });
-    jobsThead.appendChild(jobsHeadRow);
-    jobsTable.appendChild(jobsThead);
-    const jobsBody = document.createElement('tbody');
-    jobsBody.setAttribute('data-tfa-jobs-body', '1');
-    jobsTable.appendChild(jobsBody);
-    jobsWrap.appendChild(jobsTable);
-    jobsCard.appendChild(jobsWrap);
-    jobsSection.appendChild(jobsCard);
+    storageThead.appendChild(storageHeadRow);
+    storageTable.appendChild(storageThead);
+    const storageBody = document.createElement('tbody');
+    storageBody.setAttribute('data-tfa-storage-body', '1');
+    storageTable.appendChild(storageBody);
+    storageWrap.appendChild(storageTable);
+    storageCard.appendChild(storageWrap);
+    storageSection.appendChild(storageCard);
+    content.appendChild(storageSection);
 
-    const ownersHeading = el('h3', '', 'Owner quotas');
-    ownersHeading.id = 'tfa-owners-title';
-    jobsSection.appendChild(ownersHeading);
-    const ownersCard = el('div', 'tfa-card');
-    const ownersWrap = el('div', 'tfa-table-wrap');
-    const ownersTable = el('table', 'tfa-table');
-    ownersTable.setAttribute('aria-label', 'Owner quotas');
-    const ownersThead = document.createElement('thead');
-    const ownersHeadRow = document.createElement('tr');
-    ['Owner', 'Active', 'Queued', 'Quota'].forEach((label) => {
+    // Stale section
+    const staleSection = el('section', 'tfa-section');
+    staleSection.setAttribute('data-tfa-section', 'stale');
+    staleSection.setAttribute('aria-labelledby', 'tfa-stale-title');
+    const staleHead = el('div', 'tfa-section-head');
+    const staleTitle = el('h2', '', 'Stale media');
+    staleTitle.id = 'tfa-stale-title';
+    staleHead.appendChild(staleTitle);
+    const staleActions = el('div', 'tfa-section-actions');
+    const staleLabel = el('label', 'tfa-sr-only', 'Stale period');
+    staleLabel.htmlFor = 'tfa-stale-days';
+    const staleDaysSelect = el('select', 'tfa-select');
+    staleDaysSelect.id = 'tfa-stale-days';
+    staleDaysSelect.setAttribute('data-tfa-stale-days', '1');
+    [['30', 'Not played in 30 days'], ['90', 'Not played in 90 days'], ['180', 'Not played in 180 days'], ['365', 'Not played in 365 days']].forEach(([value, text]) => {
+        const option = el('option', '', text);
+        option.value = value;
+        staleDaysSelect.appendChild(option);
+    });
+    staleLabel.appendChild(staleDaysSelect);
+    const exportStaleBtn = el('button', 'tfa-btn small', 'Export CSV');
+    exportStaleBtn.type = 'button';
+    exportStaleBtn.setAttribute('data-tfa-export', 'stale');
+    staleActions.append(staleLabel, exportStaleBtn);
+    staleHead.appendChild(staleActions);
+    staleSection.appendChild(staleHead);
+    staleSection.appendChild(makeErrorBox('stale'));
+    const staleSummary = el('p', 'tfa-sub', '');
+    staleSummary.setAttribute('data-tfa-stale-total', '1');
+    staleSummary.textContent = 'Never played by any user, or last played before the selected period.';
+    staleSection.appendChild(staleSummary);
+    const staleCard = el('div', 'tfa-card');
+    const staleWrap = el('div', 'tfa-table-wrap');
+    const staleTable = el('table', 'tfa-table');
+    staleTable.setAttribute('aria-label', 'Stale media');
+    const staleThead = document.createElement('thead');
+    const staleHeadRow = document.createElement('tr');
+    ['Item', 'Type', 'Library', 'Size', 'Last played'].forEach((label) => {
         const th = el('th', '', label);
         th.scope = 'col';
-        ownersHeadRow.appendChild(th);
+        staleHeadRow.appendChild(th);
     });
-    ownersThead.appendChild(ownersHeadRow);
-    ownersTable.appendChild(ownersThead);
-    const ownersBody = document.createElement('tbody');
-    ownersBody.setAttribute('data-tfa-owners-body', '1');
-    ownersTable.appendChild(ownersBody);
-    ownersWrap.appendChild(ownersTable);
-    ownersCard.appendChild(ownersWrap);
-    jobsSection.appendChild(ownersCard);
-    content.appendChild(jobsSection);
-
-    // Analytics (events + histogram)
-    const analyticsSection = el('section', 'tfa-section');
-    analyticsSection.setAttribute('data-tfa-section', 'analytics');
-    analyticsSection.setAttribute('aria-labelledby', 'tfa-analytics-title');
-    const analyticsTitle = el('h2', '', 'Analytics');
-    analyticsTitle.id = 'tfa-analytics-title';
-    analyticsSection.appendChild(analyticsTitle);
-
-    const eventsSub = el('div', 'tfa-subsection');
-    eventsSub.setAttribute('data-tfa-subsection', 'events');
-    const eventsHead = el('div', 'tfa-subhead');
-    const eventsTitle = el('h3', '', 'Events');
-    eventsTitle.id = 'tfa-events-title';
-    eventsHead.appendChild(eventsTitle);
-    const filterWrap = el('div', 'tfa-filter');
-    const filterLabel = el('label', '', 'Event type');
-    filterLabel.htmlFor = 'tfa-event-filter';
-    const filterSelect = el('select', 'tfa-select');
-    filterSelect.id = 'tfa-event-filter';
-    filterSelect.setAttribute('data-tfa-event-filter', '1');
-    const allOption = el('option', '', 'All events');
-    allOption.value = '';
-    filterSelect.appendChild(allOption);
-    filterWrap.append(filterLabel, filterSelect);
-    eventsHead.appendChild(filterWrap);
-    eventsSub.appendChild(eventsHead);
-    eventsSub.appendChild(makeErrorBox('events'));
-
-    const eventsCard = el('div', 'tfa-card');
-    const eventsWrap = el('div', 'tfa-table-wrap');
-    const eventsTable = el('table', 'tfa-table');
-    eventsTable.setAttribute('aria-label', 'Recent telemetry events');
-    const eventsThead = document.createElement('thead');
-    const eventsHeadRow = document.createElement('tr');
-    ['Time', 'Event', 'Owner', 'Item', 'Worker', 'Result / reason', 'Duration'].forEach((label) => {
-        const th = el('th', '', label);
-        th.scope = 'col';
-        eventsHeadRow.appendChild(th);
-    });
-    eventsThead.appendChild(eventsHeadRow);
-    eventsTable.appendChild(eventsThead);
-    const eventsBody = document.createElement('tbody');
-    eventsBody.setAttribute('data-tfa-events-body', '1');
-    eventsTable.appendChild(eventsBody);
-    eventsWrap.appendChild(eventsTable);
-    eventsCard.appendChild(eventsWrap);
-    const eventsFoot = el('div', 'tfa-card-foot');
-    const loadMoreBtn = el('button', 'tfa-btn small', 'Load more');
-    loadMoreBtn.type = 'button';
-    loadMoreBtn.setAttribute('data-tfa-action', 'load-more');
-    loadMoreBtn.hidden = true;
-    const eventsStatus = el('span', 'tfa-events-status', '');
-    eventsStatus.setAttribute('data-tfa-events-status', '1');
-    eventsStatus.setAttribute('role', 'status');
-    eventsStatus.setAttribute('aria-live', 'polite');
-    eventsFoot.append(loadMoreBtn, eventsStatus);
-    eventsCard.appendChild(eventsFoot);
-    eventsSub.appendChild(eventsCard);
-    analyticsSection.appendChild(eventsSub);
-
-    const histSub = el('div', 'tfa-subsection');
-    histSub.setAttribute('data-tfa-subsection', 'histogram');
-    const histTitle = el('h3', '', 'Job wait time');
-    histTitle.id = 'tfa-histogram-title';
-    histSub.appendChild(histTitle);
-    histSub.appendChild(makeErrorBox('histogram'));
-    const histCard = el('div', 'tfa-card tfa-histogram');
-    histCard.setAttribute('data-tfa-histogram', '1');
-    histSub.appendChild(histCard);
-    analyticsSection.appendChild(histSub);
-    content.appendChild(analyticsSection);
-
-    // --- state ---
+    staleThead.appendChild(staleHeadRow);
+    staleTable.appendChild(staleThead);
+    const staleBody = document.createElement('tbody');
+    staleBody.setAttribute('data-tfa-stale-body', '1');
+    staleTable.appendChild(staleBody);
+    staleWrap.appendChild(staleTable);
+    staleCard.appendChild(staleWrap);
+    const staleFoot = el('div', 'tfa-card-foot');
+    const staleMoreBtn = el('button', 'tfa-btn small', 'Load more');
+    staleMoreBtn.type = 'button';
+    staleMoreBtn.setAttribute('data-tfa-stale-more', '1');
+    staleMoreBtn.hidden = true;
+    const staleStatus = el('span', 'tfa-events-status', '');
+    staleStatus.setAttribute('data-tfa-stale-status', '1');
+    staleFoot.append(staleMoreBtn, staleStatus);
+    staleCard.appendChild(staleFoot);
+    staleSection.appendChild(staleCard);
+    content.appendChild(staleSection);
 
     const state = {
-        summary: { status: 'idle', data: null, error: null },
-        workers: { status: 'idle', data: null, error: null },
-        jobs: { status: 'idle', data: null, error: null },
-        histogram: { status: 'idle', data: null, error: null },
-        events: { status: 'idle', items: [], nextCursor: null, error: null, loadingMore: false, filter: '' },
+        range: '24h', library: '', mediaType: 'all', dimension: 'resolution', staleDays: '30',
+        overview: { status: 'idle', data: null, error: null },
+        content: { status: 'idle', data: null, error: null },
+        storage: { status: 'idle', data: null, error: null },
+        stale: { status: 'idle', data: null, items: [], total: 0, offset: 0, error: null, loadingMore: false },
         refreshing: false,
         lastUpdated: null,
     };
-    let eventsSeq = 0;
+    let staleSeq = 0;
     let cleaned = false;
     let autoTimer = null;
     const noToken = !sessionToken();
 
     function updateGlobalErrors() {
-        const errs = [state.summary.error, state.workers.error, state.jobs.error, state.events.error, state.histogram.error];
+        const errs = [state.overview.error, state.content.error, state.storage.error, state.stale.error];
         const forbidden = errs.find((e) => e && e.status === 403);
         if (forbidden) {
             forbiddenBox.textContent = 'Access denied. Administrator access with the system:read scope is required to view analytics.';
@@ -741,513 +889,424 @@ function buildPage(view) {
             forbiddenBox.hidden = true;
         }
     }
-
     function renderLastUpdated() {
         updatedValue.textContent = '';
-        if (!state.lastUpdated) {
-            updatedValue.textContent = 'Never';
-            return;
-        }
+        if (!state.lastUpdated) { updatedValue.textContent = 'Never'; return; }
         const time = document.createElement('time');
         time.dateTime = state.lastUpdated.toISOString();
         time.textContent = state.lastUpdated.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
         updatedValue.appendChild(time);
     }
-
+    function pick(value, pending, formatter) {
+        if (value !== undefined && value !== null) return formatter ? formatter(value) : formatNumber(value);
+        return pending ? 'Loading…' : '—';
+    }
+    function emptyState(title, hint) {
+        const box = el('div', 'tfa-empty');
+        if (title) box.appendChild(el('p', 'tfa-empty-title', title));
+        if (hint) box.appendChild(el('p', '', hint));
+        return box;
+    }
+    function renderColumnChart(host, points, options) {
+        host.textContent = '';
+        const any = points.some((p) => Number(p.value || 0) > 0);
+        if (!points.length || !any) {
+            const empty = el('p', 'tfa-chart-empty', options.emptyTitle || 'No data recorded yet.');
+            host.appendChild(empty);
+            return;
+        }
+        const NS = 'http://www.w3.org/2000/svg';
+        const W = 720, H = 200, padL = 44, padR = 12, padT = 16, padB = 38;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const rawMax = Math.max(1, ...points.map((p) => Number(p.value || 0)));
+        const maxVal = Math.max(4, Math.ceil(rawMax / 4) * 4);
+        const svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', options.ariaLabel || 'Bar chart');
+        const title = document.createElementNS(NS, 'title');
+        title.textContent = options.ariaLabel || 'Bar chart';
+        svg.appendChild(title);
+        for (let g = 0; g <= 4; g += 1) {
+            const y = padT + (plotH * g) / 4;
+            const line = document.createElementNS(NS, 'line');
+            line.setAttribute('x1', String(padL));
+            line.setAttribute('x2', String(W - padR));
+            line.setAttribute('y1', String(y));
+            line.setAttribute('y2', String(y));
+            line.setAttribute('class', 'tfa-chart-grid');
+            svg.appendChild(line);
+            const label = document.createElementNS(NS, 'text');
+            label.setAttribute('x', String(padL - 6));
+            label.setAttribute('y', String(y + 3));
+            label.setAttribute('text-anchor', 'end');
+            label.setAttribute('class', 'tfa-chart-axis-text');
+            label.textContent = formatNumber(Math.round(maxVal * (1 - g / 4)));
+            svg.appendChild(label);
+        }
+        const step = plotW / points.length;
+        const barW = Math.max(2, Math.min(step * 0.66, 36));
+        points.forEach((p, index) => {
+            const value = Number(p.value || 0);
+            const h = (value / maxVal) * plotH;
+            const x = padL + index * step + (step - barW) / 2;
+            const y = padT + plotH - h;
+            const rect = document.createElementNS(NS, 'rect');
+            rect.setAttribute('x', String(x));
+            rect.setAttribute('y', String(y));
+            rect.setAttribute('width', String(barW));
+            rect.setAttribute('height', String(Math.max(0, h)));
+            rect.setAttribute('rx', '2');
+            rect.setAttribute('class', 'tfa-chart-bar');
+            rect.setAttribute('data-tfa-chart-index', String(index));
+            const tip = document.createElementNS(NS, 'title');
+            tip.textContent = p.title || (p.label + ': ' + formatNumber(value));
+            rect.appendChild(tip);
+            svg.appendChild(rect);
+        });
+        const labelEvery = points.length <= 12 ? 1 : Math.ceil(points.length / 6);
+        points.forEach((p, index) => {
+            if (index % labelEvery !== 0 && index !== points.length - 1) return;
+            const t = document.createElementNS(NS, 'text');
+            t.setAttribute('x', String(padL + index * step + step / 2));
+            t.setAttribute('y', String(H - 12));
+            t.setAttribute('text-anchor', 'middle');
+            t.setAttribute('class', 'tfa-chart-axis-text');
+            t.textContent = p.label;
+            svg.appendChild(t);
+        });
+        host.appendChild(svg);
+    }
     function renderOverview() {
-        const summary = state.summary.status === 'ok' ? state.summary.data : null;
-        const jobs = state.jobs.status === 'ok' ? state.jobs.data : null;
-        const workers = state.workers.status === 'ok' ? state.workers.data : null;
-        const summaryPending = state.summary.status === 'loading' || state.summary.status === 'idle';
-        const jobsPending = state.jobs.status === 'loading' || state.jobs.status === 'idle';
-        const workersPending = state.workers.status === 'loading' || state.workers.status === 'idle';
-        const pick = (value, pending) => {
-            if (value !== undefined && value !== null) return formatNumber(value);
-            return pending ? 'Loading…' : '—';
+        const data = state.overview.status === 'ok' ? state.overview.data : null;
+        const pending = state.overview.status === 'loading' || state.overview.status === 'idle';
+        const values = {
+            'active-streams': [data && data.active_streams, formatNumber],
+            'sessions': [data && data.sessions, formatNumber],
+            'plays': [data && data.plays, formatNumber],
+            'active-users': [data && data.active_users, formatNumber],
+            'items': [data && data.items, formatNumber],
+            'total-bytes': [data && data.total_bytes, formatBytes],
+            'watched-items': [data && data.watched_items, formatNumber],
+            'stale-items': [data && data.stale_items, formatNumber],
+            'transcode-running': [data && data.transcode && data.transcode.running, formatNumber],
+            'transcode-queued': [data && data.transcode && data.transcode.queued, formatNumber],
         };
-        const gauges = (summary && summary.gauges) || {};
-        overviewMetrics['running-jobs'].textContent = pick(
-            (jobs && jobs.summary ? jobs.summary.running : undefined) ?? gauges['transcode.jobs.running'] ?? (jobs ? 0 : undefined),
-            summaryPending || jobsPending,
-        );
-        overviewMetrics['queued-jobs'].textContent = pick(
-            (jobs && jobs.summary ? jobs.summary.queued : undefined) ?? gauges['transcode.jobs.queued'] ?? (jobs ? 0 : undefined),
-            summaryPending || jobsPending,
-        );
-        overviewMetrics.owners.textContent = pick(jobs && jobs.summary ? jobs.summary.owners : undefined, jobsPending);
-        const workerCount = workers ? (Array.isArray(workers.workers) ? workers.workers.length : 0)
-            : (jobs && jobs.summary ? jobs.summary.workers : undefined);
-        overviewMetrics.workers.textContent = pick(workerCount, workersPending || jobsPending);
-        overviewMetrics.invalid.textContent = pick(summary ? summary.invalid : undefined, summaryPending);
-        overviewMetrics['ring-capacity'].textContent = pick(summary && summary.ring ? summary.ring.capacity : undefined, summaryPending);
-        overviewMetrics['ring-retained'].textContent = pick(summary && summary.ring ? summary.ring.retained : undefined, summaryPending);
-        const freshness = overviewMetrics['ring-freshness'];
-        freshness.textContent = '';
-        freshness.removeAttribute('title');
-        if (summary && summary.ring && summary.ring.newest_event_at) {
-            freshness.textContent = formatAge(summary.ring.newest_event_at, summary.generated_at);
-            freshness.title = 'Newest retained event: ' + fmtDate(summary.ring.newest_event_at);
-        } else if (summary) {
-            freshness.textContent = 'No events';
+        Object.keys(values).forEach((key) => {
+            const [value, fmt] = values[key];
+            overviewMetrics[key].textContent = pick(value, pending, fmt);
+        });
+        warningsList.textContent = '';
+        const warnings = data && Array.isArray(data.warnings) ? data.warnings : [];
+        warningsList.hidden = warnings.length === 0;
+        warnings.forEach((w) => {
+            const li = el('li', 'tfa-callout warning tfa-warning-item');
+            li.setAttribute('data-tfa-warning', w.code || '');
+            li.appendChild(warningIcon());
+            const body = el('div', '');
+            body.appendChild(el('span', 'tfa-strong', w.severity === 'warning' ? 'Warning' : 'Info'));
+            body.appendChild(el('span', 'tfa-warning-code', ' ' + textOrDash(w.code)));
+            body.appendChild(el('p', '', textOrDash(w.message)));
+            li.appendChild(body);
+            warningsList.appendChild(li);
+        });
+        activityHost.textContent = '';
+        if (pending) {
+            activityHost.appendChild(el('p', 'tfa-chart-empty', 'Loading playback activity…'));
+            return;
+        }
+        if (!data) {
+            activityHost.appendChild(el('p', 'tfa-chart-empty', 'Playback activity unavailable.'));
+            return;
+        }
+        const series = (data.activity || []).map((b) => {
+            const period = String(b.period || '');
+            let label = period;
+            if (period.length >= 16) label = period.slice(11, 16);
+            else if (period.length >= 10) label = period.slice(5);
+            return {
+                label,
+                value: b.plays || 0,
+                title: period + ': ' + formatNumber(b.plays || 0) + ' play(s), ' + formatNumber(b.active_users || 0) + ' active user(s)',
+            };
+        });
+        renderColumnChart(activityHost, series, { ariaLabel: 'Playback activity over the selected range', emptyTitle: 'No playback activity in this range.' });
+    }
+    function renderContent() {
+        const data = state.content.status === 'ok' ? state.content.data : null;
+        const pending = state.content.status === 'loading' || state.content.status === 'idle';
+        const summary = data && data.summary ? data.summary : null;
+        const summaryValues = {
+            items: [summary && summary.items, formatNumber],
+            movies: [summary && summary.movies, formatNumber],
+            series: [summary && summary.series, formatNumber],
+            episodes: [summary && summary.episodes, formatNumber],
+            audio: [summary && summary.audio, formatNumber],
+            'total-bytes': [summary && summary.total_bytes, formatBytes],
+            'runtime-seconds': [summary && summary.runtime_seconds, formatDuration],
+            'watched-items': [summary && summary.watched_items, formatNumber],
+            'watched-percent': [summary && summary.watched_percent, (v) => formatNumber(v) + ' %'],
+        };
+        Object.keys(summaryValues).forEach((key) => {
+            const [value, fmt] = summaryValues[key];
+            contentSummary[key].textContent = pick(value, pending, fmt);
+        });
+        const extremes = data && data.extremes ? data.extremes : {};
+        Object.keys(extremeCards).forEach((key) => {
+            const dd = extremeCards[key];
+            dd.textContent = '';
+            const item = extremes[key];
+            if (pending) { dd.textContent = 'Loading…'; return; }
+            if (!item) { dd.textContent = '—'; return; }
+            dd.appendChild(el('span', 'tfa-extreme-name', textOrDash(item.name || item.id)));
+            const parts = [textOrDash(item.type), textOrDash(item.library_name)];
+            if (key === 'largest' || key === 'smallest') parts.push(formatBytes(item.size_bytes));
+            else if (key === 'longest' || key === 'shortest') parts.push(formatDuration(item.runtime_seconds));
+            else parts.push(formatDateOnly(item.date_created));
+            dd.appendChild(el('span', 'tfa-extreme-meta', parts.filter((p) => p && p !== '—').join(' · ')));
+        });
+        additionsHost.textContent = '';
+        if (pending) {
+            additionsHost.appendChild(el('p', 'tfa-chart-empty', 'Loading additions…'));
+        } else if (!data) {
+            additionsHost.appendChild(el('p', 'tfa-chart-empty', 'Additions unavailable.'));
         } else {
-            freshness.textContent = summaryPending ? 'Loading…' : '—';
+            const series = (data.additions || []).map((a) => ({
+                label: String(a.month || '').slice(5),
+                value: a.count || 0,
+                title: a.month + ': ' + formatNumber(a.count || 0) + ' item(s) added',
+            }));
+            renderColumnChart(additionsHost, series, { ariaLabel: 'Items added per month', emptyTitle: 'No items added in the last 12 months.' });
         }
-    }
-
-    function renderWorkers() {
-        workersBody.textContent = '';
-        if (state.workers.status === 'loading' || state.workers.status === 'idle') {
-            workersBody.appendChild(stateCell(7, 'Loading workers…'));
+        distributionHost.textContent = '';
+        if (pending) {
+            distributionHost.appendChild(el('p', 'tfa-chart-empty', 'Loading distributions…'));
             return;
         }
-        if (state.workers.status === 'error') {
-            workersBody.appendChild(stateCell(7, 'Workers unavailable.', 'Retry above to reload the worker snapshot.'));
+        if (!data) {
+            distributionHost.appendChild(el('p', 'tfa-chart-empty', 'Distributions unavailable.'));
             return;
         }
-        const workers = Array.isArray(state.workers.data && state.workers.data.workers) ? state.workers.data.workers : [];
-        if (workers.length === 0) {
-            workersBody.appendChild(stateCell(7, 'No workers reported', 'Transcode workers appear here when the scheduler exposes them.'));
+        const rows = (data.distributions && data.distributions[state.dimension]) || [];
+        if (!rows.length) {
+            distributionHost.appendChild(emptyState('No items for this dimension', 'Try another media type, library or dimension.'));
             return;
         }
-        workers.forEach((worker) => {
-            const tr = document.createElement('tr');
-            tr.setAttribute('data-tfa-worker', worker.id || '');
-            const id = el('span', 'tfa-mono tfa-strong', textOrDash(worker.id));
-            const kindText = textOrDash(worker.kind || 'unknown');
-            const kind = el('span', 'tfa-badge' + (worker.kind === 'local' ? ' running' : (worker.kind === 'remote' ? ' starting' : '')), kindText);
-            const capacity = worker.capacity || {};
-            const used = worker.used || {};
-            const reserved = worker.reserved || {};
-            const res = (r) => 'CPU ' + formatNumber(r.cpu || 0) + ' · GPU ' + formatNumber(r.gpu || 0);
-            tr.append(
-                cell('Worker', id),
-                cell('Kind', kind),
-                cell('Capacity', el('span', 'tfa-nowrap', res(capacity))),
-                cell('Used', el('span', 'tfa-nowrap', res(used))),
-                cell('Reserved', el('span', 'tfa-nowrap', res(reserved))),
-                cell('Running jobs', el('span', 'tfa-strong', formatNumber(worker.running_jobs || 0))),
-                cell('Finished jobs', el('span', 'tfa-strong', formatNumber(worker.finished_jobs || 0))),
-            );
-            workersBody.appendChild(tr);
-        });
-    }
-
-    function formatEventTitle(name) {
-        const raw = String(name || '').trim();
-        if (!raw) return 'Unknown event';
-        const words = raw.split('.').map((part) => part.replace(/[_-]+/g, ' ').trim()).filter(Boolean);
-        if (words.length === 0) return raw;
-        words[0] = words[0].charAt(0).toUpperCase() + words[0].slice(1);
-        return words.join(' ');
-    }
-
-    function humanizeReason(value) {
-        return String(value || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim().toLowerCase();
-    }
-
-    function transcodeMode(job) {
-        const video = String(job.video_codec || '');
-        const audio = String(job.audio_codec || '');
-        if (!video && !audio) return '';
-        if (video === 'none') return audio ? 'Audio only' : '';
-        if (video === 'copy' && audio === 'copy') return 'Remux (copy)';
-        if (video === 'copy' && audio) return 'Audio transcode';
-        if (video && audio === 'copy') return 'Video transcode';
-        if (video && audio) return 'Video + audio transcode';
-        if (video && video !== 'none') return video === 'copy' ? 'Video copy' : 'Video transcode';
-        return audio ? 'Audio transcode' : '';
-    }
-
-    function identityNodes(name, id) {
-        const nodes = [el('span', 'tfa-strong', textOrDash(name || id))];
-        if (name && id) nodes.push(el('span', 'tfa-meta', id));
-        return nodes;
-    }
-
-    function renderJobsBody() {
-        jobsBody.textContent = '';
-        if (state.jobs.status === 'loading' || state.jobs.status === 'idle') {
-            jobsBody.appendChild(stateCell(7, 'Loading jobs…'));
-            return;
-        }
-        if (state.jobs.status === 'error') {
-            jobsBody.appendChild(stateCell(7, 'Jobs unavailable.', 'Retry above to reload the transcode scheduler snapshot.'));
-            return;
-        }
-        const jobs = Array.isArray(state.jobs.data && state.jobs.data.jobs) ? state.jobs.data.jobs : [];
-        if (jobs.length === 0) {
-            jobsBody.appendChild(stateCell(7, 'No transcode jobs', 'Queued, starting and running transcode jobs appear here.'));
-            return;
-        }
-        jobs.forEach((job) => {
-            const tr = document.createElement('tr');
-            tr.setAttribute('data-tfa-job-key', job.key || '');
-            const stateName = textOrDash(job.state || 'unknown');
-            let badgeClass = 'tfa-badge';
-            if (stateName === 'running') badgeClass += ' running';
-            else if (stateName === 'starting') badgeClass += ' starting';
-            else if (stateName === 'finished') badgeClass += ' finished';
-            else if (stateName === 'failed') badgeClass += ' failed';
-            const ownerNodes = identityNodes(job.owner_name, job.owner);
-            ownerNodes.push(el('span', 'tfa-meta', 'Job ' + textOrDash(job.key)));
-            const itemNodes = identityNodes(job.item_name, job.item_id);
-            const modeNodes = [];
-            const mode = transcodeMode(job);
-            if (mode) modeNodes.push(el('span', 'tfa-strong', mode));
-            if (job.video_codec || job.audio_codec) {
-                modeNodes.push(el('span', 'tfa-meta', 'video ' + textOrDash(job.video_codec) + ' · audio ' + textOrDash(job.audio_codec)));
-            }
-            const reasons = Array.isArray(job.transcode_reasons) ? job.transcode_reasons.filter(Boolean).map(humanizeReason) : [];
-            if (reasons.length) modeNodes.push(el('span', 'tfa-meta', reasons.join(', ')));
-            if (modeNodes.length === 0) modeNodes.push(el('span', 'tfa-muted', '—'));
-            tr.append(
-                cell('Owner', ...ownerNodes),
-                cell('Item', ...itemNodes),
-                cell('Mode', ...modeNodes),
-                cell('Worker', el('span', 'tfa-mono', textOrDash(job.worker_id))),
-                cell('State', el('span', badgeClass, stateName)),
-                cell('Wait', el('span', 'tfa-nowrap', formatMs(job.wait_ms))),
-                cell('Run', el('span', 'tfa-nowrap', job.run_ms === null || job.run_ms === undefined ? '—' : formatMs(job.run_ms))),
-            );
-            jobsBody.appendChild(tr);
-        });
-    }
-
-    function renderOwnersBody() {
-        ownersBody.textContent = '';
-        if (state.jobs.status === 'loading' || state.jobs.status === 'idle') {
-            ownersBody.appendChild(stateCell(4, 'Loading owner quotas…'));
-            return;
-        }
-        if (state.jobs.status === 'error') {
-            ownersBody.appendChild(stateCell(4, 'Owner quotas unavailable.'));
-            return;
-        }
-        const owners = Array.isArray(state.jobs.data && state.jobs.data.owners) ? state.jobs.data.owners : [];
-        if (owners.length === 0) {
-            ownersBody.appendChild(stateCell(4, 'No owner quotas', 'Owners with active or queued transcode jobs appear here.'));
-            return;
-        }
-        owners.forEach((owner) => {
-            const tr = document.createElement('tr');
-            tr.setAttribute('data-tfa-owner', owner.owner || '');
-            const quota = owner.quota === null || owner.quota === undefined ? 'Unlimited' : formatNumber(owner.quota);
-            tr.append(
-                cell('Owner', ...identityNodes(owner.owner_name, owner.owner)),
-                cell('Active', el('span', 'tfa-strong', formatNumber(owner.active || 0))),
-                cell('Queued', el('span', 'tfa-strong', formatNumber(owner.queued || 0))),
-                cell('Quota', el('span', '', quota)),
-            );
-            ownersBody.appendChild(tr);
-        });
-    }
-
-    function renderJobs() {
-        jobStatMetrics.running.textContent = state.jobs.status === 'ok' && state.jobs.data && state.jobs.data.summary ? formatNumber(state.jobs.data.summary.running) : '—';
-        jobStatMetrics.starting.textContent = state.jobs.status === 'ok' && state.jobs.data && state.jobs.data.summary ? formatNumber(state.jobs.data.summary.starting) : '—';
-        jobStatMetrics.queued.textContent = state.jobs.status === 'ok' && state.jobs.data && state.jobs.data.summary ? formatNumber(state.jobs.data.summary.queued) : '—';
-        jobStatMetrics['finished-held'].textContent = state.jobs.status === 'ok' && state.jobs.data && state.jobs.data.summary ? formatNumber(state.jobs.data.summary.finished_held) : '—';
-        jobStatMetrics.owners.textContent = state.jobs.status === 'ok' && state.jobs.data && state.jobs.data.summary ? formatNumber(state.jobs.data.summary.owners) : '—';
-        let maxPerUser = '—';
-        if (state.jobs.status === 'ok' && state.jobs.data && state.jobs.data.summary) {
-            const max = state.jobs.data.summary.max_per_user;
-            maxPerUser = max === null || max === undefined ? 'Unlimited' : formatNumber(max);
-        }
-        jobStatMetrics['max-per-user'].textContent = maxPerUser;
-        const truncated = Boolean(state.jobs.status === 'ok' && state.jobs.data && state.jobs.data.truncated);
-        truncatedBox.hidden = !truncated;
-        renderJobsBody();
-        renderOwnersBody();
-    }
-
-    function eventTypeNames() {
-        const names = new Set();
-        const summary = state.summary.status === 'ok' ? state.summary.data : null;
-        if (summary) {
-            if (summary.event_counts && typeof summary.event_counts === 'object') {
-                Object.keys(summary.event_counts).forEach((name) => { if (name) names.add(name); });
-            }
-            if (Array.isArray(summary.recent_events)) {
-                summary.recent_events.forEach((ev) => { if (ev && ev.name) names.add(ev.name); });
-            }
-        }
-        state.events.items.forEach((ev) => { if (ev && ev.name) names.add(ev.name); });
-        if (state.events.filter) names.add(state.events.filter);
-        return Array.from(names).sort();
-    }
-
-    function syncEventFilterOptions() {
-        const names = eventTypeNames();
-        filterSelect.textContent = '';
-        const all = el('option', '', 'All events');
-        all.value = '';
-        filterSelect.appendChild(all);
-        names.forEach((name) => {
-            const option = el('option', '', formatEventTitle(name) + ' (' + name + ')');
-            option.value = name;
-            filterSelect.appendChild(option);
-        });
-        filterSelect.value = state.events.filter;
-        if (filterSelect.value !== state.events.filter) filterSelect.value = '';
-    }
-
-    function renderEvents() {
-        eventsBody.textContent = '';
-        loadMoreBtn.hidden = true;
-        loadMoreBtn.disabled = state.events.loadingMore;
-        loadMoreBtn.textContent = state.events.loadingMore ? 'Loading…' : 'Load more';
-        eventsStatus.textContent = '';
-        if (state.events.status === 'loading' || state.events.status === 'idle') {
-            eventsBody.appendChild(stateCell(7, 'Loading events…'));
-            eventsStatus.textContent = 'Loading events…';
-            return;
-        }
-        if (state.events.status === 'error' && state.events.items.length === 0) {
-            eventsBody.appendChild(stateCell(7, 'Events unavailable.', 'Retry above to reload recent telemetry events.'));
-            eventsStatus.textContent = '';
-            return;
-        }
-        if (state.events.items.length === 0) {
-            if (state.events.filter) {
-                eventsBody.appendChild(stateCell(7, 'No events match this filter', 'Choose another event type or refresh to load recent events.'));
-            } else {
-                eventsBody.appendChild(stateCell(7, 'No events recorded yet', 'Lifecycle events appear here as the server emits them.'));
-            }
-            eventsStatus.textContent = '';
-            return;
-        }
-        state.events.items.forEach((ev) => {
-            const tr = document.createElement('tr');
-            tr.setAttribute('data-tfa-event-seq', ev.seq === undefined || ev.seq === null ? '' : String(ev.seq));
-            tr.setAttribute('data-tfa-event-name', ev.name || '');
-            const resultNodes = [];
-            if (ev.result) resultNodes.push(el('span', 'tfa-badge', ev.result));
-            if (ev.reason) resultNodes.push(el('span', 'tfa-meta', ev.reason));
-            if (resultNodes.length === 0) resultNodes.push(el('span', 'tfa-muted', '—'));
-            const when = document.createElement('td');
-            when.setAttribute('data-label', 'Time');
-            const whenCell = el('div', 'tfa-cell');
-            whenCell.appendChild(timeEl(ev.at));
-            if (ev.seq !== undefined && ev.seq !== null) whenCell.appendChild(el('span', 'tfa-meta', '#' + ev.seq));
-            when.appendChild(whenCell);
-            const eventNodes = [el('span', 'tfa-strong', formatEventTitle(ev.name))];
-            const eventMeta = [ev.name, ev.description].filter(Boolean).join(' — ');
-            if (eventMeta) eventNodes.push(el('span', 'tfa-meta', eventMeta));
-            const nameCell = cell('Event', ...eventNodes);
-            const ownerCell = cell('Owner', ...identityNodes(ev.owner_name, ev.owner));
-            const itemCell = cell('Item', ...identityNodes(ev.item_name, ev.item_id));
-            const workerCell = cell('Worker', el('span', 'tfa-mono', textOrDash(ev.worker)));
-            const resultCell = cell('Result / reason', ...resultNodes);
-            const durationCell = cell('Duration', el('span', 'tfa-nowrap', formatMs(ev.duration_ms)));
-            tr.append(when, nameCell, ownerCell, itemCell, workerCell, resultCell, durationCell);
-            eventsBody.appendChild(tr);
-        });
-        const count = state.events.items.length;
-        eventsStatus.textContent = 'Showing ' + count + (count === 1 ? ' event' : ' events') + (state.events.nextCursor ? ' (more available)' : '');
-        loadMoreBtn.hidden = !state.events.nextCursor;
-        loadMoreBtn.disabled = state.events.loadingMore;
-    }
-
-    function bucketRows(hist) {
-        const buckets = Array.isArray(hist.buckets) ? hist.buckets : [];
-        const counts = Array.isArray(hist.counts) ? hist.counts : [];
-        const unit = hist.unit || 'ms';
-        const total = Math.max(buckets.length + 1, counts.length);
-        const rows = [];
-        for (let i = 0; i < total; i += 1) {
-            let label;
-            if (i < buckets.length) label = '≤ ' + formatNumber(buckets[i]) + ' ' + unit;
-            else if (buckets.length > 0) label = '> ' + formatNumber(buckets[buckets.length - 1]) + ' ' + unit;
-            else label = 'All';
-            rows.push({ label, count: Number(counts[i] || 0) });
-        }
-        return rows;
-    }
-
-    function renderHistogram() {
-        histCard.textContent = '';
-        if (state.histogram.status === 'loading' || state.histogram.status === 'idle') {
-            histCard.appendChild(el('p', 'tfa-muted', 'Loading job wait time…'));
-            return;
-        }
-        if (state.histogram.status === 'error') {
-            histCard.appendChild(el('p', 'tfa-muted', 'Wait-time data unavailable.'));
-            return;
-        }
-        const hist = state.histogram.data || {};
-        const unit = hist.unit || 'ms';
-        const count = Number(hist.count || 0);
-        const sum = Number(hist.sum || 0);
-        const head = el('div', 'tfa-histogram-head');
-        head.appendChild(el('p', 'tfa-histogram-title', 'Admission wait distribution (' + WAIT_METRIC + ')'));
-        histCard.appendChild(head);
-        const stats = el('dl', 'tfa-histogram-stats');
-        const countStat = el('div', 'tfa-histogram-stat');
-        countStat.appendChild(el('dt', '', 'Samples'));
-        const countValue = el('dd', '', formatNumber(count));
-        countValue.setAttribute('data-tfa-histogram-count', '1');
-        countStat.appendChild(countValue);
-        const sumStat = el('div', 'tfa-histogram-stat');
-        sumStat.appendChild(el('dt', '', 'Total wait'));
-        const sumValue = el('dd', '', formatMs(sum));
-        sumValue.setAttribute('data-tfa-histogram-sum', '1');
-        sumStat.appendChild(sumValue);
-        stats.append(countStat, sumStat);
-        histCard.appendChild(stats);
-
-        if (count === 0) {
-            const empty = el('div', 'tfa-empty');
-            empty.appendChild(el('p', 'tfa-empty-title', 'No wait-time samples recorded yet'));
-            empty.appendChild(el('p', '', 'Admission wait samples appear here after transcode jobs are queued.'));
-            histCard.appendChild(empty);
-            return;
-        }
-        const rows = bucketRows(hist);
-        const max = rows.reduce((m, row) => Math.max(m, row.count), 0);
+        const max = rows.reduce((m, row) => Math.max(m, Number(row.items || 0)), 0);
         const list = el('ol', 'tfa-bars');
-        list.setAttribute('aria-label', 'Admission wait buckets');
-        rows.forEach((row, index) => {
+        list.setAttribute('aria-label', 'Content distribution');
+        rows.forEach((row) => {
             const li = el('li', 'tfa-bar-row');
-            li.setAttribute('data-tfa-bucket', String(index));
-            li.setAttribute('aria-label', row.label + ': ' + row.count + (row.count === 1 ? ' sample' : ' samples'));
-            const label = el('span', 'tfa-bar-label', row.label);
+            li.setAttribute('data-tfa-dist-row', row.value || '');
+            li.title = textOrDash(row.value) + ': ' + formatNumber(row.items) + ' item(s), ' + formatBytes(row.bytes);
+            const label = el('span', 'tfa-bar-label', textOrDash(row.value));
             const track = el('span', 'tfa-bar-track');
             track.setAttribute('aria-hidden', 'true');
             const fill = el('span', 'tfa-bar-fill');
-            fill.style.width = (max > 0 ? Math.round((row.count / max) * 100) : 0) + '%';
+            fill.style.width = (max > 0 ? Math.round((Number(row.items || 0) / max) * 100) : 0) + '%';
             track.appendChild(fill);
-            const countSpan = el('span', 'tfa-bar-count', formatNumber(row.count));
-            countSpan.setAttribute('data-tfa-bucket-count', '1');
-            li.append(label, track, countSpan);
+            const count = el('span', 'tfa-bar-count', formatNumber(row.items));
+            li.append(label, track, count);
             list.appendChild(li);
         });
-        histCard.appendChild(list);
+        distributionHost.appendChild(list);
     }
-
-    // --- loaders ---
-
-    async function loadSummary() {
-        state.summary = { status: 'loading', data: null, error: null };
+    function renderExtreme(container, item, pending) {
+        container.textContent = '';
+        if (pending) { container.textContent = 'Loading…'; return; }
+        if (!item) { container.textContent = '—'; return; }
+        container.appendChild(el('span', 'tfa-extreme-name', textOrDash(item.name || item.id)));
+        container.appendChild(el('span', 'tfa-extreme-meta', [textOrDash(item.type), textOrDash(item.library_name), formatBytes(item.size_bytes)].filter((p) => p && p !== '—').join(' · ')));
+    }
+    function renderStorage() {
+        const data = state.storage.status === 'ok' ? state.storage.data : null;
+        const pending = state.storage.status === 'loading' || state.storage.status === 'idle';
+        storageMetrics.libraries.textContent = pick(data && Array.isArray(data.libraries) ? data.libraries.length : undefined, pending);
+        storageMetrics.items.textContent = pick(data && data.items, pending);
+        storageMetrics['total-bytes'].textContent = pick(data && data.total_bytes, pending, formatBytes);
+        renderExtreme(storageLargestDd, data && data.largest, pending);
+        renderExtreme(storageSmallestDd, data && data.smallest, pending);
+        storageBody.textContent = '';
+        if (pending) {
+            storageBody.appendChild(stateCell(9, 'Loading storage…'));
+            return;
+        }
+        if (!data || state.storage.status === 'error') {
+            storageBody.appendChild(stateCell(9, 'Storage data unavailable.'));
+            return;
+        }
+        const libs = Array.isArray(data.libraries) ? data.libraries : [];
+        if (libs.length === 0) {
+            storageBody.appendChild(stateCell(9, 'No libraries', 'Libraries appear here after they are created.'));
+            return;
+        }
+        libs.forEach((lib) => {
+            const tr = document.createElement('tr');
+            tr.setAttribute('data-tfa-storage-row', lib.id || '');
+            tr.append(
+                cell('Library', el('span', 'tfa-strong', textOrDash(lib.name))),
+                cell('Type', el('span', '', textOrDash(lib.collection_type))),
+                cell('Items', el('span', '', formatNumber(lib.items))),
+                cell('Movies', el('span', '', formatNumber(lib.movies))),
+                cell('Series', el('span', '', formatNumber(lib.series))),
+                cell('Episodes', el('span', '', formatNumber(lib.episodes))),
+                cell('Audio', el('span', '', formatNumber(lib.audio))),
+                cell('Watched', el('span', '', formatNumber(lib.watched_items))),
+                cell('Storage', el('span', '', formatBytes(lib.total_bytes))),
+            );
+            storageBody.appendChild(tr);
+        });
+    }
+    function renderStale() {
+        const stale = state.stale;
+        staleBody.textContent = '';
+        staleMoreBtn.hidden = true;
+        staleMoreBtn.disabled = stale.loadingMore;
+        staleMoreBtn.textContent = stale.loadingMore ? 'Loading…' : 'Load more';
+        staleStatus.textContent = '';
+        if (stale.status === 'loading' || stale.status === 'idle') {
+            staleBody.appendChild(stateCell(5, 'Loading stale media…'));
+            return;
+        }
+        if (stale.status === 'error' && stale.items.length === 0) {
+            staleBody.appendChild(stateCell(5, 'Stale media unavailable.', 'Retry above to reload stale media.'));
+            return;
+        }
+        if (stale.items.length === 0) {
+            staleBody.appendChild(stateCell(5, 'No stale media', 'Nothing matches in this library and period.'));
+            staleSummary.textContent = '0 stale items in the selected period.';
+            return;
+        }
+        staleSummary.textContent = 'Showing ' + stale.items.length + ' of ' + formatNumber(stale.total) + ' stale item(s).';
+        stale.items.forEach((item) => {
+            const tr = document.createElement('tr');
+            tr.setAttribute('data-tfa-stale-row', item.id || '');
+            const name = el('span', 'tfa-strong', textOrDash(item.name));
+            tr.append(
+                cell('Item', name, el('span', 'tfa-meta', item.id || '')),
+                cell('Type', el('span', '', textOrDash(item.type))),
+                cell('Library', el('span', '', textOrDash(item.library_name))),
+                cell('Size', el('span', 'tfa-nowrap', formatBytes(item.size_bytes))),
+                cell('Last played', el('span', '', item.never_played ? 'Never' : formatDateOnly(item.last_played_at))),
+            );
+            staleBody.appendChild(tr);
+        });
+        const more = stale.items.length < stale.total;
+        staleMoreBtn.hidden = !more;
+        staleStatus.textContent = 'Showing ' + stale.items.length + ' of ' + formatNumber(stale.total) + (more ? ' (more available)' : '');
+    }
+    function syncLibraryOptions() {
+        const data = state.storage.status === 'ok' ? state.storage.data : null;
+        const libs = data && Array.isArray(data.libraries) ? data.libraries : [];
+        const current = state.library;
+        librarySelect.textContent = '';
+        const all = el('option', '', 'All libraries');
+        all.value = '';
+        librarySelect.appendChild(all);
+        libs.forEach((lib) => {
+            const option = el('option', '', textOrDash(lib.name));
+            option.value = lib.id || '';
+            librarySelect.appendChild(option);
+        });
+        librarySelect.value = current;
+        if (librarySelect.value !== current) {
+            librarySelect.value = '';
+            state.library = '';
+        }
+    }
+    async function loadOverview() {
+        state.overview = { status: 'loading', data: null, error: null };
         setSectionError('overview', null);
         renderOverview();
         try {
-            const data = await apiGet('/analytics/summary');
-            state.summary = { status: 'ok', data, error: null };
-            syncEventFilterOptions();
+            const params = new URLSearchParams();
+            params.set('range', state.range);
+            if (state.library) params.set('library', state.library);
+            const data = await apiGet('/analytics/overview?' + params.toString());
+            state.overview = { status: 'ok', data, error: null };
         } catch (err) {
-            state.summary = { status: 'error', data: null, error: err };
+            state.overview = { status: 'error', data: null, error: err };
         }
-        setSectionError('overview', state.summary.error);
+        setSectionError('overview', state.overview.error);
         renderOverview();
         updateGlobalErrors();
     }
-
-    async function loadWorkers() {
-        state.workers = { status: 'loading', data: null, error: null };
-        setSectionError('workers', null);
-        renderWorkers();
-        renderOverview();
-        try {
-            const data = await apiGet('/transcode/workers');
-            state.workers = { status: 'ok', data, error: null };
-        } catch (err) {
-            state.workers = { status: 'error', data: null, error: err };
-        }
-        setSectionError('workers', state.workers.error);
-        renderWorkers();
-        renderOverview();
-        updateGlobalErrors();
-    }
-
-    async function loadJobs() {
-        state.jobs = { status: 'loading', data: null, error: null };
-        setSectionError('jobs', null);
-        renderJobs();
-        renderOverview();
-        try {
-            const data = await apiGet('/transcode/jobs');
-            state.jobs = { status: 'ok', data, error: null };
-        } catch (err) {
-            state.jobs = { status: 'error', data: null, error: err };
-        }
-        setSectionError('jobs', state.jobs.error);
-        renderJobs();
-        renderOverview();
-        updateGlobalErrors();
-    }
-
-    async function loadHistogram() {
-        state.histogram = { status: 'loading', data: null, error: null };
-        setSectionError('histogram', null);
-        renderHistogram();
-        try {
-            const data = await apiGet('/analytics/histograms/' + encodeURIComponent(WAIT_METRIC));
-            state.histogram = { status: 'ok', data, error: null };
-        } catch (err) {
-            state.histogram = { status: 'error', data: null, error: err };
-        }
-        setSectionError('histogram', state.histogram.error);
-        renderHistogram();
-        updateGlobalErrors();
-    }
-
-    async function loadEvents(reset) {
-        const seq = ++eventsSeq;
-        if (reset) {
-            state.events.items = [];
-            state.events.nextCursor = null;
-            state.events.error = null;
-            state.events.status = 'loading';
-            state.events.loadingMore = false;
-            setSectionError('events', null);
-        } else {
-            state.events.loadingMore = true;
-            state.events.error = null;
-            setSectionError('events', null);
-        }
-        renderEvents();
+    async function loadContent() {
+        state.content = { status: 'loading', data: null, error: null };
+        setSectionError('content', null);
+        renderContent();
         try {
             const params = new URLSearchParams();
-            params.set('limit', '50');
-            if (state.events.filter) params.set('type', state.events.filter);
-            if (!reset && state.events.nextCursor) params.set('cursor', state.events.nextCursor);
-            const data = await apiGet('/analytics/history?' + params.toString());
-            if (seq !== eventsSeq) return;
-            const incoming = Array.isArray(data.events) ? data.events : [];
-            if (reset) {
-                state.events.items = incoming;
-            } else {
-                const seen = new Set(state.events.items.map((ev) => ev.seq));
-                incoming.forEach((ev) => {
-                    if (!seen.has(ev.seq)) {
-                        seen.add(ev.seq);
-                        state.events.items.push(ev);
-                    }
-                });
-            }
-            state.events.nextCursor = data.next_cursor || null;
-            state.events.status = 'ok';
-            state.events.error = null;
-            state.events.loadingMore = false;
-            syncEventFilterOptions();
+            params.set('media_type', state.mediaType);
+            params.set('limit', '10');
+            if (state.library) params.set('library', state.library);
+            const data = await apiGet('/analytics/content?' + params.toString());
+            state.content = { status: 'ok', data, error: null };
         } catch (err) {
-            if (seq !== eventsSeq) return;
-            state.events.error = err;
-            state.events.loadingMore = false;
-            if (reset) state.events.status = 'error';
-            else state.events.status = 'ok';
+            state.content = { status: 'error', data: null, error: err };
         }
-        if (seq !== eventsSeq) return;
-        setSectionError('events', state.events.error);
-        renderEvents();
+        setSectionError('content', state.content.error);
+        renderContent();
         updateGlobalErrors();
     }
-
-    function retryEvents() {
-        if (state.events.items.length > 0 && state.events.nextCursor) loadEvents(false);
-        else loadEvents(true);
+    async function loadStorage() {
+        state.storage = { status: 'loading', data: null, error: null };
+        setSectionError('storage', null);
+        renderStorage();
+        try {
+            const data = await apiGet('/analytics/storage');
+            state.storage = { status: 'ok', data, error: null };
+        } catch (err) {
+            state.storage = { status: 'error', data: null, error: err };
+        }
+        syncLibraryOptions();
+        setSectionError('storage', state.storage.error);
+        renderStorage();
+        updateGlobalErrors();
     }
-
+    async function loadStale(reset) {
+        const seq = ++staleSeq;
+        if (reset) {
+            state.stale = { status: 'loading', data: null, items: [], total: 0, offset: 0, error: null, loadingMore: false };
+            setSectionError('stale', null);
+        } else {
+            state.stale.loadingMore = true;
+            state.stale.error = null;
+            setSectionError('stale', null);
+        }
+        renderStale();
+        try {
+            const params = new URLSearchParams();
+            params.set('days', state.staleDays);
+            params.set('limit', '50');
+            params.set('offset', String(reset ? 0 : state.stale.items.length));
+            if (state.library) params.set('library', state.library);
+            const data = await apiGet('/analytics/stale?' + params.toString());
+            if (seq !== staleSeq) return;
+            const incoming = Array.isArray(data.items) ? data.items : [];
+            if (reset) state.stale.items = incoming;
+            else {
+                const seen = new Set(state.stale.items.map((it) => it.id));
+                incoming.forEach((it) => { if (!seen.has(it.id)) { seen.add(it.id); state.stale.items.push(it); } });
+            }
+            state.stale.status = 'ok';
+            state.stale.data = data;
+            state.stale.total = Number(data.total || 0);
+            state.stale.offset = state.stale.items.length;
+            state.stale.error = null;
+            state.stale.loadingMore = false;
+        } catch (err) {
+            if (seq !== staleSeq) return;
+            state.stale.error = err;
+            state.stale.loadingMore = false;
+            if (reset) state.stale.status = 'error';
+            else state.stale.status = 'ok';
+        }
+        setSectionError('stale', state.stale.error);
+        renderStale();
+        updateGlobalErrors();
+    }
     async function refreshAll() {
         if (state.refreshing || noToken) return;
         state.refreshing = true;
@@ -1255,13 +1314,7 @@ function buildPage(view) {
         wrap.setAttribute('aria-busy', 'true');
         content.setAttribute('aria-busy', 'true');
         try {
-            await Promise.all([
-                loadSummary(),
-                loadWorkers(),
-                loadJobs(),
-                loadEvents(true),
-                loadHistogram(),
-            ]);
+            await Promise.all([loadOverview(), loadContent(), loadStorage(), loadStale(true)]);
             state.lastUpdated = new Date();
             renderLastUpdated();
         } finally {
@@ -1271,30 +1324,18 @@ function buildPage(view) {
             content.removeAttribute('aria-busy');
         }
     }
-
-    // --- auto-refresh and cleanup ---
-
     function stopTimer() {
-        if (autoTimer !== null) {
-            window.clearInterval(autoTimer);
-            autoTimer = null;
-        }
+        if (autoTimer !== null) { window.clearInterval(autoTimer); autoTimer = null; }
     }
-
     function scheduleTimer() {
         stopTimer();
         if (cleaned || noToken || !autoToggle.checked || document.hidden) return;
         const seconds = Math.max(5, Number(intervalSelect.value) || 10);
         autoTimer = window.setInterval(() => {
-            if (!view.isConnected) {
-                cleanup();
-                return;
-            }
-            if (document.hidden) return;
-            if (!state.refreshing) refreshAll();
+            if (!view.isConnected) { cleanup(); return; }
+            if (!document.hidden && !state.refreshing) refreshAll();
         }, seconds * 1000);
     }
-
     function updateAutoUi() {
         const on = autoToggle.checked;
         intervalSelect.disabled = !on || noToken;
@@ -1303,17 +1344,11 @@ function buildPage(view) {
         else autoStatus.textContent = 'Auto-refresh every ' + intervalSelect.value + ' s';
         scheduleTimer();
     }
-
-    function onVisibility() {
-        if (document.hidden) stopTimer();
-        else scheduleTimer();
-    }
-
+    function onVisibility() { if (document.hidden) stopTimer(); else scheduleTimer(); }
     function onHashChange() {
         const hash = window.location.hash || '';
         if (!view.isConnected || hash.indexOf('configurationpage?name=tinyfin-analytics') === -1) cleanup();
     }
-
     function cleanup() {
         if (cleaned) return;
         cleaned = true;
@@ -1322,21 +1357,46 @@ function buildPage(view) {
         window.removeEventListener('hashchange', onHashChange);
         if (activeCleanup === cleanup) activeCleanup = null;
     }
-
     autoToggle.addEventListener('change', updateAutoUi);
     intervalSelect.addEventListener('change', updateAutoUi);
     refreshBtn.addEventListener('click', () => { refreshAll(); });
-    filterSelect.addEventListener('change', () => {
-        state.events.filter = filterSelect.value;
-        loadEvents(true);
+    rangeSelect.addEventListener('change', () => { state.range = rangeSelect.value; loadOverview(); });
+    librarySelect.addEventListener('change', () => {
+        state.library = librarySelect.value;
+        loadOverview();
+        loadContent();
+        loadStale(true);
     });
-    loadMoreBtn.addEventListener('click', () => {
-        if (state.events.loadingMore || !state.events.nextCursor) return;
-        loadEvents(false);
+    contentMediaSelect.addEventListener('change', () => { state.mediaType = contentMediaSelect.value; loadContent(); });
+    dimensionSelect.addEventListener('change', () => { state.dimension = dimensionSelect.value; renderContent(); });
+    staleDaysSelect.addEventListener('change', () => { state.staleDays = staleDaysSelect.value; loadStale(true); });
+    staleMoreBtn.addEventListener('click', () => {
+        if (state.stale.loadingMore || state.stale.items.length >= state.stale.total) return;
+        loadStale(false);
+    });
+    exportContentBtn.addEventListener('click', () => {
+        const data = state.content.status === 'ok' ? state.content.data : null;
+        if (!data) return;
+        const rows = [['dimension', 'value', 'items', 'bytes']];
+        Object.keys(data.distributions || {}).forEach((dim) => {
+            (data.distributions[dim] || []).forEach((row) => rows.push([dim, row.value, row.items, row.bytes]));
+        });
+        downloadCsv('tinyfin-content.csv', rows);
+    });
+    exportStorageBtn.addEventListener('click', () => {
+        const data = state.storage.status === 'ok' ? state.storage.data : null;
+        if (!data) return;
+        const rows = [['library', 'collection_type', 'items', 'movies', 'series', 'episodes', 'audio', 'watched_items', 'total_bytes']];
+        (data.libraries || []).forEach((lib) => rows.push([lib.name, lib.collection_type, lib.items, lib.movies, lib.series, lib.episodes, lib.audio, lib.watched_items, lib.total_bytes]));
+        downloadCsv('tinyfin-storage.csv', rows);
+    });
+    exportStaleBtn.addEventListener('click', () => {
+        const rows = [['id', 'name', 'type', 'library_name', 'size_bytes', 'last_played_at', 'never_played']];
+        (state.stale.items || []).forEach((item) => rows.push([item.id, item.name, item.type, item.library_name, item.size_bytes, item.last_played_at || '', item.never_played]));
+        downloadCsv('tinyfin-stale.csv', rows);
     });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('hashchange', onHashChange);
-
     if (noToken) {
         content.hidden = true;
         signInBox.hidden = false;
@@ -1344,13 +1404,11 @@ function buildPage(view) {
         updateAutoUi();
         return cleanup;
     }
-
     updateAutoUi();
     renderOverview();
-    renderWorkers();
-    renderJobs();
-    renderEvents();
-    renderHistogram();
+    renderContent();
+    renderStorage();
+    renderStale();
     renderLastUpdated();
     refreshAll();
     return cleanup;

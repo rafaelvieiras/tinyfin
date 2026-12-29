@@ -23,6 +23,10 @@ func TestAnalyticsRoutesAuthScopesAndValidation(t *testing.T) {
 	userSess := sessionHeader(e.userT)
 	routes := []string{
 		"/v1/analytics/summary",
+		"/v1/analytics/overview",
+		"/v1/analytics/content",
+		"/v1/analytics/storage",
+		"/v1/analytics/stale",
 		"/v1/analytics/events",
 		"/v1/analytics/history",
 		"/v1/analytics/histograms/transcode.job.wait_ms",
@@ -71,7 +75,8 @@ func TestAnalyticsRoutesAuthScopesAndValidation(t *testing.T) {
 	for _, path := range []string{
 		"/v1/Analytics/summary", "/v1/analytics/summary/", "/v1/analytics/histograms",
 		"/v1/analytics/histograms/", "/v1/analytics/unknown", "/v1/transcode/workers/",
-		"/v1/Transcode/jobs",
+		"/v1/Transcode/jobs", "/v1/Analytics/overview", "/v1/analytics/content/",
+		"/v1/analytics/storage/", "/v1/analytics/stale/",
 	} {
 		status, _, raw := e.do(http.MethodGet, path, adminSess, nil)
 		if status != http.StatusNotFound || decodeProblem(t, raw).Code != CodeNotFound {

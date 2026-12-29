@@ -1,14 +1,8 @@
+import fs from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { login, TINYFIN_URL } from './fixtures';
 
 test.setTimeout(120_000);
-
-// Native analytics page and shell link (docs/24-telemetry-analytics.md,
-// docs/17-native-api.md) driven against a real unmodified jellyfin-web build.
-//
-// As in native-keys.spec.ts and native-plugins.spec.ts, the /v1 requests made
-// from the webpack dev-server origin are forwarded to Tinyfin, and the shell
-// script the production server injects into index.html is loaded explicitly.
 
 async function forwardV1(page: import('@playwright/test').Page, request: import('@playwright/test').APIRequestContext) {
 	await page.route('**/v1/**', async (route) => {
@@ -46,26 +40,29 @@ function json(route: import('@playwright/test').Route, status: number, body: unk
 	});
 }
 
-async function openAnalyticsFromDrawer(page: import('@playwright/test').Page) {
+async function openOverviewFromDrawer(page: import('@playwright/test').Page) {
 	await page.goto('/#/dashboard');
-	const drawerGroup = page.locator('[data-tinyfin-drawer]');
-	await expect(drawerGroup).toBeVisible({ timeout: 15_000 });
-	await expect(drawerGroup.getByRole('link', { name: 'API keys' })).toBeVisible();
-	await expect(drawerGroup.getByRole('link', { name: 'Plugins' })).toBeVisible();
-	const analyticsLink = drawerGroup.getByRole('link', { name: 'Analytics' });
-	await expect(analyticsLink).toBeVisible();
-	await analyticsLink.click();
+	const drawer = page.locator('[data-tinyfin-drawer]');
+	await expect(drawer).toBeVisible({ timeout: 15_000 });
+	await expect(drawer.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-expanded', 'true');
+	await expect(drawer.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'true');
+	await expect(drawer.getByRole('link', { name: 'API keys' })).toBeVisible();
+	await expect(drawer.getByRole('link', { name: 'Plugins' })).toBeVisible();
+	await expect(drawer.getByRole('link', { name: 'Transcoding' })).toBeVisible();
+	const overview = drawer.getByRole('link', { name: 'Overview' });
+	await expect(overview).toBeVisible();
+	await overview.click();
 	await expect(page).toHaveURL(/configurationpage\?name=tinyfin-analytics/);
 	await expect(page.getByRole('heading', { name: 'Analytics', level: 1, exact: true })).toBeVisible({ timeout: 15_000 });
-	await expect(analyticsLink).toHaveAttribute('aria-current', 'page');
-	return analyticsLink;
+	await expect(overview).toHaveAttribute('aria-current', 'page');
+	return overview;
 }
 
-test('native analytics: drawer link, real server empty state and mobile layout', async ({ page, request }) => {
+test('native analytics overview: three-level drawer, real server data and mobile layout', async ({ page, request }) => {
 	await login(page);
 	await forwardV1(page, request);
 	await injectShell(page, request);
-	await openAnalyticsFromDrawer(page);
+	await openOverviewFromDrawer(page);
 
 	await expect(page.locator('.tfa-wrap')).toBeVisible();
 	await expect(page.locator('[data-tfa-in-memory]')).toContainText('in memory');
@@ -74,396 +71,264 @@ test('native analytics: drawer link, real server empty state and mobile layout',
 	await expect(page.locator('[data-tfa-auto-interval]')).toBeDisabled();
 	await page.locator('[data-tfa-auto-refresh]').check();
 	await expect(page.locator('[data-tfa-auto-status]')).toContainText('every 10 s');
-	await expect(page.locator('[data-tfa-auto-interval]')).toBeEnabled();
 	await page.locator('[data-tfa-auto-refresh]').uncheck();
 	await expect(page.locator('[data-tfa-auto-status]')).toHaveText('Auto-refresh off');
 	await expect(page.locator('[data-tfa-updated]')).not.toHaveText('Never', { timeout: 15_000 });
 
-	// Against the real server the recorder starts with empty event/histogram
-	// windows and the scheduler has no jobs: the empty states are shown.
-	await expect(page.locator('[data-tfa-metric="invalid"]')).toHaveText('0', { timeout: 15_000 });
-	await expect(page.locator('[data-tfa-metric="running-jobs"]')).toHaveText('0');
-	await expect(page.locator('[data-tfa-metric="ring-capacity"]')).not.toHaveText('Loading…');
-	await expect(page.locator('[data-tfa-section="jobs"]')).toContainText('No transcode jobs', { timeout: 15_000 });
-	await expect(page.locator('[data-tfa-section="jobs"]')).toContainText('No owner quotas');
-	await expect(page.locator('[data-tfa-events-body]')).toContainText('No events recorded yet', { timeout: 15_000 });
-	await expect(page.locator('[data-tfa-histogram]')).toContainText('No wait-time samples recorded yet');
-	await expect(page.locator('[data-tfa-histogram-count]')).toHaveText('0');
-	await expect(page.locator('[data-tfa-histogram-sum]')).toHaveText('0 ms');
-	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+	// The e2eseed server has one movie library/item and no playback history.
+	await expect(page.locator('[data-tfa-metric="items"]')).toHaveText('1', { timeout: 15_000 });
+	await expect(page.locator('[data-tfa-metric="stale-items"]')).toHaveText('1');
+	await expect(page.locator('[data-tfa-metric="active-streams"]')).toHaveText('0');
+	await expect(page.locator('[data-tfa-metric="total-bytes"]')).not.toHaveText('—');
+	await expect(page.locator('[data-tfa-activity]')).toContainText('No playback activity in this range');
+	await expect(page.locator('[data-tfa-content-metric="movies"]')).toHaveText('1');
+	await expect(page.locator('[data-tfa-extreme="largest"]')).toContainText('Tinyfin E2E Sample');
+	await expect(page.locator('[data-tfa-additions] svg')).toBeVisible();
+	await expect(page.locator('[data-tfa-distribution] [data-tfa-dist-row]').first()).toBeVisible();
+	await expect(page.locator('[data-tfa-storage-row]')).toContainText('E2E Movies');
+	await expect(page.locator('[data-tfa-stale-row]')).toContainText('Tinyfin E2E Sample');
+	await expect(page.locator('[data-tfa-stale-row]')).toContainText('Never');
 
-	// Mobile width: no horizontal overflow and the page stays usable.
+	// Collapsing and reopening the Analytics group keeps the three-menu-level structure.
+	const drawer = page.locator('[data-tinyfin-drawer]');
+	await drawer.getByRole('button', { name: 'Analytics' }).click();
+	await expect(drawer.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-expanded', 'false');
+	await expect(drawer.getByRole('link', { name: 'Overview' })).toBeHidden();
+	await drawer.getByRole('button', { name: 'Analytics' }).click();
+	await expect(drawer.getByRole('link', { name: 'Overview' })).toBeVisible();
+
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.getByRole('heading', { name: 'Analytics', level: 1, exact: true })).toBeVisible();
-	await expect(page.locator('[data-tfa-section="jobs"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-section="stale"]')).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('native analytics: populated overview, workers, jobs, events filter, load more and histogram', async ({ page, request }) => {
+test('native analytics overview: populated sections, filters, CSV exports and pagination', async ({ page, request }) => {
 	await login(page);
-
-	const now = '2026-12-28T12:00:00Z';
-	let jobsTruncated = false;
-	const eventRequests: string[] = [];
+	const requests: string[] = [];
 	const authHeaders: string[] = [];
-
-	const summary = {
+	const now = '2026-12-28T12:00:00Z';
+	const overview = {
 		generated_at: now,
-		counters: { 'analytics.api.requests': 8, 'transcode.worker.errors': 0 },
-		gauges: { 'transcode.jobs.running': 1, 'transcode.jobs.queued': 1 },
-		histograms: {
-			'transcode.job.wait_ms': { count: 3, sum: 420, buckets: [1, 5, 10], counts: [0, 1, 1, 1] },
-		},
-		event_counts: { 'transcode.job.queued': 2, 'transcode.job.started': 1 },
-		invalid: 4,
-		ring: {
-			capacity: 512,
-			retained: 7,
-			oldest_event_at: '2026-12-28T11:50:00Z',
-			newest_event_at: '2026-12-28T11:59:30Z',
-		},
-		recent_events: [],
-	};
-	const workers = {
-		generated_at: now,
-		workers: [
-			{
-				id: 'local', kind: 'local',
-				capacity: { cpu: 8, gpu: 0 }, used: { cpu: 1, gpu: 0 }, reserved: { cpu: 2, gpu: 0 },
-				running_jobs: 1, finished_jobs: 3,
-			},
-			{
-				id: 'remote-gpu', kind: 'remote',
-				capacity: { cpu: 4, gpu: 2 }, used: { cpu: 2, gpu: 1 }, reserved: { cpu: 2, gpu: 1 },
-				running_jobs: 1, finished_jobs: 0,
-			},
+		range: { key: '24h', from: '2026-12-27T12:00:00Z', to: now },
+		sessions: 4, active_streams: 2, plays: 6, active_users: 3,
+		libraries: 2, items: 12, movies: 4, series: 2, episodes: 6, audio: 0,
+		total_bytes: 5 * 1024 * 1024, watched_items: 5, stale_items: 7, stale_days: 30,
+		transcode: { workers: 2, running: 1, starting: 0, queued: 2, finished_held: 1, failed: 1, rejected: 2 },
+		activity: [
+			{ period: '2026-12-28T10:00Z', plays: 3, active_users: 2 },
+			{ period: '2026-12-28T11:00Z', plays: 3, active_users: 1 },
+		],
+		warnings: [
+			{ code: 'transcode_queue_waiting', severity: 'info', message: '2 transcode request(s) waiting in the admission queue.' },
+			{ code: 'transcode_failures', severity: 'warning', message: '1 transcode failure(s) and 2 rejection(s) since server start.' },
 		],
 	};
-	const jobs = () => ({
-		generated_at: now,
-		jobs: [
-			{
-				key: 'job-1', owner: 'owner-admin', owner_name: 'Admin User',
-				item_id: 'item-42', item_name: 'Heavy Gear S01E02 · Episódio 2',
-				video_codec: 'copy', audio_codec: 'aac', transcode_reasons: ['AudioCodecNotSupported'],
-				worker_id: 'local', state: 'running',
-				cost: { cpu: 1, gpu: 0 },
-				enqueued_at: '2026-12-28T11:59:50Z', started_at: now, finished_at: null,
-				wait_ms: 120, run_ms: 4000,
-			},
-			{
-				key: 'job-2', owner: 'owner-guest', owner_name: 'Guest User',
-				item_id: 'item-43', item_name: 'Another Movie',
-				video_codec: 'h264', audio_codec: 'aac', transcode_reasons: ['VideoCodecNotSupported', 'AudioCodecNotSupported'],
-				worker_id: null, state: 'queued',
-				cost: { cpu: 1, gpu: 0 }, enqueued_at: '2026-12-28T11:59:59Z',
-				started_at: null, finished_at: null, wait_ms: 300, run_ms: null,
-			},
-		],
-		owners: [
-			{ owner: 'owner-admin', owner_name: 'Admin User', active: 1, queued: 0, quota: 3 },
-			{ owner: 'owner-guest', owner_name: 'Guest User', active: 0, queued: 1, quota: null },
-		],
-		summary: {
-			workers: 2, running: 1, starting: 0, queued: 1, finished_held: 2,
-			tracked: 3, owners: 2, max_per_user: 3,
+	const content = {
+		generated_at: now, media_type: 'all',
+		summary: { items: 12, movies: 4, series: 2, episodes: 6, audio: 0, total_bytes: 5 * 1024 * 1024, runtime_seconds: 36000, watched_items: 5, watched_percent: 41.67 },
+		extremes: {
+			largest: { id: 'big', name: 'Big Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 3 * 1024 * 1024, runtime_seconds: 7200 },
+			smallest: { id: 'small', name: 'Small Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 1000, runtime_seconds: 1800 },
+			longest: { id: 'big', name: 'Big Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 3 * 1024 * 1024, runtime_seconds: 7200 },
+			shortest: { id: 'small', name: 'Small Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 1000, runtime_seconds: 1800 },
+			newest: { id: 'small', name: 'Small Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 1000, date_created: now },
+			oldest: { id: 'big', name: 'Big Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 3 * 1024 * 1024, date_created: '2025-01-02T00:00:00Z' },
 		},
-		truncated: jobsTruncated,
+		distributions: {
+			resolution: [
+				{ value: '1920x1080', items: 9, bytes: 4 * 1024 * 1024 },
+				{ value: '1280x720', items: 3, bytes: 1024 * 1024 },
+			],
+			video_codec: [
+				{ value: 'h264', items: 10, bytes: 4 * 1024 * 1024 },
+				{ value: 'hevc', items: 2, bytes: 1024 * 1024 },
+			],
+		},
+		additions: Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, count: i < 6 ? 2 : 0 })),
+	};
+	const storage = {
+		generated_at: now, total_bytes: 5 * 1024 * 1024, items: 12,
+		libraries: [
+			{ id: 'lib-1', name: 'Movies', collection_type: 'movies', items: 4, movies: 4, series: 0, episodes: 0, audio: 0, total_bytes: 4 * 1024 * 1024, watched_items: 2 },
+			{ id: 'lib-2', name: 'TV', collection_type: 'tvshows', items: 8, movies: 0, series: 2, episodes: 6, audio: 0, total_bytes: 1024 * 1024, watched_items: 3 },
+		],
+		largest: { id: 'big', name: 'Big Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 3 * 1024 * 1024, runtime_seconds: 7200 },
+		smallest: { id: 'small', name: 'Small Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 1000, runtime_seconds: 1800 },
+	};
+	const stalePage = (offset: number) => ({
+		generated_at: now, days: 30, total: 3,
+		items: (offset === 0 ? [
+			{ id: 'small', name: 'Small Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 1000, last_played_at: null, never_played: true },
+			{ id: 'old', name: 'Old Movie', type: 'Movie', library_id: 'lib-1', library_name: 'Movies', size_bytes: 2000, last_played_at: '2025-01-01T00:00:00Z', never_played: false },
+		] : [
+			{ id: 'ep', name: 'Old Episode', type: 'Episode', library_id: 'lib-2', library_name: 'TV', size_bytes: 500, last_played_at: null, never_played: true },
+		]),
 	});
-	const ev = (seq: number, name: string, extra: Record<string, unknown> = {}) => ({
-		seq, name, at: '2026-12-28T11:59:0' + (seq % 10) + 'Z',
-		description: name === 'transcode.job.failed' ? 'A transcode worker or ffmpeg process failed.' : 'Lifecycle event description.',
-		owner: 'owner-admin', owner_name: 'Admin User', device_id: '', job_key: 'job-1', worker: 'local',
-		item_id: 'item-42', item_name: 'Heavy Gear S01E02 · Episódio 2', result: 'ok', reason: '', duration_ms: 120, ...extra,
-	});
-	const histogram = {
-		metric: 'transcode.job.wait_ms', unit: 'ms',
-		count: 3, sum: 420, buckets: [1, 5, 10], counts: [0, 1, 1, 1],
-	};
 
 	await page.route('**/v1/**', async (route) => {
 		const req = route.request();
 		const url = new URL(req.url());
 		const path = url.pathname;
+		requests.push(path + url.search);
 		authHeaders.push(req.headers()['authorization'] || '');
-		if (path === '/v1/analytics/summary') return json(route, 200, summary);
-		if (path === '/v1/transcode/workers') return json(route, 200, workers);
-		if (path === '/v1/transcode/jobs') return json(route, 200, jobs());
-		if (path === '/v1/analytics/histograms/transcode.job.wait_ms') return json(route, 200, histogram);
-		if (path === '/v1/analytics/history') {
-			eventRequests.push(url.pathname + url.search);
-			const params = url.searchParams;
-			const type = params.get('type');
-			const cursor = params.get('cursor');
-			if (type === 'transcode.job.queued') {
-				return json(route, 200, { events: [ev(12, 'transcode.job.queued', { result: '', reason: 'admitted', duration_ms: 0 })], next_cursor: null });
-			}
-			if (cursor === 'cursor-1') {
-				return json(route, 200, { events: [ev(14, 'transcode.job.failed', { result: 'failed', reason: 'worker start failed', duration_ms: 45 })], next_cursor: null });
-			}
-			return json(route, 200, {
-				events: [
-					ev(12, 'transcode.job.queued', { result: '', reason: 'admitted', duration_ms: 0 }),
-					ev(13, 'transcode.job.started', { result: 'ok', reason: '', duration_ms: 120 }),
-				],
-				next_cursor: 'cursor-1',
-			});
-		}
+		if (path === '/v1/analytics/overview') return json(route, 200, overview);
+		if (path === '/v1/analytics/content') return json(route, 200, content);
+		if (path === '/v1/analytics/storage') return json(route, 200, storage);
+		if (path === '/v1/analytics/stale') return json(route, 200, stalePage(Number(url.searchParams.get('offset') || 0)));
 		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
 	});
-
 	await injectShell(page, request);
-	await openAnalyticsFromDrawer(page);
+	await openOverviewFromDrawer(page);
 
-	// Every /v1 request used the stored MediaBrowser session credential, none
-	// put a token in the query string.
-	expect(authHeaders.length).toBeGreaterThan(0);
+	await expect(page.locator('[data-tfa-metric="active-streams"]')).toHaveText('2', { timeout: 15_000 });
+	await expect(page.locator('[data-tfa-metric="sessions"]')).toHaveText('4');
+	await expect(page.locator('[data-tfa-metric="plays"]')).toHaveText('6');
+	await expect(page.locator('[data-tfa-metric="watched-items"]')).toHaveText('5');
+	await expect(page.locator('[data-tfa-metric="stale-items"]')).toHaveText('7');
+	await expect(page.locator('[data-tfa-metric="transcode-running"]')).toHaveText('1');
+	await expect(page.locator('[data-tfa-metric="transcode-queued"]')).toHaveText('2');
+	await expect(page.locator('[data-tfa-warnings]')).toContainText('transcode_queue_waiting');
+	await expect(page.locator('[data-tfa-warnings]')).toContainText('transcode_failures');
+	await expect(page.locator('[data-tfa-activity] svg')).toBeVisible();
+	expect(await page.locator('[data-tfa-activity] rect[data-tfa-chart-index]').count()).toBe(2);
+	await expect(page.locator('[data-tfa-content-metric="items"]')).toHaveText('12');
+	await expect(page.locator('[data-tfa-content-metric="watched-percent"]')).toHaveText('41.67 %');
+	await expect(page.locator('[data-tfa-extreme="largest"]')).toContainText('Big Movie');
+	await expect(page.locator('[data-tfa-extreme="largest"]')).toContainText('3 MiB');
+	await expect(page.locator('[data-tfa-extreme="oldest"]')).toContainText('Big Movie');
+	await expect(page.locator('[data-tfa-additions] svg')).toBeVisible();
+	await expect(page.locator('[data-tfa-distribution] [data-tfa-dist-row]')).toContainText(['1920x1080', '1280x720']);
+	await expect(page.locator('[data-tfa-storage-row="lib-1"]')).toContainText('4 MiB');
+	await expect(page.locator('[data-tfa-storage-row="lib-2"]')).toContainText('TV');
+	await expect(page.locator('[data-tfa-storage-extreme="largest"]')).toContainText('Big Movie');
+	await expect(page.locator('[data-tfa-stale-row]')).toHaveCount(2, { timeout: 15_000 });
+	await expect(page.locator('[data-tfa-stale-row="old"]')).not.toContainText('Never');
+
+	// Filters are sent to the API and update the affected sections.
+	await page.locator('[data-tfa-range]').selectOption('7d');
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/overview?') && r.includes('range=7d'))).toBe(true);
+	await expect.poll(() => page.locator('[data-tfa-library] option').count()).toBeGreaterThan(1);
+	await page.locator('[data-tfa-library]').selectOption('lib-2');
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/overview?') && r.includes('library=lib-2'))).toBe(true);
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content?') && r.includes('library=lib-2'))).toBe(true);
+	await page.locator('[data-tfa-library]').selectOption('');
+	await page.locator('[data-tfa-content-media]').selectOption('movie');
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content?') && r.includes('media_type=movie'))).toBe(true);
+	await page.locator('[data-tfa-content-dimension]').selectOption('video_codec');
+	await expect(page.locator('[data-tfa-distribution] [data-tfa-dist-row]')).toContainText(['h264', 'hevc']);
+	await page.locator('[data-tfa-stale-days]').selectOption('90');
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/stale?') && r.includes('days=90'))).toBe(true);
+
+	// Stale Load more appends the next page.
+	await page.locator('[data-tfa-stale-more]').click();
+	await expect(page.locator('[data-tfa-stale-row]')).toHaveCount(3);
+	await expect(page.locator('[data-tfa-stale-row="ep"]')).toContainText('Old Episode');
+	await expect(page.locator('[data-tfa-stale-more]')).toBeHidden();
+
+	// Client-side CSV exports download real files.
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		page.locator('[data-tfa-export="content"]').click(),
+	]);
+	expect(download.suggestedFilename()).toBe('tinyfin-content.csv');
+	const csvPath = await download.path();
+	expect(csvPath).not.toBeNull();
+	const csvText = await fs.readFile(csvPath as string, 'utf8');
+	expect(csvText).toContain('dimension,value,items,bytes');
+	expect(csvText).toContain('video_codec,h264,10');
+	const [storageDownload] = await Promise.all([
+		page.waitForEvent('download'),
+		page.locator('[data-tfa-export="storage"]').click(),
+	]);
+	expect(storageDownload.suggestedFilename()).toBe('tinyfin-storage.csv');
+	const [staleDownload] = await Promise.all([
+		page.waitForEvent('download'),
+		page.locator('[data-tfa-export="stale"]').click(),
+	]);
+	expect(staleDownload.suggestedFilename()).toBe('tinyfin-stale.csv');
+
 	for (const header of authHeaders) {
 		expect(header).toContain('MediaBrowser');
 		expect(header).toContain('Token="');
 	}
-	for (const requested of eventRequests) {
+	for (const requested of requests) {
 		expect(requested).not.toMatch(/token|api_key|apikey/i);
 	}
 
-	// Overview cards.
-	await expect(page.locator('[data-tfa-metric="running-jobs"]')).toHaveText('1', { timeout: 15_000 });
-	await expect(page.locator('[data-tfa-metric="queued-jobs"]')).toHaveText('1');
-	await expect(page.locator('[data-tfa-metric="owners"]')).toHaveText('2');
-	await expect(page.locator('[data-tfa-metric="workers"]')).toHaveText('2');
-	await expect(page.locator('[data-tfa-metric="invalid"]')).toHaveText('4');
-	await expect(page.locator('[data-tfa-metric="ring-capacity"]')).toHaveText('512');
-	await expect(page.locator('[data-tfa-metric="ring-retained"]')).toHaveText('7');
-	await expect(page.locator('[data-tfa-metric="ring-freshness"]')).not.toHaveText('—');
-
-	// Workers table.
-	const localWorker = page.locator('[data-tfa-worker="local"]');
-	await expect(localWorker).toBeVisible();
-	await expect(localWorker).toContainText('local');
-	await expect(localWorker).toContainText('CPU 8');
-	await expect(localWorker).toContainText('CPU 2');
-	await expect(localWorker).toContainText('3');
-	const remoteWorker = page.locator('[data-tfa-worker="remote-gpu"]');
-	await expect(remoteWorker).toContainText('remote');
-	await expect(remoteWorker).toContainText('GPU 2');
-
-	// Jobs summary, rows and owner quotas.
-	await expect(page.locator('[data-tfa-job-summary="running"]')).toHaveText('1');
-	await expect(page.locator('[data-tfa-job-summary="starting"]')).toHaveText('0');
-	await expect(page.locator('[data-tfa-job-summary="queued"]')).toHaveText('1');
-	await expect(page.locator('[data-tfa-job-summary="finished-held"]')).toHaveText('2');
-	await expect(page.locator('[data-tfa-job-summary="owners"]')).toHaveText('2');
-	await expect(page.locator('[data-tfa-job-summary="max-per-user"]')).toHaveText('3');
-	const runningJob = page.locator('[data-tfa-job-key="job-1"]');
-	await expect(runningJob).toContainText('Admin User');
-	await expect(runningJob).toContainText('owner-admin');
-	await expect(runningJob).toContainText('Heavy Gear S01E02 · Episódio 2');
-	await expect(runningJob).toContainText('item-42');
-	await expect(runningJob).toContainText('Audio transcode');
-	await expect(runningJob).toContainText('audio codec not supported');
-	await expect(runningJob).toContainText('local');
-	await expect(runningJob).toContainText('running');
-	await expect(runningJob).toContainText('120 ms');
-	await expect(runningJob).toContainText('4000 ms');
-	const queuedJob = page.locator('[data-tfa-job-key="job-2"]');
-	await expect(queuedJob).toContainText('queued');
-	await expect(queuedJob).toContainText('300 ms');
-	await expect(page.locator('[data-tfa-owner="owner-admin"]')).toContainText('Admin User');
-	await expect(page.locator('[data-tfa-owner="owner-admin"]')).toContainText('owner-admin');
-	await expect(page.locator('[data-tfa-owner="owner-admin"]')).toContainText('3');
-	await expect(page.locator('[data-tfa-owner="owner-guest"]')).toContainText('Unlimited');
-	await expect(page.locator('[data-tfa-truncated]')).toBeHidden();
-
-	// Events: initial page, next_cursor Load more, then type filtering.
-	await expect(page.locator('[data-tfa-events-body] tr[data-tfa-event-seq]')).toHaveCount(2, { timeout: 15_000 });
-	const firstEventRow = page.locator('[data-tfa-event-seq="12"]');
-	await expect(firstEventRow).toContainText('Transcode job queued');
-	await expect(firstEventRow).toContainText('Admin User');
-	await expect(firstEventRow).toContainText('Heavy Gear S01E02 · Episódio 2');
-	await expect(firstEventRow).toContainText('Lifecycle event description.');
-	let eventsText = await page.locator('[data-tfa-events-body]').innerText();
-	expect(eventsText).not.toContain('undefined');
-	expect(eventsText).not.toContain('null');
-	await expect(page.locator('[data-tfa-events-status]')).toContainText('Showing 2 events');
-	const loadMore = page.locator('[data-tfa-action="load-more"]');
-	await expect(loadMore).toBeVisible();
-	await loadMore.click();
-	await expect(page.locator('[data-tfa-events-body] tr[data-tfa-event-seq]')).toHaveCount(3);
-	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('Transcode job failed');
-	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('transcode.job.failed');
-	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('A transcode worker or ffmpeg process failed.');
-	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('worker start failed');
-	await expect(page.locator('[data-tfa-event-seq="14"]')).toContainText('45 ms');
-	await expect(loadMore).toBeHidden();
-	expect(eventRequests.every((u) => u.startsWith('/v1/analytics/history'))).toBe(true);
-	expect(eventRequests.some((u) => u.includes('cursor=cursor-1'))).toBe(true);
-
-	const filter = page.locator('[data-tfa-event-filter]');
-	await expect(filter.locator('option')).toContainText(['All events', 'transcode.job.queued', 'transcode.job.started']);
-	await filter.selectOption('transcode.job.queued');
-	await expect(page.locator('[data-tfa-events-body] tr[data-tfa-event-seq]')).toHaveCount(1);
-	await expect(page.locator('[data-tfa-event-seq="12"]')).toContainText('transcode.job.queued');
-	await expect(page.locator('[data-tfa-events-body]')).toContainText('admitted');
-	await expect(loadMore).toBeHidden();
-	expect(eventRequests.some((u) => u.includes('type=transcode.job.queued'))).toBe(true);
-	await filter.selectOption('');
-	await expect(page.locator('[data-tfa-events-body] tr[data-tfa-event-seq]')).toHaveCount(2);
-
-	// Histogram: accessible CSS bars with bucket labels and counts plus numeric stats.
-	await expect(page.locator('[data-tfa-histogram-count]')).toHaveText('3');
-	await expect(page.locator('[data-tfa-histogram-sum]')).toHaveText('420 ms');
-	const buckets = page.locator('[data-tfa-bucket]');
-	await expect(buckets).toHaveCount(4);
-	await expect(buckets.nth(0)).toContainText('≤ 1 ms');
-	await expect(buckets.nth(0).locator('[data-tfa-bucket-count]')).toHaveText('0');
-	await expect(buckets.nth(1)).toContainText('≤ 5 ms');
-	await expect(buckets.nth(1).locator('[data-tfa-bucket-count]')).toHaveText('1');
-	await expect(buckets.nth(2)).toContainText('≤ 10 ms');
-	await expect(buckets.nth(3)).toContainText('> 10 ms');
-	await expect(buckets.nth(3)).toHaveAttribute('aria-label', /> 10 ms: 1 sample/);
-
-	// Truncated warning appears when the server signals truncation.
-	jobsTruncated = true;
-	await page.locator('[data-tfa-action="refresh"]').click();
-	await expect(page.locator('[data-tfa-truncated]')).toBeVisible({ timeout: 15_000 });
-	await expect(page.locator('[data-tfa-job-summary="running"]')).toHaveText('1');
-
-	// No horizontal overflow on mobile with populated tables.
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(page.locator('[data-tfa-job-key="job-1"]')).toBeVisible();
-
+	await expect(page.locator('[data-tfa-stale-row="ep"]')).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('native analytics: partial failure retry, summary retry and 403 forbidden state', async ({ page, request }) => {
+test('native analytics overview: partial failure retry, 403 and sign-in states', async ({ page, request }) => {
 	await login(page);
-
-	let jobsFail = true;
-	let summaryFail = false;
+	let overviewFail = true;
 	let forbidden = false;
-
-	const summary = {
+	const overview = {
 		generated_at: '2026-12-28T12:00:00Z',
-		counters: {},
-		gauges: { 'transcode.jobs.running': 5, 'transcode.jobs.queued': 2 },
-		histograms: {},
-		event_counts: { 'transcode.job.started': 5 },
-		invalid: 1,
-		ring: { capacity: 128, retained: 2, oldest_event_at: null, newest_event_at: null },
-		recent_events: [],
+		range: { key: '24h', from: '2026-12-27T12:00:00Z', to: '2026-12-28T12:00:00Z' },
+		sessions: 1, active_streams: 0, plays: 1, active_users: 1,
+		libraries: 1, items: 1, movies: 1, series: 0, episodes: 0, audio: 0,
+		total_bytes: 1000, watched_items: 0, stale_items: 1, stale_days: 30,
+		transcode: { workers: 1, running: 0, starting: 0, queued: 0, finished_held: 0, failed: 0, rejected: 0 },
+		activity: [], warnings: [],
 	};
-	const workers = {
-		generated_at: '2026-12-28T12:00:00Z',
-		workers: [{
-			id: 'local', kind: 'local',
-			capacity: { cpu: 4, gpu: 0 }, used: { cpu: 0, gpu: 0 }, reserved: { cpu: 0, gpu: 0 },
-			running_jobs: 0, finished_jobs: 0,
-		}],
+	const content = {
+		generated_at: '2026-12-28T12:00:00Z', media_type: 'all',
+		summary: { items: 1, movies: 1, series: 0, episodes: 0, audio: 0, total_bytes: 1000, runtime_seconds: 1800, watched_items: 0, watched_percent: 0 },
+		extremes: {}, distributions: {}, additions: [],
 	};
-	const jobs = {
-		generated_at: '2026-12-28T12:00:00Z',
-		jobs: [{
-			key: 'job-retry', owner: 'owner-admin', item_id: 'item-1', worker_id: 'local', state: 'running',
-			cost: { cpu: 1, gpu: 0 }, enqueued_at: '2026-12-28T11:59:59Z',
-			started_at: '2026-12-28T12:00:00Z', finished_at: null, wait_ms: 15, run_ms: 900,
-		}],
-		owners: [{ owner: 'owner-admin', active: 1, queued: 0, quota: 2 }],
-		summary: { workers: 1, running: 1, starting: 0, queued: 0, finished_held: 0, tracked: 1, owners: 1, max_per_user: 2 },
-		truncated: false,
+	const storage = {
+		generated_at: '2026-12-28T12:00:00Z', total_bytes: 1000, items: 1,
+		libraries: [{ id: 'lib-1', name: 'Movies', collection_type: 'movies', items: 1, movies: 1, series: 0, episodes: 0, audio: 0, total_bytes: 1000, watched_items: 0 }],
+		largest: null, smallest: null,
 	};
-	const events = {
-		events: [{
-			seq: 21, name: 'transcode.job.started', at: '2026-12-28T12:00:00Z',
-			owner: 'owner-admin', device_id: '', job_key: 'job-retry', worker: 'local',
-			item_id: 'item-1', result: 'ok', reason: '', duration_ms: 100,
-		}],
-		next_cursor: null,
-	};
-	const histogram = { metric: 'transcode.job.wait_ms', unit: 'ms', count: 1, sum: 15, buckets: [10], counts: [0, 1] };
-
+	const stale = { generated_at: '2026-12-28T12:00:00Z', days: 30, total: 0, items: [] };
 	await page.route('**/v1/**', async (route) => {
 		const url = new URL(route.request().url());
 		const path = url.pathname;
-		if (forbidden) {
-			return json(route, 403, { type: 'about:blank', title: 'Forbidden', status: 403, code: 'scope_not_grantable', detail: 'missing scope: system:read' });
+		if (forbidden) return json(route, 403, { type: 'about:blank', title: 'Forbidden', status: 403, code: 'scope_not_grantable', detail: 'missing scope: system:read' });
+		if (path === '/v1/analytics/overview') {
+			if (overviewFail) return json(route, 500, { title: 'Internal Server Error', status: 500, code: 'internal_error', detail: 'overview unavailable' });
+			return json(route, 200, overview);
 		}
-		if (path === '/v1/analytics/summary') {
-			if (summaryFail) return json(route, 500, { title: 'Internal Server Error', status: 500, code: 'internal_error', detail: 'summary unavailable' });
-			return json(route, 200, summary);
-		}
-		if (path === '/v1/transcode/workers') return json(route, 200, workers);
-		if (path === '/v1/transcode/jobs') {
-			if (jobsFail) return json(route, 500, { title: 'Internal Server Error', status: 500, code: 'internal_error', detail: 'jobs snapshot unavailable' });
-			return json(route, 200, jobs);
-		}
-		if (path === '/v1/analytics/history') return json(route, 200, events);
-		if (path === '/v1/analytics/histograms/transcode.job.wait_ms') return json(route, 200, histogram);
+		if (path === '/v1/analytics/content') return json(route, 200, content);
+		if (path === '/v1/analytics/storage') return json(route, 200, storage);
+		if (path === '/v1/analytics/stale') return json(route, 200, stale);
 		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
 	});
-
 	await injectShell(page, request);
-	await openAnalyticsFromDrawer(page);
+	await openOverviewFromDrawer(page);
 
-	// Jobs failure is isolated: overview falls back to summary gauges, workers
-	// and events still render, and the jobs section offers Retry.
-	const jobsError = page.locator('[data-tfa-error="jobs"]');
-	await expect(jobsError).toBeVisible({ timeout: 15_000 });
-	await expect(jobsError).toContainText('jobs snapshot unavailable');
-	await expect(page.locator('[data-tfa-metric="running-jobs"]')).toHaveText('5');
-	await expect(page.locator('[data-tfa-metric="workers"]')).toHaveText('1');
-	await expect(page.locator('[data-tfa-worker="local"]')).toBeVisible();
-	await expect(page.locator('[data-tfa-event-seq="21"]')).toBeVisible();
-	await expect(page.locator('[data-tfa-job-key="job-retry"]')).toHaveCount(0);
-	await expect(page.locator('[data-tfa-section="jobs"]')).toContainText('Jobs unavailable.');
-
-	jobsFail = false;
-	await jobsError.getByRole('button', { name: 'Retry' }).click();
-	await expect(jobsError).toBeHidden({ timeout: 15_000 });
-	await expect(page.locator('[data-tfa-job-key="job-retry"]')).toBeVisible();
-	await expect(page.locator('[data-tfa-job-summary="running"]')).toHaveText('1');
-
-	// Summary failure shows an overview error with Retry while the rest of
-	// the page stays populated.
-	summaryFail = true;
-	await page.locator('[data-tfa-action="refresh"]').click();
 	const overviewError = page.locator('[data-tfa-error="overview"]');
 	await expect(overviewError).toBeVisible({ timeout: 15_000 });
-	await expect(overviewError).toContainText('summary unavailable');
-	await expect(page.locator('[data-tfa-metric="invalid"]')).toHaveText('—');
-	await expect(page.locator('[data-tfa-worker="local"]')).toBeVisible();
-	await expect(page.locator('[data-tfa-event-seq="21"]')).toBeVisible();
-
-	summaryFail = false;
+	await expect(overviewError).toContainText('overview unavailable');
+	await expect(page.locator('[data-tfa-metric="items"]')).toHaveText('—');
+	await expect(page.locator('[data-tfa-content-metric="items"]')).toHaveText('1');
+	await expect(page.locator('[data-tfa-storage-row="lib-1"]')).toBeVisible();
+	await expect(page.locator('[data-tfa-stale-body]')).toContainText('No stale media');
+	overviewFail = false;
 	await overviewError.getByRole('button', { name: 'Retry' }).click();
 	await expect(overviewError).toBeHidden({ timeout: 15_000 });
-	await expect(page.locator('[data-tfa-metric="invalid"]')).toHaveText('1');
+	await expect(page.locator('[data-tfa-metric="items"]')).toHaveText('1');
 
-	// 403 forbidden: explicit banner and per-section permission errors, page
-	// chrome still present rather than a blank screen.
 	forbidden = true;
 	await page.locator('[data-tfa-action="refresh"]').click();
 	const forbiddenBanner = page.locator('[data-tfa-forbidden]');
 	await expect(forbiddenBanner).toBeVisible({ timeout: 15_000 });
-	await expect(forbiddenBanner).toContainText('Access denied');
 	await expect(forbiddenBanner).toContainText('system:read');
 	await expect(page.locator('[data-tfa-error="overview"]')).toContainText('Access denied (403)');
-	await expect(page.locator('[data-tfa-error="workers"]')).toContainText('Access denied (403)');
-	await expect(page.locator('[data-tfa-error="jobs"]')).toContainText('Access denied (403)');
-	await expect(page.locator('[data-tfa-error="events"]')).toContainText('Access denied (403)');
-	await expect(page.locator('[data-tfa-error="histogram"]')).toContainText('Access denied (403)');
-	await expect(page.getByRole('heading', { name: 'Analytics', level: 1, exact: true })).toBeVisible();
-	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+	await expect(page.locator('[data-tfa-error="content"]')).toContainText('Access denied (403)');
+	await expect(page.locator('[data-tfa-error="storage"]')).toContainText('Access denied (403)');
+	await expect(page.locator('[data-tfa-error="stale"]')).toContainText('Access denied (403)');
 });
 
-test('native analytics: sign-in state without a stored session token', async ({ page, request }) => {
+test('native analytics overview: sign-in state without stored session token', async ({ page, request }) => {
 	await login(page);
 	await injectShell(page, request);
 	await page.goto('/#/dashboard');
 	await expect(page.locator('[data-tinyfin-drawer]')).toBeVisible({ timeout: 15_000 });
-
-	// Hide the stored credentials only from the page controller while the
-	// client keeps its in-memory session, then navigate by hash so the web
-	// client renders the configuration page without a full reload.
 	await page.evaluate(() => {
 		const original = Storage.prototype.getItem;
 		Storage.prototype.getItem = function (key: string) {
@@ -476,7 +341,6 @@ test('native analytics: sign-in state without a stored session token', async ({ 
 	const signIn = page.locator('[data-tfa-state="sign-in"]');
 	await expect(signIn).toBeVisible();
 	await expect(signIn).toContainText('Sign in to view analytics');
-	await expect(signIn).toContainText('No signed-in session was found');
 	await expect(page.locator('[data-tfa-content]')).toBeHidden();
 	await expect(page.locator('[data-tfa-action="refresh"]')).toBeDisabled();
 });

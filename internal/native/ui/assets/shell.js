@@ -1,12 +1,29 @@
 // Tinyfin dashboard shell (docs/17-native-api.md). Our own MIT script injected
 // into the served index.html; it never edits jellyfin-web's files. It adds the
-// Tinyfin drawer group and the warning on the stock API keys page, re-applying
-// after client-side navigation because React replaces routed content.
+// Tinyfin drawer group (Tinyfin → Analytics → Overview/Transcoding and
+// Tinyfin → Advanced → API keys/Plugins) and the warning on the stock API keys
+// page, re-applying after client-side navigation because React replaces routed
+// content.
 
-const PAGES = [
-    { name: 'tinyfin-keys', label: 'API keys' },
-    { name: 'tinyfin-plugins', label: 'Plugins' },
-    { name: 'tinyfin-analytics', label: 'Analytics' },
+const SECTIONS = [
+    {
+        id: 'analytics',
+        label: 'Analytics',
+        icon: 'analytics',
+        pages: [
+            { name: 'tinyfin-analytics', label: 'Overview' },
+            { name: 'tinyfin-transcoding', label: 'Transcoding' },
+        ],
+    },
+    {
+        id: 'advanced',
+        label: 'Advanced',
+        icon: 'key',
+        pages: [
+            { name: 'tinyfin-keys', label: 'API keys' },
+            { name: 'tinyfin-plugins', label: 'Plugins' },
+        ],
+    },
 ];
 const KEYS_PAGE_NAME = 'tinyfin-keys';
 const PAGE_HASH = '#/configurationpage?name=' + encodeURIComponent(KEYS_PAGE_NAME);
@@ -15,7 +32,7 @@ const WARNING_FLAG = 'data-tinyfin-warning';
 const STYLE_ID = 'tinyfin-shell-style';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-let drawerOpen = true;
+const openGroups = { analytics: true, advanced: true };
 
 function ensureStyle() {
     if (document.getElementById(STYLE_ID)) return;
@@ -69,7 +86,7 @@ function ensureStyle() {
 .tinyfin-icon { flex: 0 0 auto; width: 20px; height: 20px; display: block; }
 .tinyfin-chevron { margin-left: auto; width: 18px; height: 18px; opacity: .75; transition: transform .15s ease; }
 .tinyfin-adv[aria-expanded="false"] .tinyfin-chevron { transform: rotate(-90deg); }
-.tinyfin-sublist { list-style: none; margin: 0; padding: 0 0 0 4px; }
+.tinyfin-sublist { list-style: none; margin: 0; padding: 0 0 4px 0; }
 .tinyfin-sublist[hidden] { display: none; }
 .tinyfin-link {
   display: flex;
@@ -77,10 +94,10 @@ function ensureStyle() {
   gap: 8px;
   min-height: 44px;
   box-sizing: border-box;
-  padding: 8px 16px 8px 42px;
+  padding: 8px 16px 8px 48px;
   border-left: 3px solid transparent;
   color: var(--tfk-muted);
-  font-size: .9rem;
+  font-size: .89rem;
   text-decoration: none;
 }
 .tinyfin-link:hover { background: rgba(128,128,128,.16); color: var(--tfk-fg); }
@@ -135,6 +152,14 @@ function keyIcon() {
     return svgIcon('M14.5 3a6.5 6.5 0 0 0-6.3 8.1L3 16.3V21h4.7l1.2-1.2v-2.1h2.1l1.5-1.5A6.5 6.5 0 1 0 14.5 3zm2.2 6.5a1.8 1.8 0 1 1 0-3.6 1.8 1.8 0 0 1 0 3.6z', 'tinyfin-icon');
 }
 
+function chartIcon() {
+    return svgIcon('M4 19h16v2H2V3h2v16zm4-2H6V9h2v8zm4 0h-2V5h2v12zm4 0h-2v-5h2v5zm4 0h-2V8h2v9z', 'tinyfin-icon');
+}
+
+function groupIcon(kind) {
+    return kind === 'analytics' ? chartIcon() : keyIcon();
+}
+
 function chevronIcon() {
     return svgIcon('M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z', 'tinyfin-chevron');
 }
@@ -155,50 +180,58 @@ function makeDrawerSection() {
     heading.textContent = 'Tinyfin';
     section.appendChild(heading);
 
-    const advItem = document.createElement('li');
-    advItem.className = 'tinyfin-adv-item';
-    const adv = document.createElement('button');
-    adv.type = 'button';
-    adv.className = 'tinyfin-adv';
-    adv.setAttribute('aria-expanded', String(drawerOpen));
-    adv.setAttribute('aria-controls', 'tinyfin-submenu');
-    adv.appendChild(keyIcon());
-    const advText = document.createElement('span');
-    advText.textContent = 'Advanced';
-    adv.appendChild(advText);
-    adv.appendChild(chevronIcon());
-    advItem.appendChild(adv);
-    section.appendChild(advItem);
+    SECTIONS.forEach((group) => {
+        const groupItem = document.createElement('li');
+        groupItem.className = 'tinyfin-adv-item';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'tinyfin-adv';
+        button.setAttribute('data-tinyfin-group', group.id);
+        button.setAttribute('aria-expanded', String(Boolean(openGroups[group.id])));
+        button.setAttribute('aria-controls', 'tinyfin-submenu-' + group.id);
+        button.appendChild(groupIcon(group.icon));
+        button.appendChild(el('span', '', group.label));
+        button.appendChild(chevronIcon());
+        groupItem.appendChild(button);
+        section.appendChild(groupItem);
 
-    const subItem = document.createElement('li');
-    const subList = document.createElement('ul');
-    subList.className = 'tinyfin-sublist';
-    subList.id = 'tinyfin-submenu';
-    subList.hidden = !drawerOpen;
-    PAGES.forEach((page) => {
-        const linkItem = document.createElement('li');
-        const link = document.createElement('a');
-        link.className = 'tinyfin-link';
-        link.href = '#/configurationpage?name=' + encodeURIComponent(page.name);
-        link.setAttribute('data-tinyfin-page', page.name);
-        const dot = document.createElement('span');
-        dot.className = 'tinyfin-link-dot';
-        dot.setAttribute('aria-hidden', 'true');
-        const label = document.createElement('span');
-        label.textContent = page.label;
-        link.append(dot, label);
-        linkItem.appendChild(link);
-        subList.appendChild(linkItem);
-    });
-    subItem.appendChild(subList);
-    section.appendChild(subItem);
+        const subItem = document.createElement('li');
+        const subList = document.createElement('ul');
+        subList.className = 'tinyfin-sublist';
+        subList.id = 'tinyfin-submenu-' + group.id;
+        subList.hidden = !openGroups[group.id];
+        group.pages.forEach((page) => {
+            const linkItem = document.createElement('li');
+            const link = document.createElement('a');
+            link.className = 'tinyfin-link';
+            link.href = '#/configurationpage?name=' + encodeURIComponent(page.name);
+            link.setAttribute('data-tinyfin-page', page.name);
+            const dot = document.createElement('span');
+            dot.className = 'tinyfin-link-dot';
+            dot.setAttribute('aria-hidden', 'true');
+            const label = document.createElement('span');
+            label.textContent = page.label;
+            link.append(dot, label);
+            linkItem.appendChild(link);
+            subList.appendChild(linkItem);
+        });
+        subItem.appendChild(subList);
+        section.appendChild(subItem);
 
-    adv.addEventListener('click', () => {
-        drawerOpen = !drawerOpen;
-        adv.setAttribute('aria-expanded', String(drawerOpen));
-        subList.hidden = !drawerOpen;
+        button.addEventListener('click', () => {
+            openGroups[group.id] = !openGroups[group.id];
+            button.setAttribute('aria-expanded', String(openGroups[group.id]));
+            subList.hidden = !openGroups[group.id];
+        });
     });
     return section;
+}
+
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
 }
 
 function placeSection(drawer, section) {
@@ -221,10 +254,21 @@ function syncActive(section) {
     const query = (window.location.hash || '').split('?')[1] || '';
     const params = new URLSearchParams(query);
     const current = params.get('name');
+    let activeGroup = '';
     section.querySelectorAll('[data-tinyfin-page]').forEach((link) => {
-        if (link.getAttribute('data-tinyfin-page') === current) link.setAttribute('aria-current', 'page');
-        else link.removeAttribute('aria-current');
+        if (link.getAttribute('data-tinyfin-page') === current) {
+            link.setAttribute('aria-current', 'page');
+            const list = link.closest('.tinyfin-sublist');
+            if (list && list.id.indexOf('tinyfin-submenu-') === 0) activeGroup = list.id.slice('tinyfin-submenu-'.length);
+        } else link.removeAttribute('aria-current');
     });
+    if (activeGroup && !openGroups[activeGroup]) {
+        openGroups[activeGroup] = true;
+        const button = section.querySelector('[data-tinyfin-group="' + activeGroup + '"]');
+        const list = document.getElementById('tinyfin-submenu-' + activeGroup);
+        if (button) button.setAttribute('aria-expanded', 'true');
+        if (list) list.hidden = false;
+    }
 }
 
 function ensureDrawer() {

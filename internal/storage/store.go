@@ -39,6 +39,7 @@ type Store interface {
 	PluginStore
 	SegmentStore
 	SettingStore
+	AnalyticsStore
 
 	// Tx runs fn against a Store bound to a single transaction: everything
 	// fn does through it commits or rolls back together. In scale mode a

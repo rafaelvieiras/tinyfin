@@ -102,13 +102,19 @@ upload/toggle/uninstall, repositories and catalog install/revisions with a
 local manifest server, and mocked failed/disabled/empty/error states with
 desktop and mobile overflow checks.
 
-## Analytics page (`native-analytics.spec.ts`)
+## Analytics pages (`native-analytics.spec.ts`, `native-transcoding.spec.ts`)
 
-`tests/native-analytics.spec.ts` drives the read-only analytics page
+`tests/native-analytics.spec.ts` drives the read-only Overview page
 (`docs/24-telemetry-analytics.md`, `docs/17-native-api.md`) against the same
-jellyfin-web build: the Tinyfin drawer group's Advanced -> Analytics link and
-`aria-current="page"`, the empty state from the real server's in-memory
-telemetry, mocked overview/workers/jobs/owner-quota/event/histogram responses,
-event-type filtering and `next_cursor` Load more, an endpoint error with Retry
-and partial failure isolation, the 403 forbidden message, the sign-in state
-when no session token is stored, and a mobile viewport overflow check.
+jellyfin-web build: the three-level Tinyfin → Analytics → Overview/Transcoding
+and Tinyfin → Advanced → API keys/Plugins drawer, Overview data against the real
+server, mocked overview/content/storage/stale responses, range/library/media
+type/dimension/stale filters, stale Load more pagination, client-side CSV
+downloads, partial failure with Retry, 403 forbidden, sign-in state and mobile
+overflow check.
+
+`tests/native-transcoding.spec.ts` drives the dedicated Transcoding page:
+drawer navigation and `aria-current="page"`, the real-server empty scheduler
+state, mocked workers/jobs/owner quotas/events with `next_cursor` Load more and
+event-type filtering, both wait and run histogram charts, failed/rejected KPI
+cards, truncation warning, Retry and 403 states, and mobile layout.
