@@ -35,7 +35,23 @@ const contentInsights = {
 	quality: {
 		snapshot_days: 3,
 		days: [
-			{ date: '2026-12-20', resolutions: [{ value: '1920x1080', items: 4 }, { value: '1280x720', items: 3 }], video_codecs: [{ value: 'h264', items: 5 }, { value: 'hevc', items: 2 }], profile_missing: false, libraries_with_profile: 2, libraries_without_profile: 0 },
+			{
+				date: '2026-12-20',
+				resolutions: [
+					{ value: '1920x1080', items: 4 },
+					{ value: '640x480', items: 3 },
+					{ value: '720x480', items: 2 },
+					{ value: '1280x720', items: 3 },
+					{ value: '1440x1080', items: 1 },
+					{ value: '960x720', items: 1 },
+					{ value: '720x540', items: 1 },
+					{ value: '512x384', items: 1 },
+				],
+				video_codecs: [{ value: 'h264', items: 5 }, { value: 'hevc', items: 2 }],
+				profile_missing: false,
+				libraries_with_profile: 2,
+				libraries_without_profile: 0,
+			},
 			{ date: '2026-12-21', resolutions: [{ value: '1920x1080', items: 5 }, { value: '1280x720', items: 2 }], video_codecs: [{ value: 'h264', items: 6 }, { value: 'hevc', items: 1 }], profile_missing: false, libraries_with_profile: 2, libraries_without_profile: 1 },
 			{ date: '2026-12-22', resolutions: [], video_codecs: [], profile_missing: true, libraries_with_profile: 0, libraries_without_profile: 1 },
 		],
@@ -183,6 +199,21 @@ test('native storage page: populated storage, growth/quality charts, artwork, fi
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.locator('[data-tfa-quality-day="2026-12-22"]')).toBeVisible();
 	await expectNoOverflow(page);
+	const resolutionCell = page.locator('[data-tfa-quality-day="2026-12-20"] td').nth(2);
+	await expect(resolutionCell).toHaveAttribute('data-label', 'Resolution profile');
+	const resolutionLayout = await resolutionCell.evaluate((td) => {
+		const cell = td.querySelector('.tfa-cell');
+		if (!cell) return { ok: false, reason: 'missing .tfa-cell' };
+		const tdRect = td.getBoundingClientRect();
+		const cellRect = cell.getBoundingClientRect();
+		return {
+			ok: cellRect.left >= tdRect.left - 0.5 && cellRect.right <= tdRect.right + 0.5 &&
+				td.scrollWidth <= td.clientWidth + 1 && cell.scrollWidth <= cell.clientWidth + 1,
+			td: { left: tdRect.left, right: tdRect.right, scrollWidth: td.scrollWidth, clientWidth: td.clientWidth },
+			cell: { left: cellRect.left, right: cellRect.right, scrollWidth: cell.scrollWidth, clientWidth: cell.clientWidth },
+		};
+	});
+	expect(resolutionLayout.ok, JSON.stringify(resolutionLayout)).toBe(true);
 });
 
 test('native storage page: empty, insufficient snapshots, partial retry and 403 states', async ({ page, request }) => {

@@ -388,8 +388,8 @@ function buildStoragePage(common, view) {
             tr.append(
                 cell('Date', el('span', 'tfa-strong', textOrDash(day.date))),
                 cell('Profile', ...profileNodes),
-                cell('Resolution', resolutionNode),
-                cell('Video codec', codecNode),
+                cell('Resolution profile', resolutionNode),
+                cell('Video codec profile', codecNode),
             );
             insightsQualityBody.appendChild(tr);
         });
