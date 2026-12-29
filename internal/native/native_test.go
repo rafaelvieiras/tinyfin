@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/bandwidth"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/scopes"
@@ -80,6 +81,9 @@ type nativeTestEnv struct {
 	rec     *telemetry.Recorder
 	// transcodeFn answers /v1/transcode/* in tests; nil serves an empty snapshot.
 	transcodeFn func() transcode.SchedulerSnapshot
+	// bandwidthFn answers /v1/analytics/bandwidth and devices live telemetry;
+	// nil serves the documented empty snapshot.
+	bandwidthFn func() bandwidth.Snapshot
 }
 
 func newNativeEnv(t *testing.T) *nativeTestEnv {
@@ -131,6 +135,12 @@ func newNativeEnv(t *testing.T) *nativeTestEnv {
 				return env.transcodeFn()
 			}
 			return transcode.SchedulerSnapshot{GeneratedAt: clock.now().UTC()}
+		},
+		BandwidthSnapshot: func() bandwidth.Snapshot {
+			if env.bandwidthFn != nil {
+				return env.bandwidthFn()
+			}
+			return bandwidth.EmptySnapshot(clock.now().UTC())
 		},
 	})
 	env.srv = srv

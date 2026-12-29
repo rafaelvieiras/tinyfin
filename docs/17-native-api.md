@@ -5,9 +5,9 @@ what unchanged clients speak. The native surface below is the first Tinyfin feat
 reference server has no equivalent for. It lives on its own prefix, in its own package, and never
 changes a compatibility response.
 
-Decision records: **D17** and **D26** in [`00-decision-log.md`](00-decision-log.md).
-Divergences (category C, no reference equivalent): **DIV-53** to **DIV-55** and
-**DIV-65** in [`13-divergences.md`](13-divergences.md).
+Decision records: **D17**, **D26** and **D29** in [`00-decision-log.md`](00-decision-log.md).
+Divergences (category C, no reference equivalent): **DIV-53** to **DIV-55**,
+**DIV-65** and **DIV-67** in [`13-divergences.md`](13-divergences.md).
 
 ## Shape and boundaries
 
@@ -89,7 +89,7 @@ Twelve scopes, `resource:action`. `internal/scopes` is the single list both pack
 | `sessions:control` | session commands, remote control, device options, device deletion | only with `EnableRemoteControlOfOtherUsers` |
 | `users:read` | user listing and detail | administrators only |
 | `users:write` | create/modify/delete users, policy, password, user images | administrators only |
-| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics overview/content/storage/stale/summary/events/histograms, transcode workers/jobs | administrators only |
+| `system:read` | server info (private), server configuration, scheduled tasks, logs, activity log, plugins/packages/repositories lists, plugin registry/repositories/catalog/settings, backups, environment browser, configuration pages, analytics overview/content/storage/stale/bandwidth/devices/alerts/summary/events/histograms, transcode workers/jobs | administrators only |
 | `system:write` | server configuration, task control, backup operations | administrators only |
 | `keys:read` | list and inspect native keys, usage trail | yes |
 | `keys:write` | create, rename, narrow, rotate, revoke native keys | yes |
@@ -174,6 +174,9 @@ credential holds `keys:write` (or `keys:read` for reads); `/v1/meta` and `/v1/me
 | `GET` | `/v1/analytics/content` | `system:read` | content summary, extremes, monthly additions and top distributions per dimension |
 | `GET` | `/v1/analytics/storage` | `system:read` | storage totals, per-library summaries and largest/smallest items |
 | `GET` | `/v1/analytics/stale` | `system:read` | paged stale media (never played or last played before `days`) |
+| `GET` | `/v1/analytics/bandwidth` | `system:read` | live per-session bandwidth, combined current/peak bitrate and bitrate-band counts (in memory) |
+| `GET` | `/v1/analytics/devices` | `system:read` | device roster/health, client platform counts, codec matrix and transcode hotspots |
+| `GET` | `/v1/analytics/alerts` | `system:read` | threshold-only read-only alerts from telemetry and scheduler snapshots |
 | `GET` | `/v1/analytics/summary` | `system:read` | recorder snapshot: counters, gauges, histograms, event counts, ring window and bounded recent events |
 | `GET` | `/v1/analytics/events` (alias `/v1/analytics/history`) | `system:read` | bounded, filterable, cursor-paginated recent events |
 | `GET` | `/v1/analytics/histograms/{metric}` | `system:read` | one registered histogram metric |
@@ -225,13 +228,14 @@ name for the same owner is `409 conflict`. The `201` body is the key object belo
 
 ## Analytics and transcode read API
 
-Five read-only admin routes expose the in-process telemetry recorder and the
-transcode scheduler snapshot ([`24`](24-telemetry-analytics.md), **D26**,
-**DIV-65**). They require `system:read`, so an administrator session and a
+Read-only admin routes expose the in-process telemetry recorder, the
+transcode scheduler snapshot and the live bandwidth tracker
+([`24`](24-telemetry-analytics.md), **D26**, **D27**, **D29**). They require
+`system:read`, so an administrator session and a
 native key holding `system:read` are allowed and a non-administrator session
-gets `403 scope_not_grantable`. All five are `GET` only (any other method is
-`405 method_not_allowed` with `Allow: GET`) and, like every `/v1` path, exact
-and case-sensitive. Every authenticated request that reaches a handler
+gets `403 scope_not_grantable`. Every route in this section is `GET` only (any
+other method is `405 method_not_allowed` with `Allow: GET`) and, like every
+`/v1` path, exact and case-sensitive. Every authenticated request that reaches a handler
 increments the registered `analytics.api.requests` counter.
 
 Responses use stable snake_case keys, empty arrays are `[]` (never `null`) and
@@ -475,6 +479,173 @@ when no user has marked it played or its latest played date is before
 never_played}` (never-played first, then oldest played, then largest); an
 empty page has `items: []`.
 
+### `GET /v1/analytics/bandwidth`
+
+Live per-session media bandwidth from the bounded in-process tracker
+(`internal/bandwidth`, **D29**). The tracker resets on restart and keeps at
+most 256 sessions, each with a ten-second sliding window of one-second buckets
+and a 30-second idle TTL. Bytes counted are successful (`2xx`/`206`) media
+response bodies only: HLS segments (local or proxied from a remote worker),
+progressive video/audio transcodes, direct video/audio streams and proxied
+remote streams. Error responses are never counted and the response bytes and
+status are unmodified.
+
+Query parameter: `limit` (default 100, integer 1..500) bounds the `sessions`
+array; `active_sessions`, `combined_bitrate_bps` and `bitrate_bands` still
+describe every active session. Invalid `limit` is `400 validation`.
+
+```json
+{
+  "sampled_at": "2026-12-28T12:00:00Z",
+  "window_seconds": 10, "idle_ttl_seconds": 30,
+  "active_sessions": 2,
+  "combined_bitrate_bps": 9500000,
+  "peak_combined_bitrate_bps": 12000000,
+  "bitrate_bands": [
+    {"key": "under_2_mbps", "label": "Under 2 Mbps", "min_bps": 0, "max_bps": 2000000, "sessions": 0},
+    {"key": "2_to_5_mbps", "label": "2-5 Mbps", "min_bps": 2000000, "max_bps": 5000000, "sessions": 1},
+    {"key": "5_to_10_mbps", "label": "5-10 Mbps", "min_bps": 5000000, "max_bps": 10000000, "sessions": 1},
+    {"key": "10_to_20_mbps", "label": "10-20 Mbps", "min_bps": 10000000, "max_bps": 20000000, "sessions": 0},
+    {"key": "over_20_mbps", "label": "20 Mbps and above", "min_bps": 20000000, "max_bps": null, "sessions": 0}
+  ],
+  "sessions": [
+    {
+      "play_session_id": "ps-1", "device_id": "device-1", "device_name": "Living Room",
+      "item_id": "item-id", "item_name": "Heavy Gear S01E02 · Episódio 2",
+      "owner": "user-id", "owner_name": "admin", "kind": "hls",
+      "bytes": 8125000, "bitrate_bps": 6500000, "peak_bitrate_bps": 6500000,
+      "started_at": "2026-12-28T11:59:55Z", "last_activity": "2026-12-28T12:00:00Z"
+    }
+  ],
+  "truncated": false
+}
+```
+
+`sessions` is ordered by current bitrate descending, then cumulative bytes
+descending, then play session/device/item id. Bitrate bands cover all active
+sessions; a session with zero bytes in the trailing window is counted in
+`under_2_mbps` until its idle TTL expires. The stream key prefers the
+request's `PlaySessionId` (case-insensitive), then `DeviceId`, then one
+bounded `unattributed` entry; ids are truncated to 128 characters. `kind` is
+`hls`, `progressive`, `direct`, `remote` or `unknown`. `device_name`,
+`item_name` and `owner_name` are resolved from the current session/device,
+catalog and user records when possible and omitted when not. No credentials,
+tokens, media/playlist paths, request bodies or IP addresses are exposed. An
+empty tracker answers `active_sessions: 0`, zero bitrates, five zeroed bands
+and `sessions: []`.
+
+### `GET /v1/analytics/devices`
+
+Device roster and deterministic health from existing `devices` (including the
+per-device custom name), durable `sessions`, the bounded recent slice of
+`activity_log`, the current in-process live bandwidth snapshot and the current
+transcode scheduler snapshot. It never returns `RemoteEndPoint` IPs, tokens or
+media paths.
+
+Query parameters: `limit` (default 100, integer 1..500) bounds `devices`,
+`platforms`, `codec_matrix` and `transcode_hotspots`; `activity_days` (default
+7, integer 1..90) sets the activity-log lookback. Both are validated with
+`400 validation`.
+
+```json
+{
+  "generated_at": "2026-12-28T12:00:00Z",
+  "activity_days": 7, "activity_entries": 2,
+  "total": 3, "truncated": false,
+  "devices": [
+    {
+      "device_id": "dev-tv", "name": "Living Room TV",
+      "app_name": "Jellyfin Web", "app_version": "10.10.0", "client": "Jellyfin Web",
+      "platform": "Jellyfin Web",
+      "last_user_id": "user-id", "last_user_name": "admin",
+      "last_activity": "2026-12-28T11:50:00Z", "has_session": true,
+      "active_streams": 1, "streaming_bytes": 5000000, "bitrate_bps": 4000000,
+      "recent_activity_count": 2, "recent_activity_at": "2026-12-28T11:00:00Z",
+      "health_score": 100,
+      "health": {
+        "score": 100,
+        "components": [
+          {"key": "recency", "label": "Activity recency", "score": 30, "max": 30, "detail": "..."},
+          {"key": "session", "label": "Session", "score": 20, "max": 20, "detail": "..."},
+          {"key": "stream", "label": "Live stream", "score": 20, "max": 20, "detail": "..."},
+          {"key": "activity_log", "label": "Activity log", "score": 20, "max": 20, "detail": "..."},
+          {"key": "metadata", "label": "Identity metadata", "score": 10, "max": 10, "detail": "..."}
+        ]
+      }
+    }
+  ],
+  "platforms": [{"platform": "Jellyfin Web", "devices": 1, "sessions": 1, "active_streams": 1}],
+  "codec_matrix": [{"video_codec": "h264", "audio_codec": "aac", "active_streams": 1, "devices": 1, "items": 1}],
+  "transcode_hotspots": [{"reason": "AudioCodecNotSupported", "video_codec": "copy", "audio_codec": "aac", "jobs": 1}]
+}
+```
+
+Health score is deterministic and sums five components to 0..100:
+
+| Component | Max | Rule |
+|---|---|---|
+| `recency` | 30 | `last_activity` = latest of the device row's `DateLastActivity` and its session's `LastActivityDate`; ≤1 h = 30, ≤24 h = 22, ≤7 d = 14, ≤30 d = 7, otherwise 0. |
+| `session` | 20 | 20 when a durable session record or active stream exists; 10 for a durable device record without a session; otherwise 0. |
+| `stream` | 20 | 20 when an active tracked stream has a current bitrate > 0; 12 when an active stream has zero current bitrate; 8 when a session exists with no active stream; otherwise 0. |
+| `activity_log` | 20 | 20 when the device's last user has ≥1 activity-log row in the lookback and the newest is within 24 h; 12 when there are rows only older than 24 h; otherwise 0. The activity log carries no `DeviceId`, so this signal is user-scoped and documented as such. |
+| `metadata` | 10 | +3 non-empty name, +3 app/client name, +2 app version, +2 both last user id and name. |
+
+`devices` is ordered by `health_score` descending, `last_activity`
+descending, then `device_id` ascending. `name` prefers the custom device name,
+then the session device name, then the durable device name; `app_name` and
+`platform` prefer the session `Client`, then the device `AppName` (missing
+platforms group as `unknown`). `total` is the roster size before `limit`;
+`truncated` is true when any array was cut. `platforms` counts each roster
+device by platform and orders by device count descending, then platform name.
+`codec_matrix` derives source codecs from the catalog `MediaStreams` (first
+video and first audio stream) of items referenced by live bandwidth sessions;
+missing items/codecs report `unknown`, and rows are ordered by active streams
+descending, then video/audio codec. `transcode_hotspots` aggregates the
+scheduler snapshot's tracked and queued jobs by transcode reason and target
+video/audio codec (each job counts once per distinct reason; a job with no
+reason uses `unspecified`; rows order by job count descending, then reason,
+video, audio). Because Phase 2 has no persisted transcode history, both lists
+describe only currently tracked/live work and reset when the process restarts.
+`activity_entries` is the total number of activity-log rows in the lookback
+window; per-device `recent_activity_count` is computed from at most the newest
+500 rows, and `activity_log` health uses the same bounded slice. An empty
+database answers `total: 0` and empty arrays for `devices`, `platforms`,
+`codec_matrix` and `transcode_hotspots`.
+
+### `GET /v1/analytics/alerts`
+
+Threshold-only read-only alerts from the telemetry snapshot and the scheduler
+snapshot. It performs no mutation, notification or persistence; repeated
+calls return the same alerts for the same state and only increment
+`analytics.api.requests`. Optional query thresholds are validated (`400
+validation` on malformed/out-of-range values) and echoed in `thresholds`:
+
+| Parameter | Default | Range | Alert |
+|---|---|---|---|
+| `max_queue` | 5 | integer 0..10000 | `transcode_queue_depth` when scheduler `summary.queued > max_queue` |
+| `failure_ratio` | 0.25 | number 0..1 | `transcode_failure_ratio` when `transcode.job.failed / (finished + failed) > failure_ratio` (0..1, rounded to 4 places) |
+| `wait_p95_ms` | 5000 | integer 0..3600000 | `transcode_wait_p95` when the `transcode.job.wait_ms` histogram bucket p95 estimate exceeds the threshold (`ms`) |
+| `capacity_pct` | 90 | number 0..100 | `transcode_capacity_utilization` when the larger of total reserved CPU% and GPU% across workers with positive capacity exceeds the threshold |
+| `invalid_events` | 0 | integer 0..1000000 | `telemetry_invalid_events` when the recorder `invalid` count exceeds the threshold |
+
+`transcode_no_workers` (severity `critical`, value = pending running +
+starting + queued jobs, threshold 0, unit `jobs`) fires when the scheduler
+reports zero workers while at least one job is pending. Alerts are ordered by
+`code` ascending; each object carries `code`, `severity` (`warning` or
+`critical`), `message`, `value`, `threshold`, `unit`. `transcode_wait_p95` is
+an upper-bound bucket estimate from the fixed histogram buckets (overflow uses
+the mean) and is omitted when no wait sample exists; failure ratio is omitted
+when no finished/failed event exists; capacity is omitted when no worker
+advertises a positive capacity. With no data the response is:
+
+```json
+{
+  "generated_at": "2026-12-28T12:00:00Z",
+  "thresholds": {"max_queue": 5, "failure_ratio": 0.25, "wait_p95_ms": 5000, "capacity_pct": 90, "invalid_events": 0},
+  "alerts": []
+}
+```
+
 ## Native keys on the Jellyfin-compatible routes
 
 A native key authenticates the compatibility routes as its owner, with its effective scopes
@@ -531,11 +702,11 @@ These two reference routes move from catalog-only to served. `internal/api` answ
 delegates the page content to the `NativeBridge`; no compatibility client sees anything else
 change.
 
-- `GET /web/ConfigurationPages` answers the reference's array shape with four entries:
-  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-transcoding","DisplayName":"Tinyfin transcoding","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
+- `GET /web/ConfigurationPages` answers the reference's array shape with five entries:
+  `[{"Name":"tinyfin-keys","DisplayName":"Tinyfin","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-plugins","DisplayName":"Tinyfin plugins","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-analytics","DisplayName":"Tinyfin analytics","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-transcoding","DisplayName":"Tinyfin transcoding","EnableInMainMenu":<bool>,"PluginId":"<guid>"},{"Name":"tinyfin-performance","DisplayName":"Tinyfin performance","EnableInMainMenu":<bool>,"PluginId":"<guid>"}]`.
   With the shell enabled (`-native-ui=true`, default) `EnableInMainMenu` is `false` on all
-  four entries so the stock "Plugins" drawer section does not gain duplicates; with
-  `-native-ui=false` all four are `true`, making the pages reachable under "Plugins" with no
+  five entries so the stock "Plugins" drawer section does not gain duplicates; with
+  `-native-ui=false` all five are `true`, making the pages reachable under "Plugins" with no
   injection. A request with `enableInMainMenu=true` filters to entries with that flag set.
 - `GET /web/ConfigurationPage?name=tinyfin-keys` is anonymous (the client imports the
   controller module as a plain browser module fetch, which carries no Authorization header)
@@ -562,9 +733,10 @@ never editing jellyfin-web's files. It is route-aware and re-applies on `hashcha
 
 1. inserts a **Tinyfin** group in the drawer below the server branding and before the
    stock navigation groups (`ul.MuiList-root` with its own heading, accent colour and
-   inline icon) with three menu levels: **Tinyfin → Analytics → Overview / Transcoding**
-   (`#/configurationpage?name=tinyfin-analytics` and
-   `#/configurationpage?name=tinyfin-transcoding`) and **Tinyfin → Advanced → API keys /
+   inline icon) with three menu levels: **Tinyfin → Analytics → Overview / Transcoding /
+   Performance** (`#/configurationpage?name=tinyfin-analytics`,
+   `#/configurationpage?name=tinyfin-transcoding` and
+   `#/configurationpage?name=tinyfin-performance`) and **Tinyfin → Advanced → API keys /
    Plugins** (`#/configurationpage?name=tinyfin-keys` and
    `#/configurationpage?name=tinyfin-plugins`). Both groups are expanded toggleable buttons
    with `aria-expanded`/`aria-controls`; the active link carries `aria-current="page"` and
@@ -633,6 +805,24 @@ rows (owner/item names and IDs, mode/codecs/reasons, worker, state, wait/run), o
 a filterable paged events list and wait/run distribution bar charts, with explicit loading,
 empty, error-with-Retry, sign-in and 403 states and mobile layout.
 
+### Performance page (`tinyfin-performance.js`)
+
+Read-only live performance panel reached from **Tinyfin → Analytics →
+Performance**. It reuses the same header/controls/state conventions and reads
+`/v1/analytics/bandwidth`, `/v1/analytics/devices` and `/v1/analytics/alerts`
+with the stored session token and MediaBrowser header (no second login, no
+token in a query string, no mutation). It shows bandwidth KPI cards (active
+sessions, combined current bitrate, peak combined bitrate, window/idle
+settings), a per-session bitrate chart and bitrate-band bar chart, active
+session rows (owner, device, item, kind, bytes, current/peak bitrate), a
+device health table with score and component breakdown, client platform
+counts, the active-stream codec matrix, transcode hotspots and severity-coded
+alerts with threshold/unit/value. It has initial loading, empty, per-section
+error with Retry, explicit 403 and missing-session sign-in states, a manual
+Refresh button, optional auto-refresh (default off, paused while hidden and
+stopped on unmount), responsive desktop/mobile tables and `data-tfp-*` test
+attributes, with no external dependency.
+
 ## Test map
 
 - `internal/scopes` — scope algebra and the fixed catalogue.
@@ -665,6 +855,19 @@ empty, error-with-Retry, sign-in and 403 states and mobile layout.
 - `e2e/tests/native-transcoding.spec.ts` — Playwright for the dedicated Transcoding page:
   drawer navigation, empty state, mocked workers/jobs/owners/events/wait+run histograms,
   failed/rejected cards, Wait/Run histogram rendering and mobile layout.
+- `internal/bandwidth` — sliding-window bitrate, bitrate bands, combined peak, bounded
+  session eviction, key fallback/truncation, idle cleanup, Forget and concurrent Add/Snapshot
+  under `-race`.
+- `internal/api` — media byte counting wrapper (success-only, status/bytes unchanged,
+  ReadFrom/Flush delegation), media metadata fallback, direct audio instrumentation and
+  bandwidth telemetry gauge/histogram emission.
+- `internal/native` — `/v1/analytics/bandwidth`, `/devices` and `/alerts` auth/scope/method/
+  validation tests, empty and populated shapes, no IP/path/secret leaks, health component
+  breakdown, codec matrix/hotspots, and every alert threshold plus deterministic read-only
+  ordering.
+- `e2e/tests/native-performance.spec.ts` — Playwright for the Performance page: drawer
+  navigation, mocked bandwidth/devices/alerts rendering, health/codec/hotspot/alerts
+  sections, 403/sign-in/error states and mobile layout.
 
 ## Appendix — every compatibility route and its scope
 
