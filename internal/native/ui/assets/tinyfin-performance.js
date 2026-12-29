@@ -289,6 +289,15 @@ function ensureStyle() {
 .tfp-subsection { margin: 0 0 18px; }
 .tfp-table-wrap { width: 100%; overflow-x: auto; }
 .tfp-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.tfp-devices-table { table-layout: fixed; }
+.tfp-devices-table th:nth-child(1) { width: 24%; }
+.tfp-devices-table th:nth-child(2) { width: 15%; }
+.tfp-devices-table th:nth-child(3) { width: 15%; }
+.tfp-devices-table th:nth-child(4) { width: 21%; }
+.tfp-devices-table th:nth-child(5) { width: 15%; }
+.tfp-devices-table th:nth-child(6) { width: 10%; }
+.tfp-devices-table td { padding: 10px 12px; }
+.tfp-devices-table .tfp-meta { font-size: .72rem; line-height: 1.3; }
 .tfp-table th { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--tfp-divider); background: rgba(128,128,128,.08); color: var(--tfp-muted); font-size: .7rem; font-weight: 700; line-height: 1.25; letter-spacing: .06em; text-transform: uppercase; }
 .tfp-table td { padding: 12px 14px; border-bottom: 1px solid var(--tfp-divider); color: var(--tfp-fg); vertical-align: top; }
 .tfp-table tbody tr:last-child td { border-bottom: 0; }
@@ -510,9 +519,18 @@ function buildPage(view) {
         card.appendChild(wrapTable);
         return { card, body };
     }
+    function shortId(value) {
+        const text = String(value || '');
+        if (text.length <= 34) return text;
+        return text.slice(0, 14) + '…' + text.slice(-8);
+    }
     function identityNodes(name, id) {
         const nodes = [el('span', 'tfp-strong', textOrDash(name || id))];
-        if (name && id) nodes.push(el('span', 'tfp-meta', id));
+        if (name && id) {
+            const idNode = el('span', 'tfp-meta', shortId(id));
+            idNode.title = String(id);
+            nodes.push(idNode);
+        }
         return nodes;
     }
 
@@ -610,6 +628,7 @@ function buildPage(view) {
     const devTable = makeTable('Device health',
         ['Device', 'App', 'User', 'Health', 'Activity', 'Streams'], 'data-tfp-devices-body');
     devTable.body.setAttribute('data-tfp-devices-body', '1');
+    devTable.card.querySelector('table').classList.add('tfp-devices-table');
     devicesSection.appendChild(devTable.card);
 
     const platformSub = el('div', 'tfp-subsection');

@@ -64,6 +64,8 @@ const bandwidth = {
 	],
 };
 
+const longDeviceId = 'dev-old-identifier-that-is-definitely-longer-than-thirty-six-characters';
+
 const devices = {
 	generated_at: now, activity_days: 7, activity_entries: 3, total: 2, truncated: false,
 	devices: [
@@ -85,7 +87,7 @@ const devices = {
 			},
 		},
 		{
-			device_id: 'dev-old', name: 'Old Box', app_name: 'Android', app_version: '',
+			device_id: longDeviceId, name: 'Old Box', app_name: 'Android', app_version: '',
 			client: 'Android', platform: 'Android', last_user_id: 'u-guest', last_user_name: 'Guest User',
 			last_activity: '2026-10-01T00:00:00Z', has_session: false, active_streams: 0,
 			streaming_bytes: 0, bitrate_bps: 0, recent_activity_count: 0, recent_activity_at: null,
@@ -185,7 +187,11 @@ test('native performance page: mocked bandwidth, devices and alerts rendering', 
 	await expect(tvRow).toContainText('100 / 100');
 	await expect(tvRow.locator('[data-tfp-health-component="recency"]')).toContainText('30/30');
 	await expect(tvRow.locator('[data-tfp-health-component="activity_log"]')).toContainText('20/20');
-	await expect(page.locator('[data-tfp-device="dev-old"]')).toContainText('18 / 100');
+	const oldRow = page.locator(`[data-tfp-device="${longDeviceId}"]`);
+	await expect(oldRow).toContainText('18 / 100');
+	await expect(oldRow).toContainText('…');
+	await expect(oldRow.locator(`[title="${longDeviceId}"]`)).toBeVisible();
+	await expect(page.locator('table.tfp-devices-table')).toBeVisible();
 	await expect(page.locator('[data-tfp-platform="Jellyfin Web"]')).toContainText('1');
 	await expect(page.locator('[data-tfp-codec-row="0"]')).toContainText('h264');
 	await expect(page.locator('[data-tfp-codec-row="0"]')).toContainText('aac');
