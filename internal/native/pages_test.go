@@ -24,7 +24,7 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		wantDrawerCount int
 	}{
 		{true, false, 0},
-		{false, true, 4},
+		{false, true, 5},
 	} {
 		s := New(Config{UIEnabled: tc.uiEnabled})
 		all := string(s.ConfigurationPagesJSON(false))
@@ -33,6 +33,7 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 			`"Name":"tinyfin-plugins"`, `"DisplayName":"Tinyfin plugins"`,
 			`"Name":"tinyfin-analytics"`, `"DisplayName":"Tinyfin analytics"`,
 			`"Name":"tinyfin-transcoding"`, `"DisplayName":"Tinyfin transcoding"`,
+			`"Name":"tinyfin-performance"`, `"DisplayName":"Tinyfin performance"`,
 		} {
 			if !strings.Contains(all, needle) {
 				t.Errorf("ui=%v pages missing %s: %s", tc.uiEnabled, needle, all)
@@ -42,11 +43,11 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		if tc.wantEnable {
 			wantFlag = `"EnableInMainMenu":true`
 		}
-		if strings.Count(all, wantFlag) != 4 {
-			t.Errorf("ui=%v pages missing four %s flags: %s", tc.uiEnabled, wantFlag, all)
+		if strings.Count(all, wantFlag) != 5 {
+			t.Errorf("ui=%v pages missing five %s flags: %s", tc.uiEnabled, wantFlag, all)
 		}
-		if pages := decodePages(t, all); len(pages) != 4 {
-			t.Errorf("ui=%v unfiltered page count = %d, want 4: %s", tc.uiEnabled, len(pages), all)
+		if pages := decodePages(t, all); len(pages) != 5 {
+			t.Errorf("ui=%v unfiltered page count = %d, want 5: %s", tc.uiEnabled, len(pages), all)
 		}
 		filtered := string(s.ConfigurationPagesJSON(true))
 		pages := decodePages(t, filtered)
@@ -63,6 +64,7 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		{"tinyfin-plugins", `data-controller="__plugin/tinyfin-plugins.js"`, "export default function TinyfinPluginsPage"},
 		{"tinyfin-analytics", `data-controller="__plugin/tinyfin-analytics.js"`, "export default function TinyfinAnalyticsPage"},
 		{"tinyfin-transcoding", `data-controller="__plugin/tinyfin-transcoding.js"`, "export default function TinyfinTranscodingPage"},
+		{"tinyfin-performance", `data-controller="__plugin/tinyfin-performance.js"`, "export default function TinyfinPerformancePage"},
 	} {
 		frag, ct, ok := s.ConfigurationPage(tc.name)
 		if !ok || !strings.Contains(ct, "text/html") || !strings.Contains(string(frag), tc.fragmentNeedle) ||
@@ -85,6 +87,7 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 			{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
 			{"tinyfin-analytics.js", "export default function TinyfinAnalyticsPage"},
 			{"tinyfin-transcoding.js", "export default function TinyfinTranscodingPage"},
+			{"tinyfin-performance.js", "export default function TinyfinPerformancePage"},
 		} {
 			req := httptest.NewRequest(http.MethodGet, prefix+asset.name, nil)
 			rec := httptest.NewRecorder()
@@ -99,7 +102,8 @@ func TestConfigurationPagesAndPageContent(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Tinyfin") ||
 			!strings.Contains(rec.Body.String(), "tinyfin-plugins") || !strings.Contains(rec.Body.String(), "Plugins") ||
 			!strings.Contains(rec.Body.String(), "tinyfin-analytics") || !strings.Contains(rec.Body.String(), "Analytics") ||
-			!strings.Contains(rec.Body.String(), "tinyfin-transcoding") || !strings.Contains(rec.Body.String(), "Transcoding") || !strings.Contains(rec.Body.String(), "Overview") {
+			!strings.Contains(rec.Body.String(), "tinyfin-transcoding") || !strings.Contains(rec.Body.String(), "Transcoding") || !strings.Contains(rec.Body.String(), "Overview") ||
+			!strings.Contains(rec.Body.String(), "tinyfin-performance") || !strings.Contains(rec.Body.String(), "Performance") {
 			t.Errorf("%s shell.js = %d", prefix, rec.Code)
 		}
 	}

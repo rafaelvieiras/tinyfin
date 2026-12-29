@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rafaelvieiras/tinyfin/internal/bandwidth"
 	"github.com/rafaelvieiras/tinyfin/internal/playback"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
 	"github.com/rafaelvieiras/tinyfin/internal/transcode"
@@ -153,8 +154,9 @@ func (s *Server) streamVideoTranscode(w http.ResponseWriter, r *http.Request, it
 		return
 	}
 	defer vs.Close()
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Accept-Ranges", "none")
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, br)
+	cw := s.trackMedia(w, r, item.ID, bandwidth.KindProgressive)
+	cw.Header().Set("Content-Type", contentType)
+	cw.Header().Set("Accept-Ranges", "none")
+	cw.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(cw, br)
 }

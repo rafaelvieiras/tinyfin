@@ -98,6 +98,7 @@ func (s *Server) trackProgressiveEncoding(r *http.Request) (ctx context.Context,
 // item or caller) and returns how many there were.
 func (s *Server) killEncodings(playSession string) int {
 	ps := strings.ToLower(strings.TrimSpace(playSession))
+	s.bandwidth.Forget(playSession)
 	var keys []string
 	var cancels []context.CancelFunc
 	s.encMu.Lock()

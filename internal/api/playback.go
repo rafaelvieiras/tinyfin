@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/bandwidth"
 	"github.com/rafaelvieiras/tinyfin/internal/deviceprofile"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/playback"
@@ -692,13 +693,13 @@ func (s *Server) handleVideoStream(w http.ResponseWriter, r *http.Request) {
 		s.streamVideoTranscode(w, r, item, file)
 		return
 	case item.RemoteURL != "":
-		s.proxyRemote(w, r, item.RemoteURL)
+		s.proxyRemote(s.trackMedia(w, r, item.ID, bandwidth.KindRemote), r, item.RemoteURL)
 		return
 	case IsStrmItem(item):
 		// The file itself, not a video.
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}
-	http.ServeFile(w, r, item.Path)
+	http.ServeFile(s.trackMedia(w, r, item.ID, bandwidth.KindDirect), r, item.Path)
 }
 
 // IsStrmItem reports whether item is a .strm file.

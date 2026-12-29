@@ -176,7 +176,8 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-transcoding"`) ||
-		strings.Count(string(raw), `"EnableInMainMenu":false`) != 4 {
+		!strings.Contains(string(raw), `"Name":"tinyfin-performance"`) ||
+		strings.Count(string(raw), `"EnableInMainMenu":false`) != 5 {
 		t.Fatalf("GET /web/ConfigurationPages = %d %s", status, raw)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-keys", adminAuth, nil)
@@ -198,6 +199,11 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 		!strings.Contains(string(raw), `class="page"`) {
 		t.Fatalf("GET /web/ConfigurationPage transcoding fragment = %d %s", status, raw)
 	}
+	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name=tinyfin-performance", adminAuth, nil)
+	if status != http.StatusOK || !strings.Contains(string(raw), `data-controller="__plugin/tinyfin-performance.js"`) ||
+		!strings.Contains(string(raw), `class="page"`) {
+		t.Fatalf("GET /web/ConfigurationPage performance fragment = %d %s", status, raw)
+	}
 	// The controller module is fetched by the browser's plain module loader
 	// (no Authorization header), so this route is anonymous like the reference.
 	for _, tc := range []struct{ name, needle string }{
@@ -205,6 +211,7 @@ func TestNativeSurfaceEndToEnd(t *testing.T) {
 		{"tinyfin-plugins.js", "export default function TinyfinPluginsPage"},
 		{"tinyfin-analytics.js", "export default function TinyfinAnalyticsPage"},
 		{"tinyfin-transcoding.js", "export default function TinyfinTranscodingPage"},
+		{"tinyfin-performance.js", "export default function TinyfinPerformancePage"},
 	} {
 		status, hdr, raw = e.request(http.MethodGet, "/web/ConfigurationPage?name="+tc.name, "", nil)
 		if status != http.StatusOK || !strings.HasPrefix(hdr.Get("Content-Type"), "text/javascript") ||
@@ -455,13 +462,14 @@ func TestNativeSurfaceDisabledLeavesWebClientUnchanged(t *testing.T) {
 		t.Fatalf("shell route with -native-ui=false = %d, want 404", status)
 	}
 	status, _, raw = e.request(http.MethodGet, "/web/ConfigurationPages?enableInMainMenu=true", adminAuth, nil)
-	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 4 ||
+	if status != http.StatusOK || strings.Count(string(raw), `"EnableInMainMenu":true`) != 5 ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-plugins"`) ||
 		!strings.Contains(string(raw), `"Name":"tinyfin-analytics"`) ||
-		!strings.Contains(string(raw), `"Name":"tinyfin-transcoding"`) {
+		!strings.Contains(string(raw), `"Name":"tinyfin-transcoding"`) ||
+		!strings.Contains(string(raw), `"Name":"tinyfin-performance"`) {
 		t.Fatalf("fallback ConfigurationPages = %d %s", status, raw)
 	}
-	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js", "tinyfin-analytics.js", "tinyfin-transcoding.js"} {
+	for _, name := range []string{"tinyfin-keys.js", "tinyfin-plugins.js", "tinyfin-analytics.js", "tinyfin-transcoding.js", "tinyfin-performance.js"} {
 		status, _, _ = e.request(http.MethodGet, "/web/ConfigurationPage?name="+name, adminAuth, nil)
 		if status != http.StatusOK {
 			t.Fatalf("%s should stay reachable with -native-ui=false: %d", name, status)

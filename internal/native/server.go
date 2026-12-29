@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rafaelvieiras/tinyfin/internal/bandwidth"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginmanager"
 	"github.com/rafaelvieiras/tinyfin/internal/pluginregistry"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
@@ -67,6 +68,10 @@ type Config struct {
 	// PlaybackActivity reports the current in-process session count and
 	// how many sessions are playing an item, for the analytics overview.
 	PlaybackActivity func() (sessions, playing int)
+	// BandwidthSnapshot returns the live in-process per-session bandwidth
+	// snapshot for /v1/analytics/bandwidth and /v1/analytics/devices. Nil
+	// answers the documented empty shape.
+	BandwidthSnapshot func() bandwidth.Snapshot
 }
 
 // Server is the native /v1 surface. Construct with New.
@@ -86,6 +91,7 @@ type Server struct {
 	telemetry          *telemetry.Recorder
 	transcodeSnapshots func() transcode.SchedulerSnapshot
 	playbackActivity   func() (sessions, playing int)
+	bandwidthSnapshots func() bandwidth.Snapshot
 }
 
 // New builds a native Server.
@@ -120,6 +126,7 @@ func New(cfg Config) *Server {
 		telemetry:          cfg.Telemetry,
 		transcodeSnapshots: cfg.TranscodeSnapshots,
 		playbackActivity:   cfg.PlaybackActivity,
+		bandwidthSnapshots: cfg.BandwidthSnapshot,
 	}
 	if s.plugins == nil {
 		s.plugins = pluginregistry.New()
@@ -265,6 +272,21 @@ func (s *Server) resolveRoute(method, path string) (rt *route, status int, allow
 	case "/v1/analytics/activity":
 		if method == http.MethodGet {
 			return s.routeAnalyticsActivity(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/bandwidth":
+		if method == http.MethodGet {
+			return s.routeAnalyticsBandwidth(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/devices":
+		if method == http.MethodGet {
+			return s.routeAnalyticsDevices(), 0, ""
+		}
+		return nil, http.StatusMethodNotAllowed, "GET"
+	case "/v1/analytics/alerts":
+		if method == http.MethodGet {
+			return s.routeAnalyticsAlerts(), 0, ""
 		}
 		return nil, http.StatusMethodNotAllowed, "GET"
 	case "/v1/analytics/events", "/v1/analytics/history":

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rafaelvieiras/tinyfin/internal/bandwidth"
 	"github.com/rafaelvieiras/tinyfin/internal/deviceprofile"
 	"github.com/rafaelvieiras/tinyfin/internal/guid"
 	"github.com/rafaelvieiras/tinyfin/internal/storage"
@@ -101,11 +102,12 @@ func (s *Server) loadStreamableTrack(w http.ResponseWriter, r *http.Request, gat
 }
 
 // serveAudioFile sends the file as it is, with range support.
-func serveAudioFile(w http.ResponseWriter, r *http.Request, item storage.Item) {
+func (s *Server) serveAudioFile(w http.ResponseWriter, r *http.Request, item storage.Item) {
+	cw := s.trackMedia(w, r, item.ID, bandwidth.KindDirect)
 	if ct, ok := audioContentTypes[strings.ToLower(extOf(item.Path))]; ok {
-		w.Header().Set("Content-Type", ct)
+		cw.Header().Set("Content-Type", ct)
 	}
-	http.ServeFile(w, r, item.Path)
+	http.ServeFile(cw, r, item.Path)
 }
 
 // streamAudioTranscode encodes the track and streams the result: no length,
@@ -150,10 +152,11 @@ func (s *Server) streamAudioTranscode(w http.ResponseWriter, r *http.Request, it
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", t.contentType)
-	w.Header().Set("Accept-Ranges", "none")
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, br)
+	cw := s.trackMedia(w, r, item.ID, bandwidth.KindProgressive)
+	cw.Header().Set("Content-Type", t.contentType)
+	cw.Header().Set("Accept-Ranges", "none")
+	cw.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(cw, br)
 }
 
 // handleAudioStream serves GET /Audio/{itemId}/stream and
@@ -176,7 +179,7 @@ func (s *Server) handleAudioStream(w http.ResponseWriter, r *http.Request) {
 	}
 	q := caseInsensitiveQuery(r)
 	if v := strings.ToLower(q.Get("static")); v == "true" {
-		serveAudioFile(w, r, item)
+		s.serveAudioFile(w, r, item)
 		return
 	}
 	container := q.Get("container")
@@ -221,7 +224,7 @@ func (s *Server) handleAudioUniversal(w http.ResponseWriter, r *http.Request) {
 	fits := maxBR <= 0 || audioSourceBitrate(item) <= int64(maxBR)
 	for _, c := range itemsListParam(q, "container") {
 		if strings.EqualFold(c, srcContainer) && fits {
-			serveAudioFile(w, r, item)
+			s.serveAudioFile(w, r, item)
 			return
 		}
 	}
@@ -279,17 +282,19 @@ func audioJobKey(id storage.ItemID, t audioTarget, br int) string {
 
 // serveAudioSegment sends one segment of a running audio HLS job.
 func (s *Server) serveAudioSegment(w http.ResponseWriter, r *http.Request, file string) {
+	itemID := storage.ItemID(r.PathValue("itemId"))
 	t, br := audioHLSParams(caseInsensitiveQuery(r))
-	job, ok := s.transcode.Get(audioJobKey(storage.ItemID(r.PathValue("itemId")), t, br))
+	job, ok := s.transcode.Get(audioJobKey(itemID, t, br))
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	cw := s.trackMedia(w, r, itemID, bandwidth.KindHLS)
 	if strings.HasSuffix(file, ".ts") {
-		w.Header().Set("Content-Type", "video/mp2t")
+		cw.Header().Set("Content-Type", "video/mp2t")
 	}
-	if err := job.ServeFile(w, r, file); err != nil {
-		http.Error(w, "Error processing request.", http.StatusBadGateway)
+	if err := job.ServeFile(cw, r, file); err != nil {
+		http.Error(cw, "Error processing request.", http.StatusBadGateway)
 	}
 }
 
