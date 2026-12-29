@@ -29,6 +29,29 @@ type JobSpec struct {
 	Request          Request
 }
 
+// HistoryEvent is one transcode job lifecycle update for persistent history
+// (docs/24, D28). The scheduler emits it outside its locks through the
+// configured history callbacks; internal/transcode stays independent of
+// internal/storage and the API layer persists the record.
+type HistoryEvent struct {
+	Key              string
+	Owner            string
+	DeviceID         string
+	ItemID           string
+	WorkerID         string
+	State            string // queued, started, finished, failed, stopped or rejected
+	Cost             Cost
+	VideoCodec       string
+	AudioCodec       string
+	TranscodeReasons []string
+	Reason           string
+	WaitMS           int64
+	RunMS            int64
+	EnqueuedAt       time.Time
+	StartedAt        time.Time
+	FinishedAt       time.Time
+}
+
 // SchedulerConfig configures the API-side scheduler. Workers is required.
 type SchedulerConfig struct {
 	Workers      []Worker
@@ -45,6 +68,10 @@ type SchedulerConfig struct {
 	// OnStopped is called when a tracked job stops or expires (bookkeeping
 	// cleanup in the API layer).
 	OnStopped []func(string)
+	// OnHistory receives transcode lifecycle updates for persistent history
+	// (docs/24, D28). Callbacks run outside scheduler locks and must be
+	// quick and non-blocking; nil is safe.
+	OnHistory []func(HistoryEvent)
 }
 
 type workerState struct {
@@ -108,6 +135,7 @@ type Scheduler struct {
 	running       int
 	waitingCount  int
 	callbacks     []func(string)
+	history       []func(HistoryEvent)
 	closed        bool
 	closeOnce     sync.Once
 	stopCh        chan struct{}
@@ -139,6 +167,7 @@ func NewScheduler(cfg SchedulerConfig) *Scheduler {
 		queues:        make(map[string][]*waiter),
 		activeByOwner: make(map[string]int),
 		callbacks:     append([]func(string){}, cfg.OnStopped...),
+		history:       append([]func(HistoryEvent){}, cfg.OnHistory...),
 		stopCh:        make(chan struct{}),
 	}
 	for _, w := range cfg.Workers {
@@ -181,6 +210,49 @@ func (s *Scheduler) SetOnStopped(fn func(string)) {
 		s.callbacks = []func(string){fn}
 	}
 	s.mu.Unlock()
+}
+
+// AddOnHistory registers a lifecycle history callback (docs/24, D28).
+func (s *Scheduler) AddOnHistory(fn func(HistoryEvent)) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.history = append(s.history, fn)
+	s.mu.Unlock()
+}
+
+func (s *Scheduler) emitHistory(ev HistoryEvent) {
+	ev.TranscodeReasons = append([]string(nil), ev.TranscodeReasons...)
+	s.mu.Lock()
+	cbs := append([]func(HistoryEvent){}, s.history...)
+	s.mu.Unlock()
+	for _, cb := range cbs {
+		cb(ev)
+	}
+}
+
+func historyEventFromSpec(spec JobSpec, cost Cost, state string, workerID string, enqueued, started, finished time.Time, waitMS, runMS int64, reason string) HistoryEvent {
+	return HistoryEvent{
+		Key: spec.Key, Owner: spec.Owner, DeviceID: spec.DeviceID, ItemID: spec.ItemID,
+		WorkerID: workerID, State: state, Cost: cost,
+		VideoCodec: spec.Request.VideoCodec, AudioCodec: spec.Request.AudioCodec,
+		TranscodeReasons: append([]string(nil), spec.TranscodeReasons...),
+		Reason:           reason, WaitMS: waitMS, RunMS: runMS,
+		EnqueuedAt: enqueued, StartedAt: started, FinishedAt: finished,
+	}
+}
+
+func historyEventFromTracked(t *trackedJob, state, workerID, reason string, finished time.Time) HistoryEvent {
+	waitMS := int64(0)
+	if !t.startedAt.IsZero() {
+		waitMS = nonNegativeMS(t.startedAt.Sub(t.enqueuedAt))
+	}
+	runMS := int64(0)
+	if !t.startedAt.IsZero() && !finished.IsZero() {
+		runMS = nonNegativeMS(finished.Sub(t.startedAt))
+	}
+	return historyEventFromSpec(t.spec, t.cost, state, workerID, t.enqueuedAt, t.startedAt, finished, waitMS, runMS, reason)
 }
 
 func (s *Scheduler) emitStoppedCallbacks(keys ...string) {
@@ -257,6 +329,7 @@ func (s *Scheduler) StartFor(ctx context.Context, spec JobSpec) (*Job, error) {
 		Name: telemetry.EventTranscodeQueued, Owner: spec.Owner, DeviceID: spec.DeviceID,
 		JobKey: spec.Key, ItemID: spec.ItemID,
 	})
+	s.emitHistory(historyEventFromSpec(spec, cost, "queued", "", w.enqueued, time.Time{}, time.Time{}, 0, 0, ""))
 
 	timer := time.NewTimer(s.queueTimeout())
 	defer timer.Stop()
@@ -309,6 +382,9 @@ func (s *Scheduler) finishStart(w *waiter) (*Job, error) {
 			Name: telemetry.EventTranscodeFailed, Owner: w.spec.Owner, DeviceID: w.spec.DeviceID,
 			JobKey: w.spec.Key, Worker: ws.worker.ID(), ItemID: w.spec.ItemID, Reason: err.Error(),
 		})
+		finishedAt := time.Now()
+		s.emitHistory(historyEventFromSpec(w.spec, w.cost, "failed", ws.worker.ID(), w.enqueued, time.Time{}, finishedAt,
+			nonNegativeMS(finishedAt.Sub(w.enqueued)), 0, err.Error()))
 		s.dispatch()
 		return nil, err
 	}
@@ -323,6 +399,9 @@ func (s *Scheduler) finishStart(w *waiter) (*Job, error) {
 			Name: telemetry.EventTranscodeStopped, Owner: w.spec.Owner, JobKey: w.spec.Key,
 			Worker: ws.worker.ID(), ItemID: w.spec.ItemID, Reason: "canceled during start",
 		})
+		finishedAt := time.Now()
+		s.emitHistory(historyEventFromSpec(w.spec, w.cost, "stopped", ws.worker.ID(), w.enqueued, time.Time{}, finishedAt,
+			nonNegativeMS(finishedAt.Sub(w.enqueued)), 0, "canceled during start"))
 		s.dispatch()
 		return nil, fmt.Errorf("%w: admission canceled", ErrBusy)
 	}
@@ -343,6 +422,8 @@ func (s *Scheduler) finishStart(w *waiter) (*Job, error) {
 		JobKey: w.spec.Key, Worker: ws.worker.ID(), ItemID: w.spec.ItemID,
 		DurationMS: time.Since(w.enqueued).Milliseconds(),
 	})
+	s.emitHistory(historyEventFromSpec(w.spec, w.cost, "started", ws.worker.ID(), w.enqueued, completedAt, time.Time{},
+		nonNegativeMS(completedAt.Sub(w.enqueued)), 0, ""))
 	return handle, nil
 }
 
@@ -494,6 +575,7 @@ func (s *Scheduler) updateGaugesLocked() {
 // already reserved capacity for it, the reservation is returned and another
 // queued job may be admitted.
 func (s *Scheduler) abortGrant(w *waiter, reason string) {
+	workerID := ""
 	s.mu.Lock()
 	if w.state == waiterCancelled {
 		s.mu.Unlock()
@@ -520,6 +602,7 @@ func (s *Scheduler) abortGrant(w *waiter, reason string) {
 			s.waitingCount = 0
 		}
 	} else if w.state == waiterGranted && w.grant != nil {
+		workerID = w.grant.worker.ID()
 		s.releaseReservationLocked(w.grant, w.spec.Owner, w.cost)
 		w.grant = nil
 	}
@@ -532,6 +615,9 @@ func (s *Scheduler) abortGrant(w *waiter, reason string) {
 		Name: telemetry.EventTranscodeRejected, Owner: w.spec.Owner, DeviceID: w.spec.DeviceID,
 		JobKey: w.spec.Key, ItemID: w.spec.ItemID, Reason: reason,
 	})
+	finishedAt := time.Now()
+	s.emitHistory(historyEventFromSpec(w.spec, w.cost, "rejected", workerID, w.enqueued, time.Time{}, finishedAt,
+		nonNegativeMS(finishedAt.Sub(w.enqueued)), 0, reason))
 }
 
 func (s *Scheduler) dispatch() {
@@ -559,9 +645,10 @@ func (s *Scheduler) Stop(key string) {
 		return
 	}
 	var (
-		t      *trackedJob
-		queued *waiter
-		cb     bool
+		t            *trackedJob
+		queued       *waiter
+		queuedWorker string
+		cb           bool
 	)
 	s.mu.Lock()
 	if q := s.waiting[key]; q != nil {
@@ -587,6 +674,7 @@ func (s *Scheduler) Stop(key string) {
 				s.waitingCount = 0
 			}
 		} else if q.state == waiterGranted && q.grant != nil {
+			queuedWorker = q.grant.worker.ID()
 			s.releaseReservationLocked(q.grant, q.spec.Owner, q.cost)
 			q.grant = nil
 		}
@@ -618,6 +706,9 @@ func (s *Scheduler) Stop(key string) {
 			Name: telemetry.EventTranscodeRejected, Owner: queued.spec.Owner, DeviceID: queued.spec.DeviceID,
 			JobKey: queued.spec.Key, ItemID: queued.spec.ItemID, Reason: "stopped while queued",
 		})
+		finishedAt := time.Now()
+		s.emitHistory(historyEventFromSpec(queued.spec, queued.cost, "rejected", queuedWorker, queued.enqueued, time.Time{}, finishedAt,
+			nonNegativeMS(finishedAt.Sub(queued.enqueued)), 0, "stopped while queued"))
 	}
 	if t != nil {
 		t.worker.worker.Stop(key)
@@ -625,6 +716,9 @@ func (s *Scheduler) Stop(key string) {
 			Name: telemetry.EventTranscodeStopped, Owner: t.spec.Owner, DeviceID: t.spec.DeviceID,
 			JobKey: key, Worker: t.worker.worker.ID(), ItemID: t.spec.ItemID, Reason: "stopped",
 		})
+		if t.state != "finished" {
+			s.emitHistory(historyEventFromTracked(t, "stopped", t.worker.worker.ID(), "stopped", time.Now()))
+		}
 		if cb {
 			s.emitStoppedCallbacks(key)
 		}
@@ -659,6 +753,9 @@ func (s *Scheduler) onWorkerStopped(key string) {
 		Name: telemetry.EventTranscodeStopped, Owner: t.spec.Owner, DeviceID: t.spec.DeviceID,
 		JobKey: key, Worker: t.worker.worker.ID(), ItemID: t.spec.ItemID, Reason: "worker cleanup",
 	})
+	if t.state != "finished" {
+		s.emitHistory(historyEventFromTracked(t, "stopped", t.worker.worker.ID(), "worker cleanup", time.Now()))
+	}
 	s.emitStoppedCallbacks(key)
 }
 
@@ -736,6 +833,7 @@ func (s *Scheduler) markFinished(key string, t *trackedJob, err error) {
 	cur.state = "finished"
 	cur.capacityHeld = false
 	cur.finishedAt = time.Now()
+	finishedAt := cur.finishedAt
 	s.running--
 	if s.running < 0 {
 		s.running = 0
@@ -757,6 +855,11 @@ func (s *Scheduler) markFinished(key string, t *trackedJob, err error) {
 		JobKey: key, Worker: t.worker.worker.ID(), ItemID: t.spec.ItemID,
 		Reason: reason, DurationMS: runMS,
 	})
+	state := "finished"
+	if err != nil {
+		state = "failed"
+	}
+	s.emitHistory(historyEventFromTracked(t, state, t.worker.worker.ID(), reason, finishedAt))
 }
 
 func (s *Scheduler) expireIdle(key string) {
@@ -785,6 +888,9 @@ func (s *Scheduler) expireIdle(key string) {
 		Name: telemetry.EventTranscodeStopped, Owner: t.spec.Owner, DeviceID: t.spec.DeviceID,
 		JobKey: key, Worker: t.worker.worker.ID(), ItemID: t.spec.ItemID, Reason: "idle",
 	})
+	if t.state != "finished" {
+		s.emitHistory(historyEventFromTracked(t, "stopped", t.worker.worker.ID(), "idle", time.Now()))
+	}
 	s.emitStoppedCallbacks(key)
 }
 

@@ -432,6 +432,7 @@ func (s *Server) handlePlaybackReport(w http.ResponseWriter, r *http.Request, ki
 		if kind != reportProgress {
 			s.logPlaybackActivity(r, ac, *item, kind, now)
 		}
+		s.recordPlaybackHistory(r.Context(), ac, *item, rep, kind, now)
 	}
 	if !visible {
 		item = nil

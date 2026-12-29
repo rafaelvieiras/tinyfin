@@ -429,6 +429,13 @@ func NewServer(store storage.Store, cfg Config) *Server {
 		QueueTimeout: cfg.TranscodeQueueTimeout,
 		Telemetry:    telemetryRecorder,
 		LocalManager: localTranscode,
+		OnHistory: []func(transcode.HistoryEvent){func(ev transcode.HistoryEvent) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := recordTranscodeHistory(ctx, store, ev); err != nil {
+				log.Printf("api: recording transcode history: %v", err)
+			}
+		}},
 	})
 
 	s := &Server{
@@ -488,9 +495,20 @@ func NewServer(store storage.Store, cfg Config) *Server {
 	s.loadLocalNetwork()
 	s.routes()
 	s.baseCtx, s.baseCancel = context.WithCancel(context.Background())
+	// Ensure today's library snapshot and the retained history window exist
+	// before the first request is served (docs/24, D28). This runs before the
+	// background loops start so startup latency never races their timers.
+	startupNow := time.Now().UTC()
+	if _, err := s.recordDailyLibrarySnapshots(context.Background(), startupNow); err != nil {
+		log.Printf("api: recording startup library snapshots: %v", err)
+	}
+	if _, err := s.pruneAnalyticsHistory(context.Background(), startupNow); err != nil {
+		log.Printf("api: pruning analytics history at startup: %v", err)
+	}
 	s.background(s.runWSWatchdog)
 	s.background(s.runLibraryMonitor)
 	s.background(s.runTaskScheduler)
+	s.background(s.runAnalyticsHistory)
 	if cfg.DiscoveryUDPAddr != "" {
 		s.background(s.runDiscovery)
 	}

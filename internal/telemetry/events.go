@@ -33,6 +33,12 @@ const (
 	EventTranscodeFailed   EventName = "transcode.job.failed"
 	EventTranscodeStopped  EventName = "transcode.job.stopped"
 	EventTranscodeRejected EventName = "transcode.job.rejected"
+
+	EventPlaybackSessionStarted EventName = "playback.session.started"
+	EventPlaybackSessionStopped EventName = "playback.session.stopped"
+
+	EventAnalyticsSnapshotRecorded EventName = "analytics.snapshot.recorded"
+	EventAnalyticsHistoryPruned    EventName = "analytics.history.pruned"
 )
 
 // Catalog metric names. Observe values for transcode.job.wait_ms are
@@ -91,6 +97,26 @@ var eventCatalog = map[EventName]EventDef{
 		Name:        EventTranscodeRejected,
 		Description: "A transcode request could not be admitted (timeout, cancel or capacity).",
 		Required:    []string{"JobKey", "Reason"},
+	},
+	EventPlaybackSessionStarted: {
+		Name:        EventPlaybackSessionStarted,
+		Description: "A client reported the start of a playback session.",
+		Required:    []string{"Owner", "ItemID"},
+	},
+	EventPlaybackSessionStopped: {
+		Name:        EventPlaybackSessionStopped,
+		Description: "A client reported the end of a playback session.",
+		Required:    []string{"Owner", "ItemID"},
+	},
+	EventAnalyticsSnapshotRecorded: {
+		Name:        EventAnalyticsSnapshotRecorded,
+		Description: "Daily library storage snapshots were recorded.",
+		Required:    []string{},
+	},
+	EventAnalyticsHistoryPruned: {
+		Name:        EventAnalyticsHistoryPruned,
+		Description: "Expired playback, transcode and snapshot history rows were pruned.",
+		Required:    []string{},
 	},
 }
 
@@ -171,6 +197,14 @@ func validEvent(def EventDef, ev Event) bool {
 			if ev.Owner == "" {
 				return false
 			}
+		case "DeviceID":
+			if ev.DeviceID == "" {
+				return false
+			}
+		case "ItemID":
+			if ev.ItemID == "" {
+				return false
+			}
 		default:
 			panic(fmt.Sprintf("telemetry: unknown required event field %q", field))
 		}
@@ -188,6 +222,11 @@ var eventConsts = map[EventName]string{
 	EventTranscodeFailed:   "EventTranscodeFailed",
 	EventTranscodeStopped:  "EventTranscodeStopped",
 	EventTranscodeRejected: "EventTranscodeRejected",
+
+	EventPlaybackSessionStarted:    "EventPlaybackSessionStarted",
+	EventPlaybackSessionStopped:    "EventPlaybackSessionStopped",
+	EventAnalyticsSnapshotRecorded: "EventAnalyticsSnapshotRecorded",
+	EventAnalyticsHistoryPruned:    "EventAnalyticsHistoryPruned",
 }
 
 var metricConsts = map[MetricName]string{
