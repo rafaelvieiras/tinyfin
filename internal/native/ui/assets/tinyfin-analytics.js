@@ -475,7 +475,7 @@ function buildPage(view) {
     note.setAttribute('role', 'note');
     note.setAttribute('data-tfa-in-memory', '1');
     note.appendChild(warningIcon());
-    note.appendChild(el('span', '', 'Telemetry is kept in memory and resets when the server restarts; catalog and activity figures come from the local database.'));
+    note.appendChild(el('span', '', 'Live telemetry is kept in memory and resets when the server restarts; playback history, catalog and activity figures come from the local database.'));
     titleBlock.appendChild(note);
     header.appendChild(titleBlock);
 
@@ -545,7 +545,7 @@ function buildPage(view) {
         return label;
     }
     const rangeSelect = el('select', 'tfa-select');
-    [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']].forEach(([value, text]) => {
+    [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']].forEach(([value, text]) => {
         const option = el('option', '', text);
         option.value = value;
         rangeSelect.appendChild(option);
@@ -583,6 +583,7 @@ function buildPage(view) {
             else if (section === 'content') loadContent();
             else if (section === 'storage') loadStorage();
             else if (section === 'stale') loadStale(true);
+            else if (section === 'activity') loadActivity(true);
         });
         box.appendChild(retry);
         box.hidden = false;
@@ -656,6 +657,56 @@ function buildPage(view) {
     activityBlock.appendChild(activityHost);
     overviewSection.appendChild(activityBlock);
     content.appendChild(overviewSection);
+
+    // Playback activity history section
+    const activitySection = el('section', 'tfa-section');
+    activitySection.setAttribute('data-tfa-section', 'activity');
+    activitySection.setAttribute('aria-labelledby', 'tfa-activity-history-title');
+    const activityHead = el('div', 'tfa-section-head');
+    const activityHistoryTitle = el('h2', '', 'Playback history');
+    activityHistoryTitle.id = 'tfa-activity-history-title';
+    activityHead.appendChild(activityHistoryTitle);
+    const exportActivityBtn = el('button', 'tfa-btn small', 'Export CSV');
+    exportActivityBtn.type = 'button';
+    exportActivityBtn.setAttribute('data-tfa-export', 'activity');
+    activityHead.appendChild(exportActivityBtn);
+    activitySection.appendChild(activityHead);
+    activitySection.appendChild(makeErrorBox('activity'));
+    activitySection.appendChild(el('p', 'tfa-sub', 'Persisted play sessions from the local database for the selected range.'));
+    const activitySummary = el('p', 'tfa-sub', '');
+    activitySummary.setAttribute('data-tfa-activity-summary', '1');
+    activitySection.appendChild(activitySummary);
+    const activityCard = el('div', 'tfa-card');
+    const activityWrap = el('div', 'tfa-table-wrap');
+    const activityTable = el('table', 'tfa-table');
+    activityTable.setAttribute('aria-label', 'Playback history');
+    const activityThead = document.createElement('thead');
+    const activityHeadRow = document.createElement('tr');
+    ['Started', 'Owner', 'Device', 'Item', 'Method', 'Position', 'Duration', 'Completed'].forEach((label) => {
+        const th = el('th', '', label);
+        th.scope = 'col';
+        activityHeadRow.appendChild(th);
+    });
+    activityThead.appendChild(activityHeadRow);
+    activityTable.appendChild(activityThead);
+    const activityBody = document.createElement('tbody');
+    activityBody.setAttribute('data-tfa-activity-body', '1');
+    activityTable.appendChild(activityBody);
+    activityWrap.appendChild(activityTable);
+    activityCard.appendChild(activityWrap);
+    const activityFoot = el('div', 'tfa-card-foot');
+    const activityMoreBtn = el('button', 'tfa-btn small', 'Load more');
+    activityMoreBtn.type = 'button';
+    activityMoreBtn.setAttribute('data-tfa-activity-more', '1');
+    activityMoreBtn.hidden = true;
+    const activityStatus = el('span', 'tfa-events-status', '');
+    activityStatus.setAttribute('data-tfa-activity-status', '1');
+    activityStatus.setAttribute('role', 'status');
+    activityStatus.setAttribute('aria-live', 'polite');
+    activityFoot.append(activityMoreBtn, activityStatus);
+    activityCard.appendChild(activityFoot);
+    activitySection.appendChild(activityCard);
+    content.appendChild(activitySection);
 
     // Content section
     const contentSection = el('section', 'tfa-section');
@@ -870,16 +921,18 @@ function buildPage(view) {
         content: { status: 'idle', data: null, error: null },
         storage: { status: 'idle', data: null, error: null },
         stale: { status: 'idle', data: null, items: [], total: 0, offset: 0, error: null, loadingMore: false },
+        activity: { status: 'idle', data: null, items: [], buckets: [], total: 0, offset: 0, error: null, loadingMore: false },
         refreshing: false,
         lastUpdated: null,
     };
     let staleSeq = 0;
+    let activitySeq = 0;
     let cleaned = false;
     let autoTimer = null;
     const noToken = !sessionToken();
 
     function updateGlobalErrors() {
-        const errs = [state.overview.error, state.content.error, state.storage.error, state.stale.error];
+        const errs = [state.overview.error, state.content.error, state.storage.error, state.stale.error, state.activity.error];
         const forbidden = errs.find((e) => e && e.status === 403);
         if (forbidden) {
             forbiddenBox.textContent = 'Access denied. Administrator access with the system:read scope is required to view analytics.';
@@ -1196,6 +1249,65 @@ function buildPage(view) {
         staleMoreBtn.hidden = !more;
         staleStatus.textContent = 'Showing ' + stale.items.length + ' of ' + formatNumber(stale.total) + (more ? ' (more available)' : '');
     }
+    function renderActivity() {
+        const activity = state.activity;
+        activityBody.textContent = '';
+        activityMoreBtn.hidden = true;
+        activityMoreBtn.disabled = activity.loadingMore;
+        activityMoreBtn.textContent = activity.loadingMore ? 'Loading…' : 'Load more';
+        activityStatus.textContent = '';
+        if (activity.status === 'loading' || activity.status === 'idle') {
+            activityBody.appendChild(stateCell(8, 'Loading playback history…'));
+            activitySummary.textContent = 'Loading playback history…';
+            return;
+        }
+        if (activity.status === 'error' && activity.items.length === 0) {
+            activityBody.appendChild(stateCell(8, 'Playback history unavailable.', 'Retry above to reload persisted playback sessions.'));
+            activitySummary.textContent = 'Playback history unavailable.';
+            return;
+        }
+        if (activity.items.length === 0) {
+            activityBody.appendChild(stateCell(8, 'No playback history', 'Play sessions appear here after clients report playback to the server.'));
+            activitySummary.textContent = '0 playback sessions in the selected range.';
+            return;
+        }
+        const plays = activity.buckets.reduce((sum, b) => sum + Number(b.plays || 0), 0);
+        const completed = activity.buckets.reduce((sum, b) => sum + Number(b.completed || 0), 0);
+        activitySummary.textContent = 'Showing ' + activity.items.length + ' of ' + formatNumber(activity.total) + ' playback session(s) in this range (' + formatNumber(plays) + ' play(s), ' + formatNumber(completed) + ' completed).';
+        activity.items.forEach((item) => {
+            const tr = document.createElement('tr');
+            tr.setAttribute('data-tfa-activity-row', item.play_session_id || '');
+            const started = document.createElement('td');
+            started.setAttribute('data-label', 'Started');
+            const startedCell = el('div', 'tfa-cell');
+            startedCell.appendChild(timeEl(item.started_at));
+            started.appendChild(startedCell);
+            const owner = el('span', 'tfa-strong', textOrDash(item.owner_name || item.owner));
+            const ownerNodes = [owner];
+            if (item.owner_name && item.owner) ownerNodes.push(el('span', 'tfa-meta', item.owner));
+            const device = el('span', '', textOrDash(item.device_name || item.device_id));
+            const itemName = el('span', 'tfa-strong', textOrDash(item.item_name || item.item_id));
+            const method = el('span', 'tfa-badge', textOrDash(item.play_method));
+            const position = el('span', 'tfa-nowrap', formatDuration(item.position_seconds));
+            const duration = el('span', 'tfa-nowrap', formatDuration(item.duration_seconds));
+            const completedBadge = el('span', 'tfa-badge' + (item.completed ? ' ok' : ''), item.completed ? 'Yes' : 'No');
+            tr.append(
+                started,
+                cell('Owner', ...ownerNodes),
+                cell('Device', device),
+                cell('Item', itemName),
+                cell('Method', method),
+                cell('Position', position),
+                cell('Duration', duration),
+                cell('Completed', completedBadge),
+            );
+            activityBody.appendChild(tr);
+        });
+        const more = activity.items.length < activity.total;
+        activityMoreBtn.hidden = !more;
+        activityStatus.textContent = 'Showing ' + activity.items.length + ' of ' + formatNumber(activity.total) + (more ? ' (more available)' : '');
+    }
+
     function syncLibraryOptions() {
         const data = state.storage.status === 'ok' ? state.storage.data : null;
         const libs = data && Array.isArray(data.libraries) ? data.libraries : [];
@@ -1307,6 +1419,56 @@ function buildPage(view) {
         renderStale();
         updateGlobalErrors();
     }
+    async function loadActivity(reset) {
+        const seq = ++activitySeq;
+        if (reset) {
+            state.activity = { status: 'loading', data: null, items: [], buckets: [], total: 0, offset: 0, error: null, loadingMore: false };
+            setSectionError('activity', null);
+        } else {
+            state.activity.loadingMore = true;
+            state.activity.error = null;
+            setSectionError('activity', null);
+        }
+        renderActivity();
+        try {
+            const params = new URLSearchParams();
+            params.set('range', state.range);
+            params.set('limit', '25');
+            params.set('offset', String(reset ? 0 : state.activity.offset));
+            if (state.library) params.set('library', state.library);
+            const data = await apiGet('/analytics/activity?' + params.toString());
+            if (seq !== activitySeq) return;
+            const incoming = Array.isArray(data.history) ? data.history : [];
+            if (reset) {
+                state.activity.items = incoming;
+            } else {
+                const seen = new Set(state.activity.items.map((it) => it.play_session_id));
+                incoming.forEach((it) => {
+                    if (!seen.has(it.play_session_id)) {
+                        seen.add(it.play_session_id);
+                        state.activity.items.push(it);
+                    }
+                });
+            }
+            state.activity.status = 'ok';
+            state.activity.data = data;
+            state.activity.buckets = Array.isArray(data.buckets) ? data.buckets : [];
+            state.activity.total = Number(data.total || 0);
+            state.activity.offset = (reset ? 0 : state.activity.offset) + incoming.length;
+            state.activity.error = null;
+            state.activity.loadingMore = false;
+        } catch (err) {
+            if (seq !== activitySeq) return;
+            state.activity.error = err;
+            state.activity.loadingMore = false;
+            if (reset) state.activity.status = 'error';
+            else state.activity.status = 'ok';
+        }
+        setSectionError('activity', state.activity.error);
+        renderActivity();
+        updateGlobalErrors();
+    }
+
     async function refreshAll() {
         if (state.refreshing || noToken) return;
         state.refreshing = true;
@@ -1314,7 +1476,7 @@ function buildPage(view) {
         wrap.setAttribute('aria-busy', 'true');
         content.setAttribute('aria-busy', 'true');
         try {
-            await Promise.all([loadOverview(), loadContent(), loadStorage(), loadStale(true)]);
+            await Promise.all([loadOverview(), loadContent(), loadStorage(), loadStale(true), loadActivity(true)]);
             state.lastUpdated = new Date();
             renderLastUpdated();
         } finally {
@@ -1360,12 +1522,13 @@ function buildPage(view) {
     autoToggle.addEventListener('change', updateAutoUi);
     intervalSelect.addEventListener('change', updateAutoUi);
     refreshBtn.addEventListener('click', () => { refreshAll(); });
-    rangeSelect.addEventListener('change', () => { state.range = rangeSelect.value; loadOverview(); });
+    rangeSelect.addEventListener('change', () => { state.range = rangeSelect.value; loadOverview(); loadActivity(true); });
     librarySelect.addEventListener('change', () => {
         state.library = librarySelect.value;
         loadOverview();
         loadContent();
         loadStale(true);
+        loadActivity(true);
     });
     contentMediaSelect.addEventListener('change', () => { state.mediaType = contentMediaSelect.value; loadContent(); });
     dimensionSelect.addEventListener('change', () => { state.dimension = dimensionSelect.value; renderContent(); });
@@ -1373,6 +1536,10 @@ function buildPage(view) {
     staleMoreBtn.addEventListener('click', () => {
         if (state.stale.loadingMore || state.stale.items.length >= state.stale.total) return;
         loadStale(false);
+    });
+    activityMoreBtn.addEventListener('click', () => {
+        if (state.activity.loadingMore || state.activity.items.length >= state.activity.total) return;
+        loadActivity(false);
     });
     exportContentBtn.addEventListener('click', () => {
         const data = state.content.status === 'ok' ? state.content.data : null;
@@ -1395,6 +1562,15 @@ function buildPage(view) {
         (state.stale.items || []).forEach((item) => rows.push([item.id, item.name, item.type, item.library_name, item.size_bytes, item.last_played_at || '', item.never_played]));
         downloadCsv('tinyfin-stale.csv', rows);
     });
+    exportActivityBtn.addEventListener('click', () => {
+        const rows = [['play_session_id', 'started_at', 'owner_name', 'owner', 'device_name', 'device_id', 'item_name', 'item_id', 'play_method', 'position_seconds', 'duration_seconds', 'runtime_seconds', 'completed']];
+        (state.activity.items || []).forEach((item) => rows.push([
+            item.play_session_id, item.started_at, item.owner_name || '', item.owner, item.device_name || '', item.device_id,
+            item.item_name || '', item.item_id, item.play_method, item.position_seconds, item.duration_seconds,
+            item.runtime_seconds, item.completed,
+        ]));
+        downloadCsv('tinyfin-playback-history.csv', rows);
+    });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('hashchange', onHashChange);
     if (noToken) {
@@ -1409,6 +1585,7 @@ function buildPage(view) {
     renderContent();
     renderStorage();
     renderStale();
+    renderActivity();
     renderLastUpdated();
     refreshAll();
     return cleanup;

@@ -376,7 +376,7 @@ function buildPage(view) {
     note.setAttribute('role', 'note');
     note.setAttribute('data-tft-in-memory', '1');
     note.appendChild(warningIcon());
-    note.appendChild(el('span', '', 'Telemetry is kept in memory and resets when the server restarts.'));
+    note.appendChild(el('span', '', 'Live telemetry is kept in memory and resets when the server restarts; persisted transcode history and stats come from the local database.'));
     titleBlock.appendChild(note);
     header.appendChild(titleBlock);
 
@@ -472,6 +472,8 @@ function buildPage(view) {
             else if (section === 'events') retryEvents();
             else if (section === 'histogram') loadHistogram();
             else if (section === 'run-histogram') loadRunHistogram();
+            else if (section === 'stats') loadStats();
+            else if (section === 'history') loadHistory(true);
         });
         box.appendChild(retry);
         box.hidden = false;
@@ -728,6 +730,148 @@ function buildPage(view) {
     analyticsSection.appendChild(runHistSub);
     content.appendChild(analyticsSection);
 
+    // Persisted transcode stats section
+    const statsSection = el('section', 'tft-section');
+    statsSection.setAttribute('data-tft-section', 'stats');
+    statsSection.setAttribute('aria-labelledby', 'tft-stats-title');
+    const statsHead = el('div', 'tft-section-head');
+    const statsTitle = el('h2', '', 'Transcode stats');
+    statsTitle.id = 'tft-stats-title';
+    statsHead.appendChild(statsTitle);
+    const statsRangeWrap = el('div', 'tft-filter');
+    const statsRangeLabel = el('label', '', 'Range');
+    statsRangeLabel.htmlFor = 'tft-stats-range';
+    const statsRangeSelect = el('select', 'tft-select');
+    statsRangeSelect.id = 'tft-stats-range';
+    statsRangeSelect.setAttribute('data-tft-stats-range', '1');
+    [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']].forEach(([value, text]) => {
+        const option = el('option', '', text);
+        option.value = value;
+        statsRangeSelect.appendChild(option);
+    });
+    statsRangeLabel.appendChild(statsRangeSelect);
+    statsRangeWrap.appendChild(statsRangeLabel);
+    statsHead.appendChild(statsRangeWrap);
+    statsSection.appendChild(statsHead);
+    statsSection.appendChild(makeErrorBox('stats'));
+    const statsCards = el('dl', 'tft-cards');
+    statsCards.setAttribute('data-tft-stats', '1');
+    const statMetrics = {};
+    [
+        ['total', 'Total jobs'], ['queued', 'Queued'], ['started', 'Started'],
+        ['finished', 'Finished'], ['failed', 'Failed'], ['stopped', 'Stopped'], ['rejected', 'Rejected'],
+        ['workers', 'Workers'], ['wait-p50', 'Wait p50'], ['wait-p95', 'Wait p95'],
+        ['run-p50', 'Run p50'], ['run-p95', 'Run p95'],
+    ].forEach(([key, label]) => {
+        const stat = el('div', 'tft-stat');
+        stat.appendChild(el('dt', '', label));
+        const dd = el('dd', '', '—');
+        dd.setAttribute('data-tft-stat', key);
+        stat.appendChild(dd);
+        statsCards.appendChild(stat);
+        statMetrics[key] = dd;
+    });
+    statsSection.appendChild(statsCards);
+    const statsSamples = el('p', 'tft-muted', '');
+    statsSamples.setAttribute('data-tft-stats-samples', '1');
+    statsSection.appendChild(statsSamples);
+    const topGrid = el('div', 'tft-content-grid');
+    function makeTopTable(title, bodyAttr) {
+        const block = el('div', 'tft-card');
+        block.appendChild(el('h3', '', title));
+        const wrap = el('div', 'tft-table-wrap');
+        const table = el('table', 'tft-table');
+        table.setAttribute('aria-label', title);
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        ['Name', 'Jobs'].forEach((label) => {
+            const th = el('th', '', label);
+            th.scope = 'col';
+            headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        const body = document.createElement('tbody');
+        body.setAttribute(bodyAttr, '1');
+        table.appendChild(body);
+        wrap.appendChild(table);
+        block.appendChild(wrap);
+        return { block, body };
+    }
+    const topOwners = makeTopTable('Top owners', 'data-tft-top-owners-body');
+    const topItems = makeTopTable('Top items', 'data-tft-top-items-body');
+    topGrid.append(topOwners.block, topItems.block);
+    statsSection.appendChild(topGrid);
+    content.appendChild(statsSection);
+
+    // Persisted transcode history section
+    const historySection = el('section', 'tft-section');
+    historySection.setAttribute('data-tft-section', 'history');
+    historySection.setAttribute('aria-labelledby', 'tft-history-title');
+    const historyHead = el('div', 'tft-section-head');
+    const historyTitle = el('h2', '', 'Transcode history');
+    historyTitle.id = 'tft-history-title';
+    historyHead.appendChild(historyTitle);
+    const historyFilters = el('div', 'tft-filter');
+    const historyStateLabel = el('label', '', 'State');
+    historyStateLabel.htmlFor = 'tft-history-state';
+    const historyStateSelect = el('select', 'tft-select');
+    historyStateSelect.id = 'tft-history-state';
+    historyStateSelect.setAttribute('data-tft-history-state', '1');
+    [['', 'All states'], ['queued', 'Queued'], ['started', 'Started'], ['finished', 'Finished'], ['failed', 'Failed'], ['stopped', 'Stopped'], ['rejected', 'Rejected']].forEach(([value, text]) => {
+        const option = el('option', '', text);
+        option.value = value;
+        historyStateSelect.appendChild(option);
+    });
+    historyStateLabel.appendChild(historyStateSelect);
+    const historyOwnerLabel = el('label', '', 'Owner');
+    historyOwnerLabel.htmlFor = 'tft-history-owner';
+    const historyOwnerSelect = el('select', 'tft-select');
+    historyOwnerSelect.id = 'tft-history-owner';
+    historyOwnerSelect.setAttribute('data-tft-history-owner', '1');
+    const historyOwnerAll = el('option', '', 'All owners');
+    historyOwnerAll.value = '';
+    historyOwnerSelect.appendChild(historyOwnerAll);
+    historyOwnerLabel.appendChild(historyOwnerSelect);
+    historyFilters.append(historyStateLabel, historyOwnerLabel);
+    historyHead.appendChild(historyFilters);
+    historySection.appendChild(historyHead);
+    historySection.appendChild(makeErrorBox('history'));
+    const historySummary = el('p', 'tft-sub', '');
+    historySummary.setAttribute('data-tft-history-summary', '1');
+    historySection.appendChild(historySummary);
+    const historyCard = el('div', 'tft-card');
+    const historyWrap = el('div', 'tft-table-wrap');
+    const historyTable = el('table', 'tft-table');
+    historyTable.setAttribute('aria-label', 'Transcode history');
+    const historyThead = document.createElement('thead');
+    const historyHeadRow = document.createElement('tr');
+    ['Enqueued', 'Job', 'Owner', 'Item', 'Worker', 'State', 'Mode', 'Reason', 'Wait', 'Run', 'Cost'].forEach((label) => {
+        const th = el('th', '', label);
+        th.scope = 'col';
+        historyHeadRow.appendChild(th);
+    });
+    historyThead.appendChild(historyHeadRow);
+    historyTable.appendChild(historyThead);
+    const historyBody = document.createElement('tbody');
+    historyBody.setAttribute('data-tft-history-body', '1');
+    historyTable.appendChild(historyBody);
+    historyWrap.appendChild(historyTable);
+    historyCard.appendChild(historyWrap);
+    const historyFoot = el('div', 'tft-card-foot');
+    const historyMoreBtn = el('button', 'tft-btn small', 'Load more');
+    historyMoreBtn.type = 'button';
+    historyMoreBtn.setAttribute('data-tft-history-more', '1');
+    historyMoreBtn.hidden = true;
+    const historyStatus = el('span', 'tft-events-status', '');
+    historyStatus.setAttribute('data-tft-history-status', '1');
+    historyStatus.setAttribute('role', 'status');
+    historyStatus.setAttribute('aria-live', 'polite');
+    historyFoot.append(historyMoreBtn, historyStatus);
+    historyCard.appendChild(historyFoot);
+    historySection.appendChild(historyCard);
+    content.appendChild(historySection);
+
     // --- state ---
 
     const state = {
@@ -737,16 +881,20 @@ function buildPage(view) {
         histogram: { status: 'idle', data: null, error: null },
         runHistogram: { status: 'idle', data: null, error: null },
         events: { status: 'idle', items: [], nextCursor: null, error: null, loadingMore: false, filter: '' },
+        stats: { status: 'idle', data: null, error: null },
+        history: { status: 'idle', items: [], owners: [], total: 0, offset: 0, error: null, loadingMore: false, state: '', owner: '' },
+        statsRange: '24h',
         refreshing: false,
         lastUpdated: null,
     };
     let eventsSeq = 0;
+    let historySeq = 0;
     let cleaned = false;
     let autoTimer = null;
     const noToken = !sessionToken();
 
     function updateGlobalErrors() {
-        const errs = [state.summary.error, state.workers.error, state.jobs.error, state.events.error, state.histogram.error, state.runHistogram.error];
+        const errs = [state.summary.error, state.workers.error, state.jobs.error, state.events.error, state.histogram.error, state.runHistogram.error, state.stats.error, state.history.error];
         const forbidden = errs.find((e) => e && e.status === 403);
         if (forbidden) {
             forbiddenBox.textContent = 'Access denied. Administrator access with the system:read scope is required to view analytics.';
@@ -1202,6 +1350,149 @@ function buildPage(view) {
         runHistCard.appendChild(list);
     }
 
+    function renderStats() {
+        const data = state.stats.status === 'ok' ? state.stats.data : null;
+        const pending = state.stats.status === 'loading' || state.stats.status === 'idle';
+        const states = (data && data.states) || {};
+        const wait = data && data.wait_ms ? data.wait_ms : null;
+        const run = data && data.run_ms ? data.run_ms : null;
+        const values = {
+            total: [data && data.total, formatNumber],
+            queued: [data && states.queued, formatNumber],
+            started: [data && states.started, formatNumber],
+            finished: [data && data.finished, formatNumber],
+            failed: [data && data.failed, formatNumber],
+            stopped: [data && data.stopped, formatNumber],
+            rejected: [data && data.rejected, formatNumber],
+            workers: [data && data.workers, formatNumber],
+            'wait-p50': [wait, (v) => formatMs(v.p50_ms)],
+            'wait-p95': [wait, (v) => formatMs(v.p95_ms)],
+            'run-p50': [run, (v) => formatMs(v.p50_ms)],
+            'run-p95': [run, (v) => formatMs(v.p95_ms)],
+        };
+        Object.keys(values).forEach((key) => {
+            const [value, fmt] = values[key];
+            if (pending) { statMetrics[key].textContent = 'Loading…'; return; }
+            if (value === undefined || value === null) { statMetrics[key].textContent = '—'; return; }
+            statMetrics[key].textContent = fmt(value);
+        });
+        statsSamples.textContent = !data ? '' : 'Wait samples: ' + formatNumber(data.wait_ms ? data.wait_ms.samples : 0) + ' · Run samples: ' + formatNumber(data.run_ms ? data.run_ms.samples : 0);
+        topOwners.body.textContent = '';
+        topItems.body.textContent = '';
+        if (pending) {
+            topOwners.body.appendChild(stateCell(2, 'Loading top owners…'));
+            topItems.body.appendChild(stateCell(2, 'Loading top items…'));
+            return;
+        }
+        if (!data) {
+            topOwners.body.appendChild(stateCell(2, 'Transcode stats unavailable.'));
+            topItems.body.appendChild(stateCell(2, 'Transcode stats unavailable.'));
+            return;
+        }
+        const owners = Array.isArray(data.top_owners) ? data.top_owners : [];
+        if (owners.length === 0) topOwners.body.appendChild(stateCell(2, 'No top owners', 'Owners appear after transcode jobs are recorded.'));
+        owners.forEach((row) => {
+            const tr = document.createElement('tr');
+            tr.setAttribute('data-tft-top-owner', row.owner || '');
+            tr.append(
+                cell('Name', ...identityNodes(row.owner_name, row.owner)),
+                cell('Jobs', el('span', 'tft-strong', formatNumber(row.jobs || 0))),
+            );
+            topOwners.body.appendChild(tr);
+        });
+        const items = Array.isArray(data.top_items) ? data.top_items : [];
+        if (items.length === 0) topItems.body.appendChild(stateCell(2, 'No top items', 'Items appear after transcode jobs are recorded.'));
+        items.forEach((row) => {
+            const tr = document.createElement('tr');
+            tr.setAttribute('data-tft-top-item', row.item_id || '');
+            tr.append(
+                cell('Name', ...identityNodes(row.item_name, row.item_id)),
+                cell('Jobs', el('span', 'tft-strong', formatNumber(row.jobs || 0))),
+            );
+            topItems.body.appendChild(tr);
+        });
+    }
+
+    function syncHistoryOwnerOptions() {
+        const current = state.history.owner;
+        historyOwnerSelect.textContent = '';
+        const all = el('option', '', 'All owners');
+        all.value = '';
+        historyOwnerSelect.appendChild(all);
+        const known = new Map();
+        (state.history.owners || []).forEach((o) => { if (o.owner) known.set(o.owner, o.label || o.owner); });
+        state.history.items.forEach((item) => {
+            if (item.owner) known.set(item.owner, item.owner_name || item.owner);
+        });
+        if (current && !known.has(current)) known.set(current, current);
+        Array.from(known.entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))).forEach(([id, label]) => {
+            const option = el('option', '', label);
+            option.value = id;
+            historyOwnerSelect.appendChild(option);
+        });
+        historyOwnerSelect.value = current;
+    }
+
+    function renderHistory() {
+        const history = state.history;
+        historyBody.textContent = '';
+        historyMoreBtn.hidden = true;
+        historyMoreBtn.disabled = history.loadingMore;
+        historyMoreBtn.textContent = history.loadingMore ? 'Loading…' : 'Load more';
+        historyStatus.textContent = '';
+        if (history.status === 'loading' || history.status === 'idle') {
+            historyBody.appendChild(stateCell(11, 'Loading transcode history…'));
+            historySummary.textContent = 'Loading transcode history…';
+            return;
+        }
+        if (history.status === 'error' && history.items.length === 0) {
+            historyBody.appendChild(stateCell(11, 'Transcode history unavailable.', 'Retry above to reload persisted transcode history.'));
+            historySummary.textContent = 'Transcode history unavailable.';
+            return;
+        }
+        if (history.items.length === 0) {
+            historyBody.appendChild(stateCell(11, 'No transcode history', 'Jobs appear here after the scheduler admits, finishes, fails, stops or rejects them.'));
+            historySummary.textContent = '0 transcode jobs in the selected filters.';
+            return;
+        }
+        historySummary.textContent = 'Showing ' + history.items.length + ' of ' + formatNumber(history.total) + ' transcode job(s).';
+        history.items.forEach((job) => {
+            const tr = document.createElement('tr');
+            tr.setAttribute('data-tft-history-row', job.job_key || '');
+            const when = document.createElement('td');
+            when.setAttribute('data-label', 'Enqueued');
+            const whenCell = el('div', 'tft-cell');
+            whenCell.appendChild(timeEl(job.enqueued_at));
+            when.appendChild(whenCell);
+            const stateBadge = el('span', 'tft-badge' + (job.state === 'finished' ? ' finished' : (job.state === 'failed' || job.state === 'rejected' ? ' failed' : (job.state === 'started' ? ' running' : ''))), textOrDash(job.state));
+            const modeNodes = [];
+            const mode = transcodeMode(job);
+            if (mode) modeNodes.push(el('span', 'tft-strong', mode));
+            if (job.video_codec || job.audio_codec) modeNodes.push(el('span', 'tft-meta', 'video ' + textOrDash(job.video_codec) + ' · audio ' + textOrDash(job.audio_codec)));
+            const reasons = Array.isArray(job.transcode_reasons) ? job.transcode_reasons.filter(Boolean).map(humanizeReason) : [];
+            if (reasons.length) modeNodes.push(el('span', 'tft-meta', reasons.join(', ')));
+            if (modeNodes.length === 0) modeNodes.push(el('span', 'tft-muted', '—'));
+            const cost = job.cost || {};
+            tr.append(
+                when,
+                cell('Job', el('span', 'tft-mono', textOrDash(job.job_key))),
+                cell('Owner', ...identityNodes(job.owner_name, job.owner)),
+                cell('Item', ...identityNodes(job.item_name, job.item_id)),
+                cell('Worker', el('span', 'tft-mono', textOrDash(job.worker_id))),
+                cell('State', stateBadge),
+                cell('Mode', ...modeNodes),
+                cell('Reason', el('span', '', textOrDash(job.reason))),
+                cell('Wait', el('span', 'tft-nowrap', formatMs(job.wait_ms))),
+                cell('Run', el('span', 'tft-nowrap', formatMs(job.run_ms))),
+                cell('Cost', el('span', 'tft-nowrap', 'CPU ' + formatNumber(cost.cpu || 0) + ' · GPU ' + formatNumber(cost.gpu || 0))),
+            );
+            historyBody.appendChild(tr);
+        });
+        const more = history.items.length < history.total;
+        historyMoreBtn.hidden = !more;
+        historyStatus.textContent = 'Showing ' + history.items.length + ' of ' + formatNumber(history.total) + (more ? ' (more available)' : '');
+    }
+
     // --- loaders ---
 
     async function loadSummary() {
@@ -1341,6 +1632,79 @@ function buildPage(view) {
         else loadEvents(true);
     }
 
+    async function loadStats() {
+        state.stats = { status: 'loading', data: null, error: null };
+        setSectionError('stats', null);
+        renderStats();
+        try {
+            const params = new URLSearchParams();
+            params.set('range', state.statsRange);
+            const data = await apiGet('/transcode/stats?' + params.toString());
+            state.stats = { status: 'ok', data, error: null };
+        } catch (err) {
+            state.stats = { status: 'error', data: null, error: err };
+        }
+        setSectionError('stats', state.stats.error);
+        renderStats();
+        updateGlobalErrors();
+    }
+
+    async function loadHistory(reset) {
+        const seq = ++historySeq;
+        if (reset) {
+            state.history.status = 'loading';
+            state.history.items = [];
+            state.history.total = 0;
+            state.history.offset = 0;
+            state.history.error = null;
+            state.history.loadingMore = false;
+            setSectionError('history', null);
+        } else {
+            state.history.loadingMore = true;
+            state.history.error = null;
+            setSectionError('history', null);
+        }
+        renderHistory();
+        try {
+            const params = new URLSearchParams();
+            params.set('limit', '25');
+            params.set('offset', String(reset ? 0 : state.history.offset));
+            if (state.history.state) params.set('state', state.history.state);
+            if (state.history.owner) params.set('owner', state.history.owner);
+            const data = await apiGet('/transcode/history?' + params.toString());
+            if (seq !== historySeq) return;
+            const incoming = Array.isArray(data.items) ? data.items : [];
+            if (reset) {
+                state.history.items = incoming;
+            } else {
+                const seen = new Set(state.history.items.map((it) => it.job_key));
+                incoming.forEach((it) => {
+                    if (!seen.has(it.job_key)) {
+                        seen.add(it.job_key);
+                        state.history.items.push(it);
+                    }
+                });
+            }
+            state.history.owners = Array.isArray(state.history.owners) ? state.history.owners : [];
+            state.history.total = Number(data.total || 0);
+            state.history.offset = (reset ? 0 : state.history.offset) + incoming.length;
+            state.history.status = 'ok';
+            state.history.error = null;
+            state.history.loadingMore = false;
+            syncHistoryOwnerOptions();
+        } catch (err) {
+            if (seq !== historySeq) return;
+            state.history.error = err;
+            state.history.loadingMore = false;
+            if (reset) state.history.status = 'error';
+            else state.history.status = 'ok';
+        }
+        if (seq !== historySeq) return;
+        setSectionError('history', state.history.error);
+        renderHistory();
+        updateGlobalErrors();
+    }
+
     async function refreshAll() {
         if (state.refreshing || noToken) return;
         state.refreshing = true;
@@ -1355,6 +1719,8 @@ function buildPage(view) {
                 loadEvents(true),
                 loadHistogram(),
                 loadRunHistogram(),
+                loadStats(),
+                loadHistory(true),
             ]);
             state.lastUpdated = new Date();
             renderLastUpdated();
@@ -1428,6 +1794,22 @@ function buildPage(view) {
         if (state.events.loadingMore || !state.events.nextCursor) return;
         loadEvents(false);
     });
+    statsRangeSelect.addEventListener('change', () => {
+        state.statsRange = statsRangeSelect.value;
+        loadStats();
+    });
+    historyStateSelect.addEventListener('change', () => {
+        state.history.state = historyStateSelect.value;
+        loadHistory(true);
+    });
+    historyOwnerSelect.addEventListener('change', () => {
+        state.history.owner = historyOwnerSelect.value;
+        loadHistory(true);
+    });
+    historyMoreBtn.addEventListener('click', () => {
+        if (state.history.loadingMore || state.history.items.length >= state.history.total) return;
+        loadHistory(false);
+    });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('hashchange', onHashChange);
 
@@ -1446,6 +1828,9 @@ function buildPage(view) {
     renderEvents();
     renderHistogram();
     renderRunHistogram();
+    renderStats();
+    syncHistoryOwnerOptions();
+    renderHistory();
     renderLastUpdated();
     refreshAll();
     return cleanup;

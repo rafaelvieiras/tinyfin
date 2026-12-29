@@ -75,6 +75,9 @@ test('native transcoding page: drawer navigation, real server empty state and mo
 	await expect(page.locator('[data-tft-run-histogram]')).toContainText('No run-time samples recorded yet');
 	await expect(page.locator('[data-tft-histogram-count]')).toHaveText('0');
 	await expect(page.locator('[data-tft-run-histogram-count]')).toHaveText('0');
+	await expect(page.locator('[data-tft-stat="total"]')).toHaveText('0', { timeout: 15_000 });
+	await expect(page.locator('[data-tft-stats-samples]')).toContainText('Wait samples: 0');
+	await expect(page.locator('[data-tft-history-body]')).toContainText('No transcode history', { timeout: 15_000 });
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.getByRole('heading', { name: 'Transcoding', level: 1, exact: true })).toBeVisible();
@@ -135,6 +138,43 @@ test('native transcoding page: populated workers, jobs, events and wait/run hist
 	});
 	const waitHistogram = { metric: 'transcode.job.wait_ms', unit: 'ms', count: 3, sum: 420, buckets: [1, 5, 10], counts: [0, 1, 1, 1] };
 	const runHistogram = { metric: 'transcode.job.run_ms', unit: 'ms', count: 2, sum: 5200, buckets: [1000, 5000], counts: [1, 1, 0] };
+	const stats = {
+		generated_at: now,
+		range: { key: '24h', from: '2026-12-27T12:00:00Z', to: now },
+		total: 5,
+		states: { queued: 1, started: 0, finished: 2, failed: 1, stopped: 1, rejected: 0 },
+		finished: 2, failed: 1, stopped: 1, rejected: 0, workers: 2,
+		wait_ms: { samples: 4, p50_ms: 120, p95_ms: 300 },
+		run_ms: { samples: 3, p50_ms: 4000, p95_ms: 9000 },
+		top_owners: [
+			{ owner: 'owner-admin', owner_name: 'Admin User', jobs: 3 },
+			{ owner: 'owner-guest', owner_name: 'Guest User', jobs: 2 },
+		],
+		top_items: [
+			{ item_id: 'item-42', item_name: 'Heavy Gear S01E02 · Episódio 2', jobs: 3 },
+			{ item_id: 'item-43', item_name: 'Another Movie', jobs: 2 },
+		],
+	};
+	const historyItem = (key: string, state: string, owner: string, ownerName: string, reason: string) => ({
+		job_key: key, owner, owner_name: ownerName, device_id: 'dev-1', device_name: 'Living Room TV',
+		item_id: 'item-42', item_name: 'Heavy Gear S01E02 · Episódio 2', worker_id: 'local', state,
+		cost: { cpu: 1, gpu: 0 }, video_codec: 'copy', audio_codec: 'aac', transcode_reasons: ['AudioCodecNotSupported'],
+		reason, wait_ms: 120, run_ms: state === 'failed' ? 0 : 4000,
+		enqueued_at: '2026-12-28T11:59:50Z', started_at: now, finished_at: state === 'queued' ? null : now,
+	});
+	const historyPage = (offset: number, state: string, owner: string) => {
+		let items = [
+			historyItem('hist-1', 'finished', 'owner-admin', 'Admin User', ''),
+			historyItem('hist-2', 'failed', 'owner-guest', 'Guest User', 'ffmpeg exit'),
+			historyItem('hist-3', 'stopped', 'owner-admin', 'Admin User', 'idle'),
+		];
+		if (state) items = items.filter((it) => it.state === state);
+		if (owner) items = items.filter((it) => it.owner === owner);
+		const total = items.length;
+		return { generated_at: now, total, limit: 25, offset, has_more: offset + 2 < total, items: items.slice(offset, offset + 2) };
+	};
+	const historyRequests: string[] = [];
+	const statsRequests: string[] = [];
 	await page.route('**/v1/**', async (route) => {
 		const req = route.request();
 		const url = new URL(req.url());
@@ -159,6 +199,18 @@ test('native transcoding page: populated workers, jobs, events and wait/run hist
 				events: [ev(12, 'transcode.job.queued', { result: '', reason: 'admitted', duration_ms: 0 }), ev(13, 'transcode.job.started', { result: 'ok', reason: '', duration_ms: 120 })],
 				next_cursor: 'cursor-1',
 			});
+		}
+		if (path === '/v1/transcode/stats') {
+			statsRequests.push(path + url.search);
+			return json(route, 200, { ...stats, range: { ...stats.range, key: url.searchParams.get('range') || '24h' } });
+		}
+		if (path === '/v1/transcode/history') {
+			historyRequests.push(path + url.search);
+			return json(route, 200, historyPage(
+				Number(url.searchParams.get('offset') || 0),
+				url.searchParams.get('state') || '',
+				url.searchParams.get('owner') || '',
+			));
 		}
 		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
 	});
@@ -230,6 +282,44 @@ test('native transcoding page: populated workers, jobs, events and wait/run hist
 	await expect(runBuckets.nth(0)).toContainText('≤ 1000 ms');
 	await expect(page.locator('[data-tft-run-histogram]')).toContainText('transcode.job.run_ms');
 
+	// Persisted transcode stats: aggregate cards, percentiles and top lists.
+	await expect(page.locator('[data-tft-stat="total"]')).toHaveText('5', { timeout: 15_000 });
+	await expect(page.locator('[data-tft-stat="finished"]')).toHaveText('2');
+	await expect(page.locator('[data-tft-stat="failed"]')).toHaveText('1');
+	await expect(page.locator('[data-tft-stat="stopped"]')).toHaveText('1');
+	await expect(page.locator('[data-tft-stat="workers"]')).toHaveText('2');
+	await expect(page.locator('[data-tft-stat="wait-p50"]')).toHaveText('120 ms');
+	await expect(page.locator('[data-tft-stat="wait-p95"]')).toHaveText('300 ms');
+	await expect(page.locator('[data-tft-stat="run-p50"]')).toHaveText('4000 ms');
+	await expect(page.locator('[data-tft-stat="run-p95"]')).toHaveText('9000 ms');
+	await expect(page.locator('[data-tft-stats-samples]')).toContainText('Wait samples: 4');
+	await expect(page.locator('[data-tft-top-owner="owner-admin"]')).toContainText('Admin User');
+	await expect(page.locator('[data-tft-top-owner="owner-admin"]')).toContainText('3');
+	await expect(page.locator('[data-tft-top-item="item-42"]')).toContainText('Heavy Gear S01E02 · Episódio 2');
+	await page.locator('[data-tft-stats-range]').selectOption('7d');
+	await expect.poll(() => statsRequests.some((u) => u.includes('range=7d'))).toBe(true);
+	await expect(page.locator('[data-tft-stat="total"]')).toHaveText('5');
+
+	// Persisted transcode history: initial page, Load more and filters.
+	await expect(page.locator('[data-tft-history-row]')).toHaveCount(2, { timeout: 15_000 });
+	await expect(page.locator('[data-tft-history-row="hist-1"]')).toContainText('Admin User');
+	await expect(page.locator('[data-tft-history-row="hist-1"]')).toContainText('finished');
+	await expect(page.locator('[data-tft-history-row="hist-2"]')).toContainText('ffmpeg exit');
+	await page.locator('[data-tft-history-more]').click();
+	await expect(page.locator('[data-tft-history-row]')).toHaveCount(3);
+	await expect(page.locator('[data-tft-history-row="hist-3"]')).toContainText('idle');
+	await expect(page.locator('[data-tft-history-more]')).toBeHidden();
+	await page.locator('[data-tft-history-state]').selectOption('failed');
+	await expect.poll(() => historyRequests.some((u) => u.includes('state=failed'))).toBe(true);
+	await expect(page.locator('[data-tft-history-row]')).toHaveCount(1);
+	await expect(page.locator('[data-tft-history-row="hist-2"]')).toBeVisible();
+	await page.locator('[data-tft-history-state]').selectOption('');
+	await expect(page.locator('[data-tft-history-row]')).toHaveCount(2);
+	await page.locator('[data-tft-history-owner]').selectOption('owner-admin');
+	await expect.poll(() => historyRequests.some((u) => u.includes('owner=owner-admin'))).toBe(true);
+	await expect(page.locator('[data-tft-history-row="hist-1"]')).toBeVisible();
+	await page.locator('[data-tft-history-owner]').selectOption('');
+
 	jobsTruncated = true;
 	await page.locator('[data-tft-action="refresh"]').click();
 	await expect(page.locator('[data-tft-truncated]')).toBeVisible({ timeout: 15_000 });
@@ -262,6 +352,8 @@ test('native transcoding page: partial failure retry and 403 forbidden state', a
 	const events = { events: [{ seq: 21, name: 'transcode.job.started', at: '2026-12-28T12:00:00Z', owner: 'owner-admin', device_id: '', job_key: 'job-retry', worker: 'local', item_id: 'item-1', result: 'ok', reason: '', duration_ms: 100 }], next_cursor: null };
 	const hist = { metric: 'transcode.job.wait_ms', unit: 'ms', count: 1, sum: 15, buckets: [10], counts: [0, 1] };
 	const runHist = { metric: 'transcode.job.run_ms', unit: 'ms', count: 1, sum: 900, buckets: [1000], counts: [1, 0] };
+	const emptyStats = { generated_at: '2026-12-28T12:00:00Z', range: { key: '24h', from: '2026-12-27T12:00:00Z', to: '2026-12-28T12:00:00Z' }, total: 0, states: { queued: 0, started: 0, finished: 0, failed: 0, stopped: 0, rejected: 0 }, finished: 0, failed: 0, stopped: 0, rejected: 0, workers: 0, wait_ms: { samples: 0, p50_ms: null, p95_ms: null }, run_ms: { samples: 0, p50_ms: null, p95_ms: null }, top_owners: [], top_items: [] };
+	const emptyHistory = { generated_at: '2026-12-28T12:00:00Z', total: 0, limit: 25, offset: 0, has_more: false, items: [] };
 	await page.route('**/v1/**', async (route) => {
 		const path = new URL(route.request().url()).pathname;
 		if (forbidden) return json(route, 403, { type: 'about:blank', title: 'Forbidden', status: 403, code: 'scope_not_grantable', detail: 'missing scope: system:read' });
@@ -274,6 +366,8 @@ test('native transcoding page: partial failure retry and 403 forbidden state', a
 		if (path === '/v1/analytics/history') return json(route, 200, events);
 		if (path === '/v1/analytics/histograms/transcode.job.wait_ms') return json(route, 200, hist);
 		if (path === '/v1/analytics/histograms/transcode.job.run_ms') return json(route, 200, runHist);
+		if (path === '/v1/transcode/stats') return json(route, 200, emptyStats);
+		if (path === '/v1/transcode/history') return json(route, 200, emptyHistory);
 		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
 	});
 	await injectShell(page, request);
@@ -301,5 +395,7 @@ test('native transcoding page: partial failure retry and 403 forbidden state', a
 	await expect(page.locator('[data-tft-error="jobs"]')).toContainText('Access denied (403)');
 	await expect(page.locator('[data-tft-error="histogram"]')).toContainText('Access denied (403)');
 	await expect(page.locator('[data-tft-error="run-histogram"]')).toContainText('Access denied (403)');
+	await expect(page.locator('[data-tft-error="stats"]')).toContainText('Access denied (403)');
+	await expect(page.locator('[data-tft-error="history"]')).toContainText('Access denied (403)');
 	await expect(page.getByRole('heading', { name: 'Transcoding', level: 1, exact: true })).toBeVisible();
 });

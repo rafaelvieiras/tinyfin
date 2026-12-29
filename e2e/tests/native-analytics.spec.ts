@@ -88,6 +88,8 @@ test('native analytics overview: three-level drawer, real server data and mobile
 	await expect(page.locator('[data-tfa-storage-row]')).toContainText('E2E Movies');
 	await expect(page.locator('[data-tfa-stale-row]')).toContainText('Tinyfin E2E Sample');
 	await expect(page.locator('[data-tfa-stale-row]')).toContainText('Never');
+	await expect(page.locator('[data-tfa-section="activity"]')).toContainText('No playback history', { timeout: 15_000 });
+	await expect(page.locator('[data-tfa-activity-more]')).toBeHidden();
 
 	// Collapsing and reopening the Analytics group keeps the three-menu-level structure.
 	const drawer = page.locator('[data-tinyfin-drawer]');
@@ -165,6 +167,34 @@ test('native analytics overview: populated sections, filters, CSV exports and pa
 			{ id: 'ep', name: 'Old Episode', type: 'Episode', library_id: 'lib-2', library_name: 'TV', size_bytes: 500, last_played_at: null, never_played: true },
 		]),
 	});
+	const activityPage = (offset: number) => ({
+		generated_at: now,
+		range: { key: '24h', from: '2026-12-27T12:00:00Z', to: now },
+		limit: 25, offset, total: 2, has_more: offset === 0,
+		buckets: [
+			{ period: '2026-12-28T10:00Z', plays: 1, active_users: 1, completed: 1 },
+			{ period: '2026-12-28T11:00Z', plays: 1, active_users: 1, completed: 0 },
+		],
+		history: offset === 0 ? [
+			{
+				play_session_id: 'ps-1', owner: 'owner-admin', owner_name: 'Admin User',
+				device_id: 'dev-1', device_name: 'Living Room TV',
+				item_id: 'item-42', item_name: 'Big Movie',
+				play_method: 'DirectPlay', position_ticks: 300000000, position_seconds: 30,
+				runtime_ticks: 7200000000, runtime_seconds: 720, duration_seconds: 600,
+				started_at: '2026-12-28T11:45:00Z', last_activity_at: '2026-12-28T11:55:00Z', ended_at: null, completed: true,
+			},
+		] : [
+			{
+				play_session_id: 'ps-2', owner: 'owner-guest', owner_name: 'Guest User',
+				device_id: 'dev-2', device_name: 'Phone',
+				item_id: 'item-43', item_name: 'Small Movie',
+				play_method: 'Transcode', position_ticks: 100000000, position_seconds: 10,
+				runtime_ticks: 1800000000, runtime_seconds: 180, duration_seconds: 120,
+				started_at: '2026-12-28T11:10:00Z', last_activity_at: '2026-12-28T11:12:00Z', ended_at: '2026-12-28T11:12:00Z', completed: false,
+			},
+		],
+	});
 
 	await page.route('**/v1/**', async (route) => {
 		const req = route.request();
@@ -176,6 +206,7 @@ test('native analytics overview: populated sections, filters, CSV exports and pa
 		if (path === '/v1/analytics/content') return json(route, 200, content);
 		if (path === '/v1/analytics/storage') return json(route, 200, storage);
 		if (path === '/v1/analytics/stale') return json(route, 200, stalePage(Number(url.searchParams.get('offset') || 0)));
+		if (path === '/v1/analytics/activity') return json(route, 200, activityPage(Number(url.searchParams.get('offset') || 0)));
 		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
 	});
 	await injectShell(page, request);
@@ -204,14 +235,21 @@ test('native analytics overview: populated sections, filters, CSV exports and pa
 	await expect(page.locator('[data-tfa-storage-extreme="largest"]')).toContainText('Big Movie');
 	await expect(page.locator('[data-tfa-stale-row]')).toHaveCount(2, { timeout: 15_000 });
 	await expect(page.locator('[data-tfa-stale-row="old"]')).not.toContainText('Never');
+	await expect(page.locator('[data-tfa-activity-row="ps-1"]')).toContainText('Admin User', { timeout: 15_000 });
+	await expect(page.locator('[data-tfa-activity-row="ps-1"]')).toContainText('Living Room TV');
+	await expect(page.locator('[data-tfa-activity-row="ps-1"]')).toContainText('Big Movie');
+	await expect(page.locator('[data-tfa-activity-row="ps-1"]')).toContainText('DirectPlay');
+	await expect(page.locator('[data-tfa-activity-summary]')).toContainText('2');
 
 	// Filters are sent to the API and update the affected sections.
 	await page.locator('[data-tfa-range]').selectOption('7d');
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/overview?') && r.includes('range=7d'))).toBe(true);
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/activity?') && r.includes('range=7d'))).toBe(true);
 	await expect.poll(() => page.locator('[data-tfa-library] option').count()).toBeGreaterThan(1);
 	await page.locator('[data-tfa-library]').selectOption('lib-2');
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/overview?') && r.includes('library=lib-2'))).toBe(true);
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content?') && r.includes('library=lib-2'))).toBe(true);
+	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/activity?') && r.includes('library=lib-2'))).toBe(true);
 	await page.locator('[data-tfa-library]').selectOption('');
 	await page.locator('[data-tfa-content-media]').selectOption('movie');
 	await expect.poll(() => requests.some((r) => r.startsWith('/v1/analytics/content?') && r.includes('media_type=movie'))).toBe(true);
@@ -225,6 +263,11 @@ test('native analytics overview: populated sections, filters, CSV exports and pa
 	await expect(page.locator('[data-tfa-stale-row]')).toHaveCount(3);
 	await expect(page.locator('[data-tfa-stale-row="ep"]')).toContainText('Old Episode');
 	await expect(page.locator('[data-tfa-stale-more]')).toBeHidden();
+	// Playback history Load more appends the next page from the activity route.
+	await page.locator('[data-tfa-activity-more]').click();
+	await expect(page.locator('[data-tfa-activity-row]')).toHaveCount(2);
+	await expect(page.locator('[data-tfa-activity-row="ps-2"]')).toContainText('Guest User');
+	await expect(page.locator('[data-tfa-activity-more]')).toBeHidden();
 
 	// Client-side CSV exports download real files.
 	const [download] = await Promise.all([
@@ -247,6 +290,11 @@ test('native analytics overview: populated sections, filters, CSV exports and pa
 		page.locator('[data-tfa-export="stale"]').click(),
 	]);
 	expect(staleDownload.suggestedFilename()).toBe('tinyfin-stale.csv');
+	const [activityDownload] = await Promise.all([
+		page.waitForEvent('download'),
+		page.locator('[data-tfa-export="activity"]').click(),
+	]);
+	expect(activityDownload.suggestedFilename()).toBe('tinyfin-playback-history.csv');
 
 	for (const header of authHeaders) {
 		expect(header).toContain('MediaBrowser');
@@ -285,6 +333,7 @@ test('native analytics overview: partial failure retry, 403 and sign-in states',
 		largest: null, smallest: null,
 	};
 	const stale = { generated_at: '2026-12-28T12:00:00Z', days: 30, total: 0, items: [] };
+	const activity = { generated_at: '2026-12-28T12:00:00Z', range: { key: '24h', from: '2026-12-27T12:00:00Z', to: '2026-12-28T12:00:00Z' }, limit: 25, offset: 0, total: 0, has_more: false, buckets: [], history: [] };
 	await page.route('**/v1/**', async (route) => {
 		const url = new URL(route.request().url());
 		const path = url.pathname;
@@ -296,6 +345,7 @@ test('native analytics overview: partial failure retry, 403 and sign-in states',
 		if (path === '/v1/analytics/content') return json(route, 200, content);
 		if (path === '/v1/analytics/storage') return json(route, 200, storage);
 		if (path === '/v1/analytics/stale') return json(route, 200, stale);
+		if (path === '/v1/analytics/activity') return json(route, 200, activity);
 		return json(route, 404, { code: 'not_found', detail: 'unexpected ' + path });
 	});
 	await injectShell(page, request);
@@ -308,6 +358,7 @@ test('native analytics overview: partial failure retry, 403 and sign-in states',
 	await expect(page.locator('[data-tfa-content-metric="items"]')).toHaveText('1');
 	await expect(page.locator('[data-tfa-storage-row="lib-1"]')).toBeVisible();
 	await expect(page.locator('[data-tfa-stale-body]')).toContainText('No stale media');
+	await expect(page.locator('[data-tfa-activity-body]')).toContainText('No playback history');
 	overviewFail = false;
 	await overviewError.getByRole('button', { name: 'Retry' }).click();
 	await expect(overviewError).toBeHidden({ timeout: 15_000 });
@@ -322,6 +373,7 @@ test('native analytics overview: partial failure retry, 403 and sign-in states',
 	await expect(page.locator('[data-tfa-error="content"]')).toContainText('Access denied (403)');
 	await expect(page.locator('[data-tfa-error="storage"]')).toContainText('Access denied (403)');
 	await expect(page.locator('[data-tfa-error="stale"]')).toContainText('Access denied (403)');
+	await expect(page.locator('[data-tfa-error="activity"]')).toContainText('Access denied (403)');
 });
 
 test('native analytics overview: sign-in state without stored session token', async ({ page, request }) => {
