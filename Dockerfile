@@ -24,7 +24,7 @@ ARG JELLYFIN_FFMPEG_VERSION=7.1.4-3
 # $TARGETOS/$TARGETARCH explicitly. Nothing is emulated: a multi-arch build compiles the Go
 # binary for the target (CGO is off, so cross-compiling is free) and fetches the matching
 # jellyfin-ffmpeg tarball, instead of running the whole toolchain under QEMU.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 WORKDIR /src
